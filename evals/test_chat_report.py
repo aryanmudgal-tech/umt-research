@@ -120,3 +120,20 @@ def test_a_run_with_no_analysis_gives_the_reason():
 
 def test_it_always_offers_the_full_report():
     assert chat_report(outcome(), REPORT).rstrip().endswith("the detail of every check.")
+
+
+def test_the_three_textbook_comparisons_are_told_apart():
+    gate = {
+        "passed": True,
+        "checks": [
+            check("closed_form_midspan_deflection", "pass"),
+            check("closed_form_max_moment", "pass"),
+            check("closed_form_end_shear", "pass"),
+            check("closed_form_reference", "skipped"),
+        ],
+    }
+    answer = chat_report(outcome(gate=gate), REPORT)
+    assert "| Closed-form solution: midspan deflection, 5qL⁴/384EI | Passed |" in answer
+    assert "| Closed-form solution: maximum moment, qL²/8 | Passed |" in answer
+    assert "| Closed-form solution: end shear, qL/2 | Passed |" in answer
+    assert "| Closed-form solution | Not applicable |" in answer

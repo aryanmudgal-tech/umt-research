@@ -13,7 +13,7 @@ window may show as code.
 
 import re
 
-from agent.check_names import plain_check_name
+from agent.check_names import check_title
 from agent.gates import check_status
 
 FULL_REPORT_HINT = (
@@ -119,11 +119,11 @@ def _check_lines(gate) -> list:
     ]
     for check, status in zip(checks, statuses):
         result = {"pass": "Passed", "fail": "FAILED", "skipped": "Not applicable"}[status]
-        lines.append(f"| {plain_check_name(check['name'])} | {result} |")
+        lines.append(f"| {check_title(check['name'])} | {result} |")
     failed = [(c, s) for c, s in zip(checks, statuses) if s == "fail"]
     if failed:
         lines += ["", "Why the failed checks failed:", ""]
-        lines += [f"- {plain_check_name(c['name'])}: {c.get('detail', '')}" for c, _ in failed]
+        lines += [f"- {check_title(c['name'])}: {c.get('detail', '')}" for c, _ in failed]
     return lines + [""]
 
 

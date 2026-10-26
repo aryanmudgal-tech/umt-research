@@ -75,3 +75,18 @@ def plain_check_name(name: str) -> str:
         return CHECKS[key][0]
     words = name.removeprefix("invariant_").replace("_", " ").strip()
     return words[:1].upper() + words[1:]
+
+
+# One engineering check that the gate runs as several, one per quantity: in a
+# list they would otherwise read as the same line three times.
+_PER_QUANTITY = {
+    "closed_form_midspan_deflection": "midspan deflection, 5qL⁴/384EI",
+    "closed_form_max_moment": "maximum moment, qL²/8",
+    "closed_form_end_shear": "end shear, qL/2",
+}
+
+
+def check_title(name: str) -> str:
+    """plain_check_name, with the quantity added where one check is run per quantity."""
+    what = _PER_QUANTITY.get(name.removeprefix("invariant_"))
+    return f"{plain_check_name(name)}: {what}" if what else plain_check_name(name)
