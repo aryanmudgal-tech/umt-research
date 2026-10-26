@@ -537,10 +537,10 @@ $\delta^{2}M = \frac{(\delta w_{0})^{2}}{w_{0}} + \frac{(\delta w_{1})^{2}}{w_{1
 
 Therefore, we do have a minimum. I also want to remark on the size of the term previously designated $J$. One easily finds that $J$ is given by the following binomial coefficient
 
-$`J = \begin{pmatrix}
+$J = \begin{pmatrix}
 \lambda + n - 1 \\
 \lambda
-\end{pmatrix};`$ (4.70)
+\end{pmatrix};$ (4.70)
 
 When you neglect terms that diminish with increasing $\lambda$ or $n$
 
@@ -586,7 +586,7 @@ x = 0.5088742\ldots
 
 From this, one finds per Equations (4.55)
 
-$w_{0} = 3.4535\quad w_{4} = 0.2316$ $w_{1} = 1.7574\quad w_{5} = 0.1178$ $w_{2} = 0.8943\quad w_{6} = 0.0599$ $``$
+$w_{0} = 3.4535\quad w_{4} = 0.2316$ $w_{1} = 1.7574\quad w_{5} = 0.1178$ $w_{2} = 0.8943\quad w_{6} = 0.0599$ 
 ``` math
 w_{3} = 0.4551\quad w_{7} = 0.0304
 ```
@@ -617,7 +617,7 @@ x = \frac{1}{2};\ \ {\ w}_{0} = \frac{7}{2} = 3.5,\ \ w_{1} = \frac{w_{0}}{2} = 
 
 We consider a little more complicated example. Take $n = 13,\ \ \lambda = 19$, but we only treat the simpler case where$\ p = \infty$. Then we have
 
-$x = 19/32\ \ \ \ \ \ \ w_{4} = 0.65605$ $w_{0} = 5.28125\ \ \ \ \ w_{5} = 0.38950$ $w_{1} = 3.13574\ \ \ \ \ \ w_{6} = 0.23133\$ $w_{2} = 1.86815\ \ \ \ \ \ \ \ \ \ \ :\ \ \ \ \ \ \$ $``$
+$x = 19/32\ \ \ \ \ \ \ w_{4} = 0.65605$ $w_{0} = 5.28125\ \ \ \ \ w_{5} = 0.38950$ $w_{1} = 3.13574\ \ \ \ \ \ w_{6} = 0.23133\$ $w_{2} = 1.86815\ \ \ \ \ \ \ \ \ \ \ :\ \ \ \ \ \ \$ 
 ``` math
 w_{3} = 1.10493\ \ \ \ \ \ \ \ \ \ \ :\ \ \ \ \ \ \ 
 ```
@@ -2348,10 +2348,10 @@ and requiring $\mathbf{\eta} = \mathbf{0}$ at $t_{1},t_{2}$
 
 yields the Galilean-invariant UMT solid mechanics **weak form**
 
-$`\begin{aligned}
+$\begin{aligned}
 \int_{\Omega_{0}}^{}\rho_{0}\mathbf{\eta} \cdot \ddot{\mathbf{u}}\, dV_{0} & + \int_{\Omega_{0}}^{}\mathbf{\epsilon}(\mathbf{\eta}):\left\lbrack (1 - \Phi_{k})\mathbf{\sigma}_{0} \right\rbrack\, dV_{0} + \int_{\Omega_{0}}^{}\mathbf{\epsilon}(\mathbf{\eta}):\left\lbrack (1 - \Phi_{c})\mathbf{\sigma}_{v,0} \right\rbrack\, dV_{0} \\
  & = \int_{\Omega_{0}}^{}\mathbf{\eta} \cdot \mathbf{b}_{0}\, dV_{0} + \int_{\Gamma_{t}}^{}\mathbf{\eta} \cdot \bar{\mathbf{t}}\, dA_{0}
-\end{aligned}`$ (4.355)
+\end{aligned}$ (4.355)
 
 ## 4.7.3 The Corresponding Differential Equation
 
@@ -2369,10 +2369,10 @@ $\left( 1 - \Phi_{k} \right)\mathbf{\sigma}_{0}\mathbf{n}_{0}$ (4.358)
 
 In components, the corresponding differential equation for a general solid mechanics problem in UMT is given by
 
-$`\begin{aligned}
+$\begin{aligned}
 \rho_{0}{\ddot{u}}_{i} = & \left( 1 - \Phi_{k} \right)\,\partial_{j}\sigma_{0,ij} - \sigma_{0,ij}\partial_{j}\Phi_{k} \\
  & + \left( 1 - \Phi_{c} \right)\,\partial_{j}\sigma_{v,0,ij} - \sigma_{v,0,ij}\partial_{j}\Phi_{c} + b_{0,i}
-\end{aligned}`$ (4.359)
+\end{aligned}$ (4.359)
 
 ## 4.7.4 Finite Element Discretization
 
@@ -2498,10 +2498,10 @@ $\frac{dE_{mech}}{dt} = \mathcal{P}_{ext} - \int_{\Omega_{0}}^{}\left\lbrack \ma
 
 Thus, the modeled mechanical-energy loss is accounted for by the dissipative stress power and the energy-release contribution. To include thermal bookkeeping, we must include
 
-$`\begin{aligned}
+$\begin{aligned}
 U_{0}(\mathbf{\epsilon},s,\Phi_{k}) & = U_{th,0}(s) + \left( 1 - \Phi_{k} \right)\ W_{0}(\mathbf{\epsilon}), \\
 \rho_{0}T & = \frac{\partial U_{th,0}}{\partial s}
-\end{aligned}`$ (4.377)
+\end{aligned}$ (4.377)
 
 Where $U_{0}(\mathbf{\epsilon},s,\Phi_{k})$ is the total internal energy per unit reference volume, $U_{th,0}(s)$ is the thermal part of the internal energy per unit reference volume. More general thermoelastic energy must be used consistently, always.
 
@@ -2553,20 +2553,20 @@ Here, $\sigma_{v,0}$ is the reference dissipative stress, and $\dot{\epsilon}$ i
 
 Assuming uniform TSI values within the element,
 
-$`\mathbf{M}_{e} = \frac{\rho_{0}AL}{6}\begin{bmatrix}
+$\mathbf{M}_{e} = \frac{\rho_{0}AL}{6}\begin{bmatrix}
 2 & 1 \\
 1 & 2
-\end{bmatrix}`$ (4.381)
+\end{bmatrix}$ (4.381)
 
-$`\mathbf{K}_{k,e} = \frac{{(1 - \Phi_{k})E}_{0}A}{L}\begin{bmatrix}
+$\mathbf{K}_{k,e} = \frac{{(1 - \Phi_{k})E}_{0}A}{L}\begin{bmatrix}
 1 & - 1 \\
  - 1 & 1
-\end{bmatrix}`$ (4.382)
+\end{bmatrix}$ (4.382)
 
-$`\mathbf{C}_{c,e} = \frac{{\left( 1 - \Phi_{c} \right)h}_{0}A}{L}\begin{bmatrix}
+$\mathbf{C}_{c,e} = \frac{{\left( 1 - \Phi_{c} \right)h}_{0}A}{L}\begin{bmatrix}
 1 & - 1 \\
  - 1 & 1
-\end{bmatrix}`$ (4.383)
+\end{bmatrix}$ (4.383)
 
 The element equilibrium equation is
 

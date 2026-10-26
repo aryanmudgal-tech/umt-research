@@ -53,7 +53,8 @@ def figure_block(entry: dict) -> str:
 
 
 def tidy(markdown: str, figures: dict) -> str:
-    markdown = re.sub(r"\$`(.+?)`\$", r"$\1$", markdown)  # GitHub's $`x`$ to plain $x$
+    markdown = markdown.replace("$``$", "")  # empty equations in the manuscript
+    markdown = re.sub(r"\$`(.+?)`\$", r"$\1$", markdown, flags=re.S)  # GitHub's $`x`$ to plain $x$
     seen = []
 
     def replace_image(match):
