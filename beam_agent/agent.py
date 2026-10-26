@@ -12,6 +12,7 @@ for a what-if he asks for, and answers questions about a finished run.
 """
 
 import asyncio
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -137,6 +138,37 @@ def hand_over_report(callback_context, llm_request):
     return None
 
 
+# Gemini sometimes writes a LaTeX command as an escape sequence, so that \frac
+# reaches the chat as a form feed followed by "rac" and \right as a carriage
+# return and "ight": seen in the first live answer quoting the chapter. No chat
+# reply has a use for these control characters, so each goes back to the
+# backslash command it came from. A tab is restored only before the rest of a
+# LaTeX command (\text, \theta, \times, ...), since a tab can indent ordinary
+# text; a newline cannot be told apart from the \n of \nabla, so it is left alone.
+_ESCAPED = {"\x07": "\\a", "\x08": "\\b", "\x0b": "\\v", "\x0c": "\\f"}
+
+
+def repair_latex(text: str) -> str:
+    """Undo LaTeX commands that arrived as control characters."""
+    for char, command in _ESCAPED.items():
+        text = text.replace(char, command)
+    text = re.sub(r"\r(?!\n)", r"\\r", text)
+    return re.sub(r"\t(?=(?:ext|heta|imes|au\b|ilde|op\b|anh?\b|riangle|frac))", r"\\t", text)
+
+
+def repair_reply(callback_context, llm_response):
+    """After each model reply: repair_latex on its text, or None if nothing needed it."""
+    content = llm_response.content
+    changed = False
+    for part in (content.parts or []) if content else []:
+        if part.text:
+            fixed = repair_latex(part.text)
+            if fixed != part.text:
+                part.text = fixed
+                changed = True
+    return llm_response if changed else None
+
+
 INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Basaran's research group at the University at Buffalo. You run beam analyses through a verified pipeline: a Galerkin finite element solver, deterministic engineering checks, and an independent review by a second model.
 
 - When the user gives a beam problem (span, supports, section and material, loads, and possibly the governing equation), call analyze_brief once with the brief EXACTLY as the user wrote it. Do not rewrite, shorten, correct or complete it: the pipeline reads it as given, and judging what is missing is part of its job. Tell the user in one short sentence that the analysis takes a few minutes.
@@ -164,4 +196,5 @@ root_agent = LlmAgent(
     instruction=instruction,
     tools=[analyze_brief, show_full_report, read_umt_chapter, search_umt_chapter],
     before_model_callback=hand_over_report,
+    after_model_callback=repair_reply,
 )

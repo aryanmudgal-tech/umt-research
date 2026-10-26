@@ -202,3 +202,30 @@ def test_the_deployed_solver_is_the_tested_solver():
             pins[name.split("[")[0].lower()] = pinned
     for package in ("numpy", "scipy", "sympy", "mpmath", "PyNiteFEA", "google-genai", "google-api-core"):
         assert pins[package.lower()] == version(package), package
+
+
+# ------------------------------------------------------------- LaTeX repair
+
+
+def test_latex_commands_that_arrived_as_control_characters_are_put_back():
+    # as in the first live answer that quoted the chapter
+    garbled = "dt \right]_i  s = \x0crac{N_A}{m_s}  \\quad \text{(Eq. 4.233)}  \x08eta  \x0bec{u}  \x07lpha"
+    assert beam.repair_latex(garbled) == (
+        "dt \\right]_i  s = \\frac{N_A}{m_s}  \\quad \\text{(Eq. 4.233)}  \\beta  \\vec{u}  \\alpha"
+    )
+
+
+def test_ordinary_text_is_left_alone():
+    text = "Line one\r\nLine two\n\tindented 3 items\n$$(1 - \\Phi) F dt = m dv$$"
+    assert beam.repair_latex(text) == text
+
+
+def test_the_repair_runs_on_every_reply_and_only_when_needed():
+    from google.adk.models.llm_response import LlmResponse
+
+    reply = LlmResponse(content=types.Content(role="model", parts=[types.Part(text="\x0crac{1}{2}")]))
+    fixed = beam.repair_reply(callback_context=context(), llm_response=reply)
+    assert fixed.content.parts[0].text == "\\frac{1}{2}"
+    clean = LlmResponse(content=types.Content(role="model", parts=[types.Part(text="\\frac{1}{2}")]))
+    assert beam.repair_reply(callback_context=context(), llm_response=clean) is None
+    assert beam.root_agent.after_model_callback is beam.repair_reply
