@@ -54,12 +54,11 @@ def test_no_raw_image_or_layout_tag_is_left():
 def test_every_figure_is_described_or_says_it_is_not():
     described = re.findall(r"\*Figure (4\.\d+(?: \([ab]\))?), described in words", TEXT)
     not_described = re.findall(r"\*Figure (4\.\d+): an image that could not be described", TEXT)
-    assert len(described) == 14  # Figures 4.1, 4.2 and 4.4-4.14, with 4.5 in two parts
-    assert sorted(not_described, key=lambda f: float(f[2:])) == [
-        "4.3", "4.15", "4.16", "4.17", "4.18", "4.19", "4.20"
-    ]
+    assert len(described) == 21  # Figures 4.1-4.20, with 4.5 in two parts
+    assert not_described == []
+    assert [f for f in described if "(" not in f] == [f"4.{n}" for n in range(1, 21) if n != 5]
     # each description says it is a description, not the author's text
-    assert TEXT.count("a description written from the figure, not the author's text") == 14
+    assert TEXT.count("a description written from the figure, not the author's text") == 21
 
 
 def test_the_table_of_contents_lists_every_section_with_its_length():

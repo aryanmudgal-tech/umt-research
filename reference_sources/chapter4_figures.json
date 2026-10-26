@@ -1,5 +1,5 @@
 {
-  "_about": "Written descriptions of the figures in Prof. Basaran's Chapter 4 (3rd edition), keyed by the image file the .docx stores each figure in. They were written by looking at each figure, so that the agent, which reads text, knows what the figures show. They are not the author's words; correct them here and rebuild with scripts/build_umt_reference.py. An entry with an empty description is a figure in a vector format (.emf or .wmf) that could not be opened when the descriptions were written.",
+  "_about": "Written descriptions of the figures in Prof. Basaran's Chapter 4 (3rd edition), keyed by the image file the .docx stores each figure in. They were written by looking at each figure, so that the agent, which reads text, knows what the figures show. They are not the author's words; correct them here and rebuild with scripts/build_umt_reference.py. The seven figures stored in vector formats (.emf, .wmf) were described from a PDF of the chapter that Aryan exported from Word (2026-10-26). An entry with an empty description is a figure that has not been described.",
   "image1.jpg": {
     "figure": "4.1",
     "description": "A three-dimensional sketch of a bowl-shaped (paraboloid) surface. The vertical axis is entropy generation; the two horizontal axes are thermodynamic variable 1 and thermodynamic variable 2. The bottom of the bowl, at the origin, is point E, the equilibrium state, where entropy generation is lowest. Point B lies low on the vertical axis just above E (near equilibrium) and point D lies higher up the vertical axis (far from equilibrium). Dashed curves along the bowl's surface lead from point A on the bowl wall to B, and from point C, higher on the wall, to D. A straight line tangent to the bowl at E is drawn in the horizontal plane."
@@ -10,7 +10,7 @@
   },
   "image3.emf": {
     "figure": "4.3",
-    "description": ""
+    "description": "A plot of a capacitor's entropy generation rate, S_rate (vertical axis, W/K, from 0 to 0.100), against time t (horizontal axis, seconds, from 0 to 50) for five applied voltages: 20 V (black squares), 25 V (red circles), 30 V (green triangles), 35 V (blue inverted triangles) and 40 V (cyan diamonds). At 20 V the rate stays essentially zero throughout. At 25 V it rises from about 0.017 W/K to a peak of about 0.035 W/K near 8 s, then falls steadily to near zero by 50 s. At 30, 35 and 40 V it starts high (about 0.067, 0.079 and 0.079 W/K) and then drops to zero: at about 12 s for 35 V, about 17 s for 30 V and about 25 s for 40 V. An inset plots power P (W, from 0 to 4) against temperature T (K, from 280 to 380): the points rise slowly from about 300 K, then steeply, and loop back at the top near 370 K, with arrows labelled S_rate."
   },
   "image4.jpg": {
     "figure": "4.4",
@@ -62,26 +62,26 @@
   },
   "image16.wmf": {
     "figure": "4.15",
-    "description": ""
+    "description": "Displacement u (vertical axis, m, from -0.0007 to 0.0007) against time (horizontal axis, s, from 0 to 0.40) for the mass-spring oscillator with friction of Table 4.1, from the UMT model (solid black line) and Newton's model (dotted red line). Both start at the initial displacement of about 0.000625 m and oscillate rapidly with a decaying amplitude, and both come to rest at about 0.28 s, after which the displacement stays at zero. The envelope of Newton's model shrinks linearly, along straight lines; the UMT model's amplitude shrinks faster at first and more slowly later, along curved lines, so its amplitudes are smaller than Newton's through most of the motion."
   },
   "image17.wmf": {
     "figure": "4.16",
-    "description": ""
+    "description": "Velocity v (vertical axis, m/s, from -0.4 to 0.4) against time (horizontal axis, s, from 0 to 0.45) for the same oscillator, from the UMT model (solid black line) and Newton's model (dotted red line). The first peaks are about +/-0.34 m/s. The oscillations decay, linearly in Newton's model and faster at first in the UMT model, and both reach zero velocity at about 0.28 s and stay there."
   },
   "image18.wmf": {
     "figure": "4.17",
-    "description": ""
+    "description": "The UMT model's displacement u (left axis, m, from -0.0006 to 0.0006, solid blue line) and velocity v (right axis, m/s, from -0.4 to 0.4, dotted purple line) plotted against the thermodynamic state index (horizontal axis, TSI, from 0 to 1) instead of time. The displacement starts at about 0.000625 m with the velocity at zero. Along the TSI axis the oscillations become ever more closely spaced and their amplitudes shrink, converging to zero displacement and zero velocity as the TSI approaches 1: the initial strain energy stored in the spring is fully dissipated at a TSI of 1."
   },
   "image19.wmf": {
     "figure": "4.18",
-    "description": ""
+    "description": "Displacement amplitude (vertical axis, m, from 0 to 0.0006) against time (horizontal axis, s, from 0 to 2.4) for three friction coefficients, mu = 0.025 (black), 0.1 (blue) and 0.2 (green), from the UMT model (solid lines with markers) and Newton's model (thin dotted lines). In Newton's model the amplitude falls along a straight line from the initial 0.000625 m to zero: at about 2.2 s for mu = 0.025, about 0.5 s for mu = 0.1 and about 0.28 s for mu = 0.2. The UMT curves reach zero at about the same times but are curved, falling fastest at the start and more slowly later: for mu = 0.025 the UMT amplitude is about 0.0004 m at 0.4 s, where Newton's is about 0.0005 m. The higher the friction coefficient, the sooner the oscillation stops."
   },
   "image20.wmf": {
     "figure": "4.19",
-    "description": ""
+    "description": "Displacement u (vertical axis, m, from -0.005 to 0.005) against time (horizontal axis, s, from 0 to 15) for the single-degree-of-freedom friction experiment of Feeney and Liang (parameters in Table 2): the UMT model (thin black line), Newton's model (dash-dot red line) and the test data (thick blue line). All three start at about 0.0042 m and oscillate with a decaying amplitude at about the same period, roughly 0.9 s. The models follow the measured positive peaks closely, while the measured negative peaks are deeper than either model predicts, about -0.0045 m in the first half-cycle. The measured motion stops at about 9.5 s and settles at about -0.0004 m rather than at zero; the two models come to rest at zero later, the UMT model last, at about 11.5 s."
   },
   "image21.wmf": {
     "figure": "4.20",
-    "description": ""
+    "description": "Displacement amplitude (vertical axis, x 10^-3 m, from 0 to 5) against time (horizontal axis, s, from 0 to 12) for the same experiment: test data (solid black line), Newton's model (dashed red line) and the UMT model (dash-dot blue line). All three start at about 3.8 to 3.9 x 10^-3 m. Newton's model falls along a straight line, to about 0.25 x 10^-3 m at about 8.5 s. The test data fall slowly at first (about 3.7 x 10^-3 m at 1.4 s), then roughly linearly, to about 0.2 x 10^-3 m at about 9.9 s. The UMT model falls fastest at first (about 2.9 x 10^-3 m at 1.4 s, below the test data), then more slowly, crosses the test data at about 7 s and ends at about 0.2 x 10^-3 m at about 10.8 s. Newton's model stays closer to the measured amplitudes through most of the motion; the UMT model comes closer to the measured duration of the vibration."
   }
 }
