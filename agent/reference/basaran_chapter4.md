@@ -6,6 +6,7 @@ book's equation numbers. Figures are replaced by written descriptions, marked as
 such: they describe what each figure shows and are not the author's words.
 
 ## 4.0 Introduction
+[p. 1]
 
 The term unified is used to describe the unification of the universal laws of motion of Newton and the laws of thermodynamics ab-initio level. As we discussed in earlier chapters, Newton’s laws do not account for energy loss or degradation. They govern only what happens to a system at the initial moment a load is applied to a brand-new structure. However, the laws of thermodynamics control what happens after the initial moment over time. Historically, continuum mechanics has been based solely on the laws of Newton, and phenomenological test data are fit to empirical models that are intended to satisfy the laws of thermodynamics, thereby introducing energy loss, dissipation, and degradation. In the next section, we will discuss earlier work on the use of thermodynamics in continuum mechanics.
 
@@ -19,16 +20,19 @@ In particular, the force exerted by the thermal gradient causes a flow or flux o
 
 Building on Onsager’s classical irreversible thermodynamic theory, Prigogine (1955, 1961, 1968) developed a thermodynamic theory of dissipative non-equilibrium structures. This theory involves kinetics that describe the behavior of systems far from thermodynamic equilibrium. Prigogine’s thermodynamics lacks the thermodynamic fundamental equation function of the system, and hence, his concept of entropy for a system away from \[thermodynamic\] equilibrium does not have a total differential. Furthermore, Prigogine’s characterization of dissipative structures is predicated on a linear expansion of the entropy function about a particular \[thermodynamic\] equilibrium, and hence, is limited to the neighborhood of the \[thermodynamic\] equilibrium. This is a severe restriction on the applicability of this theory. In addition, his entropy cannot be calculated nor determined, Prigogine (1971, 1977).” Haddad (2017)
 
+[p. 2]
 “Prigogine’s work (1954, 1955, 1957, 1961, 1971, 1971, 1977) on dissipative structures and their role in thermodynamic systems far from equilibrium won him the Nobel Prize in Chemistry in 1977. In engineering mechanics, it is assumed that most of our problems are near thermodynamic equilibrium. Therefore, Prigogine’s work is important to understand. Quoting from Prigogine’s own Wikipedia webpage, “Prigogine proved that dissipation of energy in chemical systems results in the emergence of new structures due to internal self-organization. \[In the previous sentence, if we replace “chemical” with “mechanical”, it still holds. Prigogine (1955) drew connections between dissipative structures and the Rayleigh-Bénard instability and the [Turing mechanism](https://en.wikipedia.org/wiki/Turing_pattern). Turing's (1952) mechanism describes how patterns in nature, such as stripes and spots, can arise naturally from a homogeneous, uniform state. Rayleigh-Bénard instability is a type of natural convection, occurring in a plane horizontal layer of fluid heated from below, in which the fluid develops a regular pattern of convection cells known as Bénard cells, Getling (1998), Koschmieder (1993).
 
 “Prigogine’s dissipative structure theory led to pioneering research in self-organizing systems, as well as philosophical inquiries into the formation of complexity on biological entities and the quest for a creative and irreversible role of time in the natural sciences. Prigogine's formal concept of self-organization was also used as a "complementary bridge" between General Systems Theory and thermodynamics, conciliating the cloudiness of some important systems theory concepts with scientific rigor. “Definitions of self-organization and general systems theory are described as “self-organization,”, also called (in the social sciences) spontaneous order, is a process where some form of overall order arises from local interactions between parts of an initially “disordered” system. The term “disorder” here defines the initial state. The process can be spontaneous when sufficient energy is available, and does not need control by any external agent. It is often triggered by random fluctuations, amplified by positive feedback. The resulting organization is wholly decentralized, distributed across all the components of the system \[e.g., cooling molten metal yields a solid polycrystal metal\]. As such, the organization is typically robust and able to survive or self-repair substantial perturbations. Chaos theory describes self-organization as islands of predictability in a sea of chaotic unpredictability. General systems theory is the interdisciplinary study of systems. A system is a cohesive conglomeration of interrelated and interdependent parts, whether natural or fabricated. Every system is delineated by its spatial and temporal boundaries, surrounded and influenced by its environment, described by its structure, purpose, or nature, and expressed in its functioning. In terms of its effects, a system can be more than the sum of its parts if it expresses synergy or emergent behavior. Changing one part of the system usually affects other parts and the system as a whole, with predictable patterns of behavior. For self-learning, self-adaptive systems, growth and adaptation depend on how well the system is adjusted to its environment. Some systems function primarily to support other systems by aiding their maintenance and preventing failure. The goal of systems theory is systematically discovering a system's dynamics, constraints, and conditions and elucidating principles (purpose, measure, methods, tools, etc.) that can be discerned and applied to systems at every level of nesting, and in every field for achieving optimized equifinality, Beven, (2006)”. Again, quoting from Wikipedia to define, “equifinality” which is the principle that in open systems a given end state can be reached by many potential means. Also means that a goal can be reached in many ways. The same final state may be achieved via many different loading paths. However, in closed systems, a direct cause-and-effect relationship exists between the initial condition and the final state. Biological and social systems are open systems; however, they operate quite differently”. Simply, the idea of equifinality implies that the same results may be achieved with different initial conditions and in many ways.
 
+[p. 3]
 Entropy has also been used beyond the positive sciences. The seminal paper on the topic was published by Jaynes (1957), who proved that statistical mechanics, based on Boltzmann’s entropy formulation, could be generalized to information theory, independent of experimental verification. Jaynes (1957), using von-Neumann –Shannon's definition of entropy as a measure of uncertainty represented by a probability distribution, showed that entropy becomes a primitive concept more fundamental than energy. Jaynes (1957) also proved that thermodynamic entropy is identical to the information-theory entropy of the probability distribution except for the presence of Boltzmann’s constant.
 
 Valanis (1971) established the irreversibility and the existence of entropy as a state function in the Newtonian mechanics formulation. Valanis (1971) proved this for reversible and irreversible systems and processes, regardless of the constitutive equations of the system. He postulated that, in the case of a reversible system, entropy is a function of the deformation gradients (strains) and temperature; in the case of an irreversible system, it is also a function of *n* internal variables that describe the system's irreversibility. Valanis (1971) based his proof of the existence of entropy as a consequence of the integrability of the differential form of the first law using an extended form of the Caratheodory conjecture, to the effect that in the neighborhood of a thermodynamic state, there exist other states, which are not accessible by processes, which are reversible and adiabatic. Valanis (1971) proposed the endochronic plasticity theory, which addresses the plastic response of materials using memory integrals expressed in terms of memory kernels. The formulation of this theory is based on thermodynamic concepts and provides a unified point of view for describing the elastic-plastic behavior of materials, since it places no requirement for a yield surface or a “loading function” to distinguish between loading and unloading. A key ingredient of the theory is that the deformation history is defined with respect to a deformation memory scale called intrinsic time. In the original version of the endochronic theory, proposed by Valanis (1971), the intrinsic time was defined as the path length in the total strain space. The so-called endochronic theory violates the second law of thermodynamics and leads to constitutive relations, which characterize inherently unstable materials Rivlin, (1981). Aiming to correct this deficiency, a new version of the endochronic theory was developed by Valanis and Komkov (1980) in which the intrinsic time was defined as the path length in the plastic strain space.
 
 Rice (1971) used an internal-variable thermodynamic formalism to describe microstructural rearrangements and characterize metal plasticity. Rice (1971) postulated that the theoretical foundations of constitutive relations at finite strain for metals exhibiting inelasticity arise from specific microscale structural rearrangements, such as dislocation motion in plastically deforming metals. Rice (1971) is a generalization of his earlier work by Kestin and Rice (1970), where it is assumed that each microstructural arrangement proceeds at a rate governed by its associated thermodynamic force. This work established the framework for time-dependent inelastic behavior in terms of a flow potential and reduced to statements about the normality of the plastic strain increment with respect to the yield surface in the time-independent case. Rice's (1971) formulation assumes inelastic deformation under macroscopically homogeneous strain and temperature as a sequence of constrained equilibrium states. Using equilibrium thermodynamic formalism and thermodynamic potentials, Rice (1971) relates changes in the local structural rearrangements to corresponding changes in the macroscopic stress or strain states. However, Rice (1971) assumes that a discrete set of scalar internal variables characterizes the state of internal rearrangement. Each internal variable characterizes a specific structural rearrangement. Unfortunately, this classification does not satisfy the second law of thermodynamics. According to the second law of thermodynamics, not the individual internal variables like stress or strain, but only the fundamental relation \[entropy generation rate\] determines the new structural rearrangement. Rice (1971) also assumes that if various equilibrium states are considered, each corresponding to the same set of values for the thermodynamic internal variables, then neighboring states are related by the usual laws of thermo-elasticity. This latter assumption also violates the second law of thermodynamics, because even thermoelastic deformation leads to irreversible entropy generation. The easiest way to explain this is fatigue under elastic loading or molecular dynamics simulations under elastic loading. According to the traditional thermo-elasticity assumption, if there is no inelastic deformation, thermodynamic internal state variables do not change. As a result, materials could never fatigue under elastic loading. Of course, this violates the second law of thermodynamics, because there is no reversible thermodynamic process in metals or nature in general.
 
+[p. 4]
 Rice (1971) postulates that “if neighboring constrained equilibrium states corresponding to different sets of internal variables are considered, we must write, \[using his variables without adopting our notation\]
 
 $V^{0}S:\delta E - f_{\alpha}\delta\xi_{\alpha} + \theta\delta(V^{0}\eta$) =$\ \delta(V^{0}u)$ (4.1)
@@ -43,6 +47,7 @@ Free energy $\phi$ and its Legendre transform $\psi$ (complementary energy) are 
 
 $\psi = \psi(S,\theta,\xi) = E:\frac{\partial\phi}{\partial E} - \phi = E:\frac{\partial\phi}{\partial E} - u + \theta\eta$ (4.2)
 
+[p. 5]
 Based on definitions given in Eq. (4.2) and assuming that entropy is constant, the variation of complementary energy can be written as,
 
 $\delta\psi = E:\delta S + \frac{1}{V^{0}}f_{\alpha}\delta\xi_{\alpha} + \eta\delta\theta$ (4.3)
@@ -67,6 +72,7 @@ Rice (1971) further postulates that the current temperature and pattern of inter
 
 ${\dot{\xi}}_{\beta} = \frac{\partial}{\partial f_{\beta}}\int_{0}^{f}{{\dot{\xi}}_{\alpha}(f,\theta,\xi)\ df_{\alpha}}$ (4.8)
 
+[p. 6]
 Where the integral is carried out at fixed values of $\theta$ and $\xi$ and defines a point function since each term in the integrand is an exact differential. Rice (1971) further postulates that thermodynamic forces may be viewed as functions of the macroscopic stress,$S$, temperature $\theta,\$and internal variables $\xi$ and then defines a function
 
 $\Omega(S,\ \theta,\xi) = \frac{1}{V^{0}}\int_{0}^{f}{{\dot{\xi}}_{\alpha}(f,\theta,\xi)\ df_{\alpha}}$ (4.9)
@@ -97,6 +103,7 @@ $\left( \dot{E} \right)^{p} = \frac{1}{V^{0}}\frac{\partial f_{\alpha}(S,\theta,
 
 An analogous expression for the elastic portion can be written from Eq. (4.13).
 
+[p. 7]
 Therefore, $\Omega$ is called a flow potential (or more commonly known as a yield surface). According to the normality rule, the inelastic portion of the strain-rate vector is normal to the surface of constant flow potential in stress space.
 
 $\left( \dot{E} \right)^{p} = \frac{\partial\Omega(S,\ \theta,\xi)}{\partial S}\ \ \ \$(4.16)
@@ -121,6 +128,7 @@ Then, Rice (1971) defines the total change in entropy as the summation of $Q$, t
 
 $Q + \theta\sigma = \theta\dot{\eta}$ (4.21)
 
+[p. 8]
 $Q$ is defined as positive inward, in Rice's (1971) formulation, which we are quoting without modification. It is assumed that heat entering from outside does not increase the irreversible entropy generation. On the other hand, heat generated in the system and dissipating outward leads to irreversible entropy generation.
 
 The second law requires that the non-negative work rate of associated forces on internal variables is given by
@@ -151,6 +159,7 @@ And
 
 $T\ dS = dU + \phi dG + \gamma dA + \mu dM$ (4.26)
 
+[p. 9]
 \[Note: In the derivation of Eq. (4.26) Klamecki assumes $U = ST$\]. Where the temperature, internal energy, microstructural energy, surface energy, and chemical potential are represented by $T,\ U,\ \phi,\ \gamma,\ and\ \mu\$ respectively. Klamecki (1980, 1984) defined the conservation of energy by
 
 $dU = \delta Q + \delta W$ (4.27)
@@ -171,6 +180,7 @@ These terms have the general form of a thermodynamic force $F$, multiplied by a 
 
 $S = \ \sum_{i = 1}^{n}{F_{i}{\ J}_{i}}$ (4.31)
 
+[p. 10]
 Where$\ n$ is the number of internal entropy generation mechanisms. Entropy production rate is defined by,
 
 $\dot{S} = \frac{dS}{dt} = \sum_{i = 1}^{n}\left( F_{i}\frac{dJ_{i}}{dt} + J_{i}\frac{dF_{i}}{dt} \right)$ (4.32)
@@ -193,15 +203,17 @@ The fluctuation theorem does not state or prove that the second law of thermodyn
 
 Klamecki (1984) summarized these concepts in a very simple figure. The author postulates that entropy production is a function of $l$ thermodynamic variables and so can be represented by a surface in $(l + 1)$ dimensional space. For ease of plotting, only two variables are used in Fig. 4.1. The thermodynamic equilibrium exists at the state of maximum entropy and zero entropy generation rate and is represented by point E in Fig. 4.1. Equilibrium point E is the global minimum at the very bottom of the bowl. At this state, the thermodynamic driving forces (Variables 1 and 2) are zero, meaning there are no net flows, and entropy generation is precisely zero. The system is entirely stable. If the system is maintained in a non-equilibrium state by supplying energy to it, two processes are usually considered. Near equilibrium, the system will evolve from its initial state A to state B at the minimum rate of entropy generation. Near-Equilibrium (Points A & B): Located just slightly up the curve, the driving forces are weak. In this regime, the system's flows (like heat or mass transfer) are typically linearly proportional to the forces. The system naturally seeks to slide down the gradient back to minimize entropy production and reach equilibrium. If the system is far from equilibrium, it may move from its initial state of C to state D, but at present, no description of this state or the process in terms of entropy production is available in the literature. The only accepted governing principle is energy conservation for systems far from equilibrium. Far-from-Equilibrium (Point D): Located high up on the surface, the system is subjected to strong, intense gradients. Entropy generation is significant, and the simple linear relationships break down. This is where systems can exhibit highly complex, non-linear dynamics, chaotic behavior, or form highly organized "dissipative structures.”
 
-> *Figure 4.1, described in words (a description written from the figure, not the author's text):* A three-dimensional sketch of a bowl-shaped (paraboloid) surface. The vertical axis is entropy generation; the two horizontal axes are thermodynamic variable 1 and thermodynamic variable 2. The bottom of the bowl, at the origin, is point E, the equilibrium state, where entropy generation is lowest. Point B lies low on the vertical axis just above E (near equilibrium) and point D lies higher up the vertical axis (far from equilibrium). Dashed curves along the bowl's surface lead from point A on the bowl wall to B, and from point C, higher on the wall, to D. A straight line tangent to the bowl at E is drawn in the horizontal plane.
+> *Figure 4.1, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A three-dimensional sketch of a bowl-shaped (paraboloid) surface. The vertical axis is entropy generation; the two horizontal axes are thermodynamic variable 1 and thermodynamic variable 2. The bottom of the bowl, at the origin, is point E, the equilibrium state, where entropy generation is lowest. Point B lies low on the vertical axis just above E (near equilibrium) and point D lies higher up the vertical axis (far from equilibrium). Dashed curves along the bowl's surface lead from point A on the bowl wall to B, and from point C, higher on the wall, to D. A straight line tangent to the bowl at E is drawn in the horizontal plane.
 
+[p. 11]
 **Figure 4.1** Graphical representation of entropy generation associated with system states at equilibrium (state E), near equilibrium (state B), and far from equilibrium (state D) as a function of thermodynamic state variables 1 and 2. After Klamecki \[1984\]
 
 Whaley (1983) proposed a model for fatigue crack nucleation that uses irreversible thermodynamics to quantify damage caused by plastic strain. Whaley's (1983) model is based on the hypothesis that entropy gain, resulting from dynamic irreversible plastic strain, is a material constant, and that plastic strain can be used as a parameter in an empirical curve-fit to fatigue test data to simulate the fatigue behavior of metals. Whales (1983) also postulated that structural damage by fatigue could be quantified by a single material parameter, the critical entropy threshold of fracture. Whaley (1983) postulated that the critical entropy threshold of fracture is therefore related to the irreversible part of the fracture energy. The critical entropy threshold of static fracture is a random variable, and the variability can be quantified by a confidence interval. According to Whaley (1983), the confidence interval for the entropy threshold just comes from the variance of the plastic strain. It is noteworthy that Whaley (1983) assumed that only plastic strain generates irreversible entropy; of course, that is not accurate. Using plastic strain alone as a metric violates the second law: if there is no increase in plastic strain while loading at the same stress level, there will be no entropy generation according to this model.
 
+[p. 12]
 Naderi et al. (2010) experimentally demonstrated that the total cumulative entropy generation is constant at the time of failure and independent of sample geometry, load, and loading frequency. They named this critical entropy value Fatigue Fracture Entropy (FFE). Figure 2 shows experimental fatigue fracture entropy invariance with respect to geometry and loading frequency. Total accumulated entropy of metals, undergoing repeated cyclic load as it reaches the point of fracture, is a constant value, independent of load amplitude, geometry, size of the specimen, frequency, and stress state; Naderi et al (2010) experimentally validated the invariance of fatigue fracture entropy with respect to loading path and displacement loading amplitude for Al 6061-T6 samples.
 
-> *Figure 4.2, described in words (a description written from the figure, not the author's text):* A scatter plot of fatigue fracture entropy (vertical axis, MJ m^-3 K^-1, from 0 to 5) against the number of cycles to failure (horizontal axis, logarithmic, from about 5 x 10^2 to 2 x 10^4). About thirty test points, drawn with different symbols (filled and open circles, stars, diamonds and triangles) for the different tests, all lie in a narrow band between about 3.7 and 4.3 MJ m^-3 K^-1, with no trend with the number of cycles: while the lives range from about 700 to about 12,000 cycles, the entropy at fracture stays at roughly 4 MJ m^-3 K^-1.
+> *Figure 4.2, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A scatter plot of fatigue fracture entropy (vertical axis, MJ m^-3 K^-1, from 0 to 5) against the number of cycles to failure (horizontal axis, logarithmic, from about 5 x 10^2 to 2 x 10^4). About thirty test points, drawn with different symbols (filled and open circles, stars, diamonds and triangles) for the different tests, all lie in a narrow band between about 3.7 and 4.3 MJ m^-3 K^-1, with no trend with the number of cycles: while the lives range from about 700 to about 12,000 cycles, the entropy at fracture stays at roughly 4 MJ m^-3 K^-1.
 
 **Figure 4.2** Fatigue fracture entropy versus the number of cycles to failure for different bending fatigue tests of Al 6061-T6 with different specimen thickness, frequencies, and displacement amplitudes. Fatigue fracture entropy remains at roughly 4MJm<sup>-3</sup>K<sup>-1,</sup> regardless of thickness, load, and frequency. Displacement amplitude varied from 25mm to 50 mm. Filled circle, thickness =6.35 mm, f =10 Hz; filled diamond, thickness=3.00 mm, f =10 Hz; filled star, thickness=4.82 mm,f =10 Hz; unfilled circle, thickness=6.35 mm, f =6.5 Hz; unfilled triangle, thickness=4.82 mm,f =12.5 Hz; unfilled star, thickness=6.35 mm, f =6.5 Hz; unfilled diamond, thickness=6.35 mm, f =12.5 Hz. After Naderi et al \[2010\]
 
@@ -213,6 +225,7 @@ Imanian and Modarres (2015, 2018) and Yun and Modarres (2019) experimentally dem
 
 Imanian and Modarres (2015, 2018) and Yun and Modarres (2019) also performed experiments in which multiple entropy-generation mechanisms contributed to the damage evolution of the corrosion-fatigue total entropy under different loading conditions. They measured the cumulative final value of fracture corrosion-fatigue entropy. The final entropy value is between 0.7 JMM<sup>−3</sup> K<sup>−1</sup> and 1.5 MJm<sup>−3</sup> K<sup>−1</sup>. The authors observed that there is a narrow band of distribution of entropy to failure data points \[fracture entropies\], irrespective of loading condition. They concluded that entropy could quantify the uncertainties associated with microstate variabilities. Furthermore, they stated that it reveals the independence of entropy to the loading condition (i.e., failure path). Fracture entropy’s narrow distribution band can be attributed to uncertainties, such as instrumental measurement errors, the validity of the assumptions used in the entropy evaluation, weak control over the experimental, operational, and environmental conditions, and human error.
 
+[p. 13]
 Sosnovskiy and Sherbakov (2015, 2016) postulated a generalized theory of evolution based on the concept of tribo-fatigue entropy. The essence of the proposed approach is that tribo-fatigue entropy is determined by the degradation of a system under thermodynamic-mechanical effects, causing a change in state. Sosnovskiy and Sherbakov (2016) derived a general framework for the law of increasing entropy. They also provided extensive experimental validation of the theory they called “mechanothermodynamics”. They stated, “It is shown that mechanothermodynamics—a generalized physical discipline - is possible by constructing a bridge between Newtonian mechanics and thermodynamics. The entropy is the bridge between thermodynamics to mechanics”. The first and second principles of mechanothermodynamics were presented. They formulated the foundation of the general theory of degradation evolution of mechano-thermodynamic systems for
 
 • Energy theory of limiting states,
@@ -225,12 +238,14 @@ They provided the mathematical fundamentals of the theory of interaction between
 
 Mechanothermodynamics uses the same idea as the unified mechanics theory to unify Newtonian mechanics and thermodynamics. That is, using entropy as a bridge between Newtonian mechanics and thermodynamics, first published in Basaran and Yan (1998). Sosnovskiy and Sherbakov (2015, 2016) used an empirical logarithmic function to fit the experimental evolution of degradation. It is unclear why they do not use the Boltzmann equation, since their logarithmic function can be obtained directly from it. The term tribo-fatigue-entropy in their work refers to entropy generation in tribology \[which is the focus of their research\] and the fatigue process. They surmise that if an analogy between light and strain energy is justified, then the strain energy absorption law may be like Bouguer’s light absorption law. This law, which is also exponential, forms the basis for their empirical formulation of the degradation function.
 
+[p. 14]
 Haddad (2017) published probably one of the most comprehensive reviews of the history of thermodynamics from its classical to its postmodern forms. Haddad et al. (2005) and Haddad (2019) also provided a general systems theory framework for thermodynamics, which attempts to harmonize thermodynamics with classical Newtonian mechanics. The main idea used by Haddad (2109) to unify mechanics and thermodynamics is attributed to Basaran and Yan (1998). Haddad stated, “The dynamical system's notion of entropy proposed by Haddad (2005, 2019, Basaran and Yan (1998), Basaran and Nie (2004), Sosnovskiy and Sherbakov (2016), involving an analytical description of an objective property of matter, can potentially offer a conceptual advantage over the subjective quantum expressions for entropy proposed in the literature (e.g., Daróczy entropy, Hartley entropy, Rényi entropy, von Neumann entropy, infinite-norm entropy) involving a measure of information. An even more important benefit of the dynamical systems representation of thermodynamics is the potential for developing a unified classical and quantum theory that encompasses both mechanics and thermodynamics without the need for statistical (subjective or informational) probabilities.”
 
 Cuadras et al (2015) proposed a method to characterize electrical resistor damage based on entropy measurements. They postulated that irreversible entropy and the rate at which it is generated are more convenient parameters than resistance for describing damage, because they are essentially positive under the second law of thermodynamics, whereas resistance may increase or decrease depending on the degradation mechanism. They tested commercial resistors to characterize the damage induced by power surges. Resistors were biased with constant and pulsed voltage signals, resulting in power dissipation in the range of 4–8 W, well above the nominal 0.25 W required to initiate failure. Entropy was inferred from the evolution of added power and temperature. They studied the relationship between resistance, entropy, and damage. They stated that the power surge dissipates into heat (Joule effect) and damages the resistor. They observed a correlation between the entropy generation rate and resistor failure. Cuadras et all (2015) concluded that damage could be conveniently assessed from irreversible entropy generation. Cuadras (2016) proposed a method to monitor the aging and damage of capacitors based on their irreversible entropy generation rate (Fig. 4.3). The authors overstressed several electrolytic capacitors ranging from 33 to 100 mF and monitored their entropy generation rate. A strong relationship between capacitor degradation and entropy generation rate was observed. Therefore, they proposed a threshold entropy generation rate as an indicator of capacitor time-to-failure. This magnitude is related to both capacitor parameters and a damage indicator such as entropy. They validated the model as a function of capacitance, geometry, and rated voltage. Moreover, they identified different failure modes, such as heating, electrolyte dry-up, and gasification, from the dependence of the entropy generation rate on temperature.
 
-> *Figure 4.3, described in words (a description written from the figure, not the author's text):* A plot of a capacitor's entropy generation rate, S_rate (vertical axis, W/K, from 0 to 0.100), against time t (horizontal axis, seconds, from 0 to 50) for five applied voltages: 20 V (black squares), 25 V (red circles), 30 V (green triangles), 35 V (blue inverted triangles) and 40 V (cyan diamonds). At 20 V the rate stays essentially zero throughout. At 25 V it rises from about 0.017 W/K to a peak of about 0.035 W/K near 8 s, then falls steadily to near zero by 50 s. At 30, 35 and 40 V it starts high (about 0.067, 0.079 and 0.079 W/K) and then drops to zero: at about 12 s for 35 V, about 17 s for 30 V and about 25 s for 40 V. An inset plots power P (W, from 0 to 4) against temperature T (K, from 280 to 380): the points rise slowly from about 300 K, then steeply, and loop back at the top near 370 K, with arrows labelled S_rate.
+> *Figure 4.3, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A plot of a capacitor's entropy generation rate, S_rate (vertical axis, W/K, from 0 to 0.100), against time t (horizontal axis, seconds, from 0 to 50) for five applied voltages: 20 V (black squares), 25 V (red circles), 30 V (green triangles), 35 V (blue inverted triangles) and 40 V (cyan diamonds). At 20 V the rate stays essentially zero throughout. At 25 V it rises from about 0.017 W/K to a peak of about 0.035 W/K near 8 s, then falls steadily to near zero by 50 s. At 30, 35 and 40 V it starts high (about 0.067, 0.079 and 0.079 W/K) and then drops to zero: at about 12 s for 35 V, about 17 s for 30 V and about 25 s for 40 V. An inset plots power P (W, from 0 to 4) against temperature T (K, from 280 to 380): the points rise slowly from about 300 K, then steeply, and loop back at the top near 370 K, with arrows labelled S_rate.
 
+[p. 15]
 **Figure 4 3**. Capacitor Entropy generation rate versus time (seconds) for different voltage levels. After Cuadras (2016)
 
 Cuadras et al. (2017) proposed a method to assess the degradation and aging of light-emitting diodes (LEDs) based on an irreversible entropy generation rate. Researchers degraded several LEDs and monitored their entropy generation rate in accelerated tests. They compared the thermoelectric results with the evolution of optical emission during degradation. They found a strong relationship between aging and the entropy generation rate because both are related to device parameters and optical performance. They proposed a threshold for the entropy generation rate as a reliable indicator of LED end-of-life damage, thereby avoiding the need for optical measurements to assess optical aging. The method is far more physics-based and goes beyond the typical empirical statistical models found in the literature that rely on curve-fitting to test data for lifetime prediction. Cuadras et al. (2017) tested different LED colors and electrical stresses to validate the electrical LED model and analyzed the devices' degradation mechanisms.
@@ -239,6 +254,7 @@ Z. Chen and Z. Suo (2026) proposed a thermodynamic framework for fracture in pol
 
 There has been significant interest in using entropy generation rate as a damage metric to predict degradation, fracture, and fatigue life prediction, such as Basaran and Chandaroy (2002); Basaran and Tang (2002); Basaran et al. (2003, 2005, 2008, 2008b); Tang and Basaran (2003); Gomez and Basaran (2005, 2006); Lin and Basaran (2005); Gomez et al. (2006); Li et al. (2008); Li and Basaran (2009); Gunel and Basaran (2010, 2011a, b); Basaran and Lin (2007a, b, 2008); Basaran and Nie (2007); Bin Jamal et al. (2020); Sherbakov and Sosnovskiy (2010); Sosnovskiy (1987, 1999, 2004, 2005, 2007, 2009); Sosnovskiy and Sherbakov (2012, 2017, 2019); Temfack and Basaran (2015); Wang and Yao (2019); Yao and Basaran (2012, 2013a, b, c); Yun and Modarres (2019); Wang and Yao (2017), Guo et al. (2018), Zhang et al. (2018), Wang et al. (2019), and Osara and Bryant (2019a, b). Young and Subbarayan (2019a, b) and Suhir (2019) used the Boltzmann-Arrhenius-Zhurkov equation to predict the time-to-failure evolution, which is essentially based on Basaran and Yan's (1998) concept. Suhir advocated using the Boltzmann equation independent of entropy and Newtonian mechanics. Unfortunately, this approach reduces to using the Boltzmann distribution merely as an evolution function for an empirical model curve fit to test data. Hsiao and Liang \[2018\] developed a sensor that monitors entropy generation in real time and provides real-time information on system aging and predictions for further estimating the failure of electrical or mechanical systems.
 
+[p. 16]
 Since, the publication of the first edition of the book, many papers have been published using the unified mechanics theory, such as Bin Jamal, N. et al \[2020, 2021a, b, c, 2022, 2025\], Lee, H. W. and Basaran, C. \[2022\], Lee et al \[2022, 2022a, b, 2023\], Pressman P. \[2026\], Tiwari R. V. \[2026\], Noushad, B. J, and Michel, A. \[2026\], Kumar et al \[2021\], Lambadi et al \[2021\]
 
 We do not claim to have included a comprehensive survey of the literature on the topic; however, we tried to give a brief historical perspective of the effort.
@@ -259,6 +275,7 @@ The second law of unified mechanics theory is the ab-initio level unification of
 
 $(1 - \Phi)\ F\ dt\  = \ mdv$ (4.35)
 
+[p. 17]
 The second law of the unified mechanics theory, Eq. (4.35), can also be derived from the conservation of energy equation in the Space-Time-TSI coordinate system.
 
 Generalizing Eq. (4.35) for $n$ number of diverse sources of impulse, damping, and dissipation acting on the body \[i.e., mechanical, magnetic, electric, chemical, radiation, etc.\], including both conservative and non-conservative, then the second law of the unified mechanics theory becomes
@@ -267,12 +284,13 @@ $\sum_{i}^{n}{\int_{}^{}\left\lbrack (1 - \Phi)Fdt\  \right\rbrack_{i}} = mdv$ (
 
 Combining the second law of Newton with the second law of thermodynamics requires modifying the Newtonian space-time coordinate system. A new axis must be added to define the thermodynamic state. As a result, the motion of any particle in the universe can be defined only in a five-dimensional space that has five linearly independent axes. None of these axes can represent the information of the other axes. As a result, derivatives with respect to the entropy axis are non-zero.
 
-> *Figure 4.4, described in words (a description written from the figure, not the author's text):* A five-axis coordinate system drawn from a common origin 0: the three spatial axes X, Y and Z, a fourth axis labelled Time, and a fifth axis labelled Thermodynamic State Index (TSI). On the Time axis two points are marked: '5 years old', near the origin, with a cartoon of a child, and '100 years old', further along, with a cartoon of an old man. On the TSI axis a point is marked 0.999 and labelled '5 years old with Stage 4 cancer', and the child's cartoon there is set equal ('=') to the old man's cartoon. The figure makes the point that the time coordinate does not locate the thermodynamic state: a five-year-old at a TSI of 0.999 is as near the end as a hundred-year-old, so the TSI needs an axis of its own.
+> *Figure 4.4, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A five-axis coordinate system drawn from a common origin 0: the three spatial axes X, Y and Z, a fourth axis labelled Time, and a fifth axis labelled Thermodynamic State Index (TSI). On the Time axis two points are marked: '5 years old', near the origin, with a cartoon of a child, and '100 years old', further along, with a cartoon of an old man. On the TSI axis a point is marked 0.999 and labelled '5 years old with Stage 4 cancer', and the child's cartoon there is set equal ('=') to the old man's cartoon. The figure makes the point that the time coordinate does not locate the thermodynamic state: a five-year-old at a TSI of 0.999 is as near the end as a hundred-year-old, so the TSI needs an axis of its own.
 
 Fig. 4.4. The five-axis coordinate system in unified mechanics theory
 
 The thermodynamic state index is the normalized form of the second law of thermodynamics as given by the Boltzmann entropy formulation. Derivation of the $(1 - \Phi)$ term is provided in the following section. The additional axis, the Thermodynamics State Index (TSI), is necessary to locate the thermodynamic state of a particle. Space-time coordinates of a point can be defined by Newton’s universal laws of motion. However, the thermodynamic state index axis coordinate cannot be defined by a space-time coordinate system. We find it necessary to give the following example. Let us assume there is a 5-year-old boy in Istanbul and a 100-year-old man in New York. Using the space-time Cartesian coordinate system, we can define their location by $x,y,z$ coordinates and their age on the time axis. However, this does not give any information about their thermodynamic state. Let us assume that a 5-year-old boy has a terminal illness and is expected to die in a few days, and a 100-year-old is expected to die in a few days. This information cannot be represented in a space-time coordinate system. However, on the TSI axis, both persons will be at $\Phi = 0.999$ coordinate.
 
+[p. 18]
 Another example is, if a soccer ball is given an initial acceleration with a kick, $F$, it will have an initial acceleration of $a = \frac{F}{m}.$ But eventually, it will come to a stop. Let’s assume the ball was stationary initially in the terrain profile shown in Figure 4.6. Depending on the path it follows, it will come to a stop at one of the valleys. The amplitude and direction of the initial acceleration of the ball are governed by Newton's second law, and the slowing down process of the ball is governed by the laws of thermodynamics, which is represented by ($1 - \Phi$) term.
 
 ## 4.2.2 Third Law of Unified Mechanics Theory
@@ -297,6 +315,7 @@ Materials, under externally applied loading (i.e., mechanical, thermal, electric
 
 While the author of this book and many others have extensively proven the validity of Boltzmann’s equation in solids over the last 30+ years, Boltzmann’s (1877) original work and its interpretation of disorder were misinterpreted until recently as being applicable only to gases. Recently, there has been a great deal of interest in translating Boltzmann’s original papers into English. One recent such paper is by Sharp and Matschinsky (2015). We find it essential to include the full translation in this section. It is important to point out that Sharp and Matschinsky (2015) also state that “**what Boltzmann wrote on these subjects is rarely quoted directly, his methods are not fully appreciated, and key concepts have been misinterpreted.”** The following section about Boltzmann’s work is a direct quotation from Sharp and Matschinsky (2015)
 
+[p. 19]
 “The translation provided here is for Boltzmann (1877). The previous work of Maxwell and Boltzmann was based on the mechanical laws of motion and the particle interactions of gases. However, Boltzmann's work is much more general. His formulation requires only that particles can exchange kinetic energy; it does not specify the mechanism. As Boltzmann predicted in the final sentences of this paper, his approach applied to not just gases, but liquids and solids of any composition. Indeed, the Boltzmann distribution has also passed almost unchanged into the quantum world.”
 
 Boltzmann established the theoretical basis for statistical mechanics. Boltzmann used three levels of hierarchy to describe the processes. At the highest level, there is the macro-state, where the thermodynamic state variables such as temperature and pressure can be observed directly. The second level in the hierarchy is where the energy or velocity components of each molecule can be specified. He calls this \[ energy or momentum of particles\] **Komplexion**, which Sharp and Matschinky (2015) translate as complexion. Finally, there is the third level at which the number of molecules with each of its energy level, velocity, and their \[spatial\] position is specified. Here Boltzmann does not make any assumptions about the type \[or the state\] of the molecules, (Boltzmann’s $w_{0},w_{1}$, *etc.*) Boltzmann calls a particular set of $w$-values a Zustandeverteilung translated as a “state distribution” or “distribution of states.” It is important to point out, as discussed by Sharp and Matschinsky (2015), that a microstate is divided into two separate hierarchies in Boltzmann’s formulation, both complexion and state distribution. “Boltzmann then uses permutation mathematics to determine the distribution of states, which he denotes by $p$”. “Boltzmann then shows how to find the distribution of states ($w_{0}^{\max\ },w_{1}^{\max\ },\cdots$) with the largest number of complexions $p^{\max\ }$ subject to constraints on the temperature and number of molecules. Boltzmann’s postulate is that ($w_{0}^{\ \max},w_{1}^{\ \max},\ldots$) is the most probable state distribution and that this corresponds to thermal equilibrium”. Although Boltzmann introduces discrete energy levels in Section I of his paper as a convenience and considers them \[discrete energy levels\] unphysical. In Section II he shows that there is no material difference compared to using continuous energy levels.
@@ -305,6 +324,7 @@ The statistical mechanics' formulation of entropy is presented in Section V of B
 
 “Boltzmann (1877) also clearly demonstrates that these are two distinct contributions to entropy generation, one arising from the distribution of heat (kinetic energy of atoms) and the distribution in space of atoms or molecules.” In the initial effort to understand the nature of entropy, Carnot, Clausius, Maxwell, Kelvin, and others focused almost entirely on the contribution from heat only. “Boltzmann unified the entropy due to thermal aspects with spatial distribution entropy into one statistical mechanics formulation.” Boltzmann also discovered the third fundamental contribution to entropy, namely radiation by deriving the Stefan-Boltzmann Law (1884).
 
+[p. 20]
 “Careful reading of Boltzmann (1877) is enlightening about some apparent paradoxes subsequently encountered in the development of statistical mechanics.” Unfortunately, many terms in Boltzmann’s equations and their derivation have been misinterpreted in many physics textbooks. “First, the variable, $\Omega$, is not the logarithm of a probability.” That would be obtained by dividing the number of complexions $p$ for a given state distribution, by the total number of complexions, $J$. Boltzmann gives this a different symbol, $w$ from the first letter of the German word for probability, \[wahrscheinlichkeit\], but he does not use it. Confusingly, Planck later chose to write Boltzmann’s equation for entropy as Planck (1901).
 
 $S = k{ln\ }w + constant$ (4.39)
@@ -321,10 +341,12 @@ Translation by Sharp and Matchinsky (2015) also clarifies one very important poi
 
 Boltzmann’s work has historically been misinterpreted, assumed to apply only to gases, and ignored in the field of continuum mechanics. Therefore, we feel compelled to include his original paper in this book. The following section is the English translation of Boltzmann (1877) by Sharp and Matschinsky (2015) in its entirety.
 
+[p. 21]
 ## 4.3.1 On the Relationship Between the Second Fundamental Theorem of The Mechanical Theory of Heat and Probability Calculations Regarding the Conditions For Thermal Equilibrium, By Ludwig Boltzmann \[1877\]
 
 The relationship between the second fundamental theorem \[i.e., the second law of thermodynamics\] and calculations of probability became clear for the first time when I demonstrated that the theorem’s analytical proof is only possible based on probability calculations. (I refer to my publication “Analytical proof of the second fundamental theorem of the mechanical theory of heat derived from the laws of equilibrium for kinetic energy” Wien. Ber. 63, p 8 reprinted ass Wiss. Abhand. Vol I, reprint 20, pp 295 and my “Remarks about several problems in the mechanical theory of heat” 3rd paragraph, Wiss. Abhand, Vol II reprint 39.) \[Boltzmann refers to thermodynamics by the term “The mechanical theory of heat”\]. \[Wiss. Abhand refers to Boltzmann’s collected works\]. This relationship is also confirmed by demonstrating that an exact proof of the fundamental theorem of the equilibrium of heat is most easily obtained if one demonstrates that a certain quantity, which I wish to define again as E- has to decrease as a result of the exchange of kinetic energy among the gaseous molecules and therefore reaching its minimum value for the state of the equilibrium of heat. (Compare my “Additional studies about the equilibrium of heat among gaseous molecules” Wiss. Abhand, vol I, reprint 22, p 316). The relationship between the second fundamental theorem and the laws of the equilibrium of heat is made even more compelling in light of the developments in the second paragraph of my “Remarks about several problems of the mechanical theory of heat”. There, I mentioned for the first time the possibility of a unique way of calculating the equilibrium of heat using the following formulation. “It is clear that every single uniform state distribution that establishes itself after a certain time, given a defined initial state, is equally as probable as every single non-uniform state distribution. Comparable to the situation in-game of Lotto \[a board game\] where every single quintet is as improbable as the quintet 12345. The higher probability that the state distribution becomes uniform with time arises only because there are far more uniform than non-uniform state distributions. Furthermore: “It is even possible to calculate the probabilities from the relationships of the number of different state distributions. This approach would perhaps lead to an interesting method for the calculation of the equilibrium of heat”. It is thereby indicated that it is possible to calculate the state of the equilibrium of heat by finding the probability of the different possible states of the system. The initial state in most cases is bound to be highly improbable, and from it, the system will always rapidly approach a more probable state until it finally reaches the most probable state, i.e., that of the heat equilibrium. If we apply this to the second basic theorem \[i.e., the second law of thermodynamics\], we will be able to identify that quantity which is usually called entropy with the probability of the particular state. Let’s assume a system of bodies that are in a state of isolation with no interaction with other bodies e.g., one body with higher and one body with lower temperature and one so-called intermediate body which accomplishes the heat transfer between the two bodies; or choosing another example by assuming a vessel with absolutely even and rigid walls one half of which is filled with the air of low temperature and pressure whereas the other half is filled with the air of high temperature and pressure. The hypothetical system of particles is assumed to have a certain state at time zero. Through the interaction between the particles, the state is changed. According to the second fundamental theorem, this change must take place in such a way that the total entropy of the particles increases. This means according to our present interpretation that nothing changes except that the probability of the overall state for all particles will get larger and larger. The system of particles always changes from an improbable state to a probable state. It will become clear later what this means. After the publication of my last treatise regarding this topic, the same idea was taken up and developed further by Mr. Oskar Emil Meyer totally independent of me. \[Die Kinetische Theorie der Gase, Breslau 1877, Seite 262\]. He attempts to interpret, in the described manner, the equations of my continued studies concerning the equilibrium of heat particles. However, the line of reasoning of Mr. Meyer remained entirely unclear to me and I will return to my concerns with his approach on page 172 (Wiss. Abhand Vol. II).
 
+[p. 22]
 We have to take a different approach because it is our main purpose not to limit our discussion to thermal equilibrium but to explore the relationship of this probabilistic formulation to the second theorem of the mechanical theory of heat. We want first to solve the problem which I referred to above and already defined in my “Remarks on some problems of the mechanical theory of heat” \[Wiss. Abhand, reprint 39\] namely to calculate the probability of state distributions from the number of different distributions. We want first to treat as simple a case as possible, namely a gas of rigid elastic spherical molecules trapped in a container with absolutely elastic walls. (Which interact with central forces only within a certain small distance, but not otherwise, the latter assumption, which includes the former as a special case, does not change the calculations in the least). Even in this case, the application of probability theory is not easy. The number of molecules is not infinite, in a mathematical sense, yet the number of velocities each molecule is capable of is effectively infinite. Given this last condition, the calculations are very difficult; to facilitate understanding, I will, as in earlier work, consider a limiting case.
 
 Kinetic Energy Has Discrete Values
@@ -347,6 +369,7 @@ To continue, however, we will consider the kinetic energy, rather than the veloc
 
 $0,\ \ \epsilon,\ \ 2\epsilon,\ \ 3\epsilon,\ldots,p\epsilon$ (4.43)
 
+[p. 23]
 We call $P$ the largest possible value of the kinetic energy, $p\epsilon$. Before impact, each of the two colliding molecules shall have a kinetic energy of
 
 $0,\ or\ \epsilon,\ \ or\ 2\epsilon,\ \ etc.\ p\epsilon$ (4.44)
@@ -371,6 +394,7 @@ Since the distribution of states does not determine kinetic energies exactly, th
 | 4\. 0000034 42  | 9\. 0001114 140  | 14\. 0111112 42  |
 | 5\. 0000115 105 | 10\. 0001123 420 | 15\. 1111111\* 1 |
 
+[p. 24]
 <sup>\*</sup>The state distributions are so arranged that read as a number, the rows are arranged in increasing order.
 
 In the last column, under the heading $P$ is the number of possible permutations of members for each state. The first state distribution, for example, has six molecules with zero kinetic energy and the seventh has kinetic energy $7\epsilon$. So${\ w}_{0} = 6$,${\ w}_{7} = 1,\ \ w_{2} = w_{3} = w_{4} = w_{5} = w_{6} = 0$ \[$w_{1} = 0$ is also zero. However, Boltzmann does not include it\]. It is immaterial which molecule has kinetic energy $7\epsilon$.
@@ -379,6 +403,7 @@ So, there are seven possible complexions, which represent this state distributio
 
 (Boltzmann’s footnote: If we divide the number of septets corresponding to a particular state by the total number of septets, we obtain the probability of distribution. Instead of discarding all septets whose total is not 7, we could, after drawing a slip, remove from the urn all those other slips for which a total of 7 is now impossible, e.g., on drawing a slip with 6 on it, all other slips except those with 0 or 1 would be removed. If the first 6 slips all had zero on them, only the slips with 7 on them would be left in the urn. One more thing should be noted at this point. We construct all possible complexions. If we denote by $\bar{w_{0}}$ the arithmetic mean of all values of $w_{0}$ which belong to different complexions and form analogous expressions $\bar{w_{1}}$, $\bar{w_{2}}\cdots$ in the limit these quantities would also form the same state distribution.)
 
+[p. 25]
 \[Translators Sharp and Matschinsky’s note: Boltzmann’s comments on the results of Mr. Oskar Meyer beginning “Ich will hier einige Worte $\ddot{u}$ber die von. Hrn. Oskar Meyer…” on p 172 (Wiss. Ab.) and ending with “…Bearbeitung des allgemeinen Problems zur$\ddot{u}$ckkehren,” on p 175 (Wiss. Ab.) are of historical interest only and are omitted\].
 
 The first task is to determine the permutation number, previously designated by $P$, for any state distribution. Denoting by $J$ the sum of the permutations $P$ for all possible state distributions, the quotient $P/J$ is the state distribution’s probability, henceforth denoted by $W$. \[Boltzmann uses $W$ for the initial of the German word, Wahrscheinlichkeit.\] We would first like to calculate the permutations $P$ for the state distribution characterized by $w_{0}$ molecules with kinetic energy $0,w_{1}$ molecules with the kinetic energy $\epsilon$, *etc.* It must be understood that
@@ -403,6 +428,7 @@ $M_{1} = \ln\Gamma(w_{0} + 1) + \ln\Gamma(w_{1} + 1) + \cdots$………………
 
 Which is identical to (4.49a) for integer values of $w_{0},w_{1},\ldots$ We then get the non-integer values which for constraints (4.46) and (4.47) maximize $M_{1}$[^2]$.$ The solution to the problem will in any case be obtained if for $w_{0},\ \ w_{1}$, *etc.*; we select the closest set of integer values. If here and there a deviation of a few integers is required, the nearest complexion is easily found.
 
+[p. 26]
 The minimum of $M_{1}$ is found by adding to both sides of the equation for $M_{1}$ equation (4.46) multiplied by the constant $h$ and equation (4.47) multiplied by the constant $k$ and setting the partial derivatives with respect to each of the variables $w_{0},w_{1},w_{2},\ldots$ to zero. We thus obtain the following equations;
 
 $\frac{d\ln\Gamma(w_{0} + 1)}{dw_{0}} + h = 0,$ (4.50a)
@@ -439,6 +465,7 @@ Then we can write the first equation of (4.50) as follows
 
 $\ln w_{1} + \frac{d\phi(w_{1})}{dw_{1}} - \ln w_{0} - \frac{d\phi(w_{0})}{dw_{0}} = \ln w_{2} + \frac{d\phi(w_{2})}{dw_{2}} - \ln w_{1} - \frac{d\phi(w_{1})}{dw_{1}}$ (4.52)
 
+[p. 27]
 Similarly, for the other equations of (4.50). It is also well known that
 
 $\phi(x) = - \frac{1}{2}{ln\ }x + \frac{1}{12x} + \ldots$ (4.53a)
@@ -479,6 +506,7 @@ $w_{0}\ (1 + x + x^{2} + \ldots + x^{p}) = n$ (4.56)
 
 $w_{0\ }\left( x + 2x^{2} + 3x^{3} + \ldots + px^{p} \right) = \lambda$ (4.57)
 
+[p. 28]
 One sees immediately that these equations differ negligibly from Equation (42) and the preceding ones from my earlier work “Study of the thermal equilibrium of gas molecules”. \[Boltzmann refers to Eq. (42) in his earlier study, not Eq. 42 in this derivation\]
 
 We can use the last equation to write
@@ -507,6 +535,7 @@ Which is an equation of $p^{th}$ degree, and whose roots supply the solution to 
 
 $\frac{L}{n} = \frac{\lambda\epsilon}{n}$ (4.62)
 
+[p. 29]
 From this, it follows that $p$ is very large compared to $\lambda/n$. The polynomial Eq. (4.61), which shares the same real roots with Equation (4.60a, b) is negative for $x = 0,\ \ x = 1$, however, it has the value
 
 $n(p + 1)\left( \frac{p}{2} - \frac{\lambda}{n} \right),$ (4.63)
@@ -542,6 +571,7 @@ $J = \begin{pmatrix}
 \lambda
 \end{pmatrix};$ (4.70)
 
+[p. 30]
 When you neglect terms that diminish with increasing $\lambda$ or $n$
 
 $J = \frac{1}{\sqrt{2\pi}}\ \frac{(\lambda + n - 1)^{\lambda + n - \frac{1}{2}}}{(n - 1)^{n - \frac{1}{2}}\ \ \lambda^{\lambda + \frac{1}{2}}}$ (4.71)
@@ -578,6 +608,7 @@ Since $x$ is close to $\frac{1}{2}$, we can set $x = \frac{1}{2}$ in the last tw
 
 $x = \frac{1}{2} + \frac{1}{2^{9}}(7 - 3) = \frac{1}{2} + \frac{1}{2^{7}} = 0.5078125$ (4.78)
 
+[p. 31]
 You could easily substitute this value for $x$ back into the right side of Equation (4.77) and obtain a better approximation for$\ x$; since we already have an approximate value for $x$, a more rapid approach is to apply the ordinary Newton iteration method to Equation (4.76) which results in
 
 ``` math
@@ -622,6 +653,7 @@ $x = 19/32\ \ \ \ \ \ \ w_{4} = 0.65605$ $w_{0} = 5.28125\ \ \ \ \ w_{5} = 0.389
 w_{3} = 1.10493\ \ \ \ \ \ \ \ \ \ \ :\ \ \ \ \ \ \ 
 ```
 
+[p. 32]
 Substituting here for the $w's$ the nearest integers, we obtain
 
 $w_{0} = 5,{\ w}_{1} = 3,{\ w}_{2} = 2,\ \ w_{3} = 1,\ \ w_{4} = 1,\ \ w_{5} = w_{6}\ldots 0,$
@@ -672,6 +704,7 @@ Other possible complexions are capable of still fewer permutations, and it would
 
 $w_{s} = \frac{n^{2}}{n + \lambda} \cdot \left( \frac{\lambda}{n + \lambda} \right)^{s}$ (4.80)
 
+[p. 33]
 Since $\lambda\epsilon/n$ is equal to the average kinetic \[energy\] of a molecule $\mu$, which is finite, so $n$ is very small compared to $\lambda$. So, the following approximations
 
 $\frac{n^{2}}{n + \lambda} = \frac{n^{2}}{\lambda} = \frac{n\epsilon}{\mu},\ \ \frac{\lambda}{n + \lambda} = 1 - \frac{n}{\lambda} = e^{- \frac{n}{\lambda}} = e^{- \frac{\epsilon}{\mu}}$ (4.81)
@@ -696,6 +729,7 @@ The probability of the state distribution in question is given, exactly as in Se
 
 $\frac{n!}{w_{0}!\ w_{1}!\ w_{2}!\ldots}$
 
+[p. 34]
 Again, the most likely state distribution, which corresponds to thermal equilibrium, is defined by the maximum of this expression, that is when the denominator is minimized. We use again the reasonable approximation of Section I, replacing $w!$ with the expression
 
 ``` math
@@ -738,6 +772,7 @@ $n = \int_{0}^{\infty}f(x)dx,$ (4.93)
 
 $L = \int_{0}^{\infty}xf(x)dx,$ (4.94)
 
+[p. 35]
 The functional form of $f(x)$ is sought which minimizes expression (4.92) subject to the constraints (4.93) and (4.94), so one proceeds as follows: To the right side of Equation (4.92) one adds Equation (4.93) multiplied by a constant $k$, and Equation (4.94) multiplied by a constant $h$. The resulting integral is
 
 $\int_{0}^{\infty}\lbrack f(x)\ln f(x) + kf(x) + h\ xf(x)\rbrack dx$
@@ -766,6 +801,7 @@ Where $m$ is the mass of a molecule. Equation (4.98) gives the correct state dis
 
 Now, however, let us assume that the three velocity components along the three coordinate axes, rather than the kinetic energies, are written on the paper slips in the urn. The idea is the same: There are the same number of slips with $u$ between 0 and $\epsilon$, $v$ between 0 and $\xi$, and $w$ between 0 and $\eta$. The number of slips with $u$ between $\epsilon$ and $2\epsilon,v$ between zero and $\xi$, and $w$ between zero and $\eta$ is the same. Similarly, the number for which $u$ is between $\epsilon$ and $2\epsilon,\ v$ is between $\xi$ and $2\xi,\ \ w$ is between zero and $\eta$. Generally, the number of slips for which $u,v,w$ are between the limits $u$ and $u + \epsilon,\ \ v$ and $v + \xi,\ \ w$ and $w + \eta$ are the same. Here $u,v,w$ have any magnitude, while $\epsilon,\xi,\eta$ are infinitesimal constants. With this one modification of the problem, we end up with the actual state distribution established in gas molecules.
 
+[p. 36]
 (LB footnote: We can of course, instead of using finite quantities $\epsilon,\ \ \xi,\ \ \eta$ and then taking the limit as they go to zero, write $du,dv,dw$ from the outset, then the distribution of paper slips in the urn must be such that the number for which $u,v,w$ are between $u$ and $u + du,v$ and $v + dv,w$ and $w + dw$ are proportional to the product $dudvdw$ and independent of $u,v$, and $w$. The earlier distribution of slips in the urn is characterized by the fact that although $\epsilon$ could be replaced by $dx$, kinetic energies between zero and $dx,\ \ dx$ and $2dx,\ \ 2dx$ and $3dx,$ *etc*. occurred on the same number of slips.)
 
 If we now define
@@ -802,6 +838,7 @@ $n = \int_{- \infty}^{+ \infty}{\int_{- \infty}^{+ \infty}{\int_{- \infty}^{+ \i
 
 $L = \frac{m}{2}\int_{- \infty}^{+ \infty}{\int_{- \infty}^{+ \infty}{\int_{- \infty}^{+ \infty}(}}u^{2} + v^{2} + w^{2})\ f(u,v,w)\ dudvdw,$ (4.105)
 
+[p. 37]
 The variable $\Omega$, which differs from the logarithm of the number of permutations only by an additive constant, is of special importance for this work and we call it the **permutability measure,** \[bold emphasized by L. B.\] I note, incidentally, that suppression of the additive constants has the advantage that the total permutability measure of two bodies is equal to the sum of the permutability measures of each body.
 
 Thus, it is the maximum of the quantity (4.103), subject to the constraints (4.104) and (4.105), that is sought. No further explanation of this problem is needed here; it is a special case of the problem I have already discussed in my treatise “On the thermal equilibrium of gases on which external forces act”[^4] in the section which immediately precedes the appendix. There I provided evidence that this state distribution corresponds to the condition of thermal equilibrium. \[Boltzmann’s use of the term thermal equilibrium is important. In mechanics, this corresponds to the equilibrium of energy, irrespective of the state the matter is in\] Thus, one is justified in saying that the most likely state distribution corresponds with the condition of thermal equilibrium. If an urn is filled with slips of paper labeled in the manner described earlier, the most likely sampling will correspond to the state distribution for thermal equilibrium. We should not take this for granted, however, without first defining what is meant by the most likely state distribution. For example, if the urn were filled with slips labeled originally, then the statement would be incorrect.
@@ -818,6 +855,7 @@ and, let these molecules collide with other molecules under specific conditions,
 
 $\Xi\mspace{6mu} and\mspace{6mu}\Xi + d\Xi,\ \ H\mspace{6mu} and\mspace{6mu} H + dH,\ \ Z\mspace{6mu} and\mspace{6mu} Z + dZ,$ (4.108)
 
+[p. 38]
 and, their velocity components will lie between the limits
 
 $U\mspace{6mu} and\mspace{6mu} U + dU,\ \ V\mspace{6mu} and\mspace{6mu} V + dV,\ \ W\mspace{6mu} and\mspace{6mu} W + dW,$ (4.109)
@@ -846,6 +884,7 @@ $d\xi \cdot d\eta \cdot d\zeta \cdot \sqrt{x} \cdot dx \cdot \varphi(\alpha,\bet
 
 So the product of the differentials $du \cdot dv \cdot dw$ becomes $dU \cdot dV \cdot dW$. Therefore, the list of slips in the urn must be labeled uniformly with velocity components lying between $u$ and $u + du$, $v$ and $v + dv$, $w$ and $\ w + dw$, whatever values $u,v,w$ have. Given a certain value of the coordinates, the velocities must be described by the corresponding “moments”. On the other hand, $\sqrt{x}\ dx$ goes over to$\sqrt{X\ \ }dX$. With the introduction of kinetic energy, slips must be labeled so that you have the same number with kinetic energy between $x$ and $x + \sqrt{x}\ dx$ where $dx$ is constant but $x$ is completely arbitrary. This last sentence is in agreement with my “Remarks on some problems of the mechanical theory of heat” (Wiss. Abhand. Vol II, reprint 39 p121), where I demonstrated that this is the only valid way to find the most likely state distribution corresponding to the actual thermal equilibrium; here we have demonstrated *a posteriori* that this leads to the correct state distribution for thermal equilibrium, that which is the most likely in our sense.
 
+[p. 39]
 Of course, it is easy to analyze those cases where other conditions exist besides the principle of conservation of kinetic energy. Suppose, for example, a very large number of molecules for whom (1) The total kinetic energy is constant; (2) the net velocity of the center of gravity in the directions of the $x$-axis; (3) $y$-axis, and (4) $z$-axes are given. The question arises, what is the most probable distribution of the velocity components among the molecules? using the term in the previous sense. We then have exactly the same problem, except with four constraints instead of one. The solution gives us the most probable state distribution
 
 $f(u,v,w) = Ce^{- h\lbrack(u - \alpha)^{2} + (v - \beta)^{2} + (w - \gamma)^{2}\rbrack},$ (4.112)
@@ -872,6 +911,7 @@ Substituting $\lbrack\epsilon\ \zeta\ \eta\ f(a\epsilon,b\zeta,c\eta)\rbrack$, f
 
 $\ln\mathcal{P} = n\ln n - (p + q + r + 1)\ln 2\pi - n\ln(\epsilon\zeta\eta) - \sum_{a = - p}^{a = + p}{\sum_{b = - q}^{b = + q}{\sum_{c = - r}^{c = + r}{\ \epsilon}}}\zeta\eta f(a\epsilon,b\zeta,c\eta)\ln{f(}a\epsilon,b\zeta,c\eta).$ (4.116)
 
+[p. 40]
 One sees that aside from the triple sum, the terms on the right-hand side are constant, and so can be omitted. We also let $\epsilon,\zeta,\eta$ decrease while $p,q,r$ increase infinitely, so the triple sum goes over into a triple integral over limits $- \infty$ to $+ \infty$ and from $\ln\mathcal{P}$ we arrive immediately at the expression given by Equation (4.103) for the permutability measure $\Omega$. The critical condition is that the number of molecules is very large; this means that $w_{abc}$ is large compared to $\frac{1}{2}$; also that the velocity components between the limits $a\epsilon$ and $(a + 1)\epsilon$, $b\zeta$ and $(b + 1)\zeta$, $c\eta$ and $(c + 1)\eta$ are identical to those between the limits $u$ and $u + du,v$ and $v + dv,\ \ w$ and $w + dw$. This may appear strange at first sight, since the number of gas molecules is finite albeit large, whereas $du$,$dv$, $dw$ are mathematical differentials. But, on closer deliberation this assumption is self-evident. All applications of differential calculus to the theory of gases are based on the same assumption, namely: diffusion, ***internal friction,*** \[bold emphasized by this author, C.B.\], heat conduction, *etc.* In each infinitesimal volume element $dxdydz$ there are still infinitely many gas molecules whose velocity components lie between the limits $u$ and $u + du,\ \ v$ and $v + dv,\ \ w$ and $w + dw$. The above assumption is nothing more than that very many molecules have velocity components lying within these limits for every $u,v,w$.
 
 Consideration of Polyatomic Gas Molecules and External Forces
@@ -894,6 +934,7 @@ If there are $v + 1$ types of molecules, the generalized coordinates of the fina
 
 $p_{1}^{(v)},p_{2}^{(v)},p_{3}^{(v)}\ldots p_{r^{(v)}}^{(v)}.$
 
+[p. 41]
 The first three coordinates are always the orthogonal coordinates of the center of mass. Of course, the necessary assumption is that many molecules of each type are present. Let $l$ be the total kinetic energy of the first type of gas; $\chi$ is its potential energy[^5] (so that $\chi + l$ is constant if internal forces only are acting). Furthermore
 
 $q_{1},q_{2},q_{3}\ldots q_{r}$
@@ -924,6 +965,7 @@ There is of course also
 
 $dp_{1} \cdot dp_{2}\ldots dp_{3} = dP_{1} \cdot dP_{2}\ldots dP_{3}$ (4.120a)
 
+[p. 42]
 So that, in fact, for the variables
 
 ``` math
@@ -944,6 +986,7 @@ We assume first, that a complexion has been drawn where
 
 $w_{000\ldots} = f(0,0,0,\ldots)\alpha\beta\gamma\ldots$ (4.121)
 
+[p. 43]
 molecules whose variables $p_{1},p_{2},\ldots q_{r}$ lie between limits 0 and $\alpha$, 0 and $\beta$, 0 and $\gamma,$ *etc.* Furthermore, exactly
 
 $w_{10000\ldots} = f(\alpha,0,0,\ldots)\alpha\beta\gamma\ldots$ (4.122)
@@ -972,6 +1015,7 @@ $\ln\mathcal{P} = N - C\ln 2\pi - \left\lbrack \sum_{}^{}w_{ab\ldots} \cdot \ln 
 
 The sums are to be understood in the same sense as the products above. $2C$ is the number of factorials in the denominator of Equation (4.124) minus $v + 1$. Let us now substitute the expression (4.123) for the variables $w$ into Equation (4.125) and then take the limit of infinitesimal $\alpha,\ \ \beta,\ \ \gamma\ldots$
 
+[p. 44]
 Omitting unnecessary constants, the magnitude we obtain for the permutability measure, denoted by $\Omega$, is
 
 $\Omega = - \lbrack\int_{}^{}{\int_{}^{}\ldots}f\left( p_{1},p_{2}\ldots q_{r} \right)\ \ln f\left( p_{1},p_{2}\ldots q_{r} \right)\ dp_{1}dp_{2}\ldots dq_{r} + \int_{}^{}{\int_{}^{}{\ldots f}}\left( p_{1}',p_{2}'\ldots q_{r'}' \right)\ln f\left( p_{1}',p_{2}'\ldots q_{r'}' \right)\ d{p'}_{1}d{p'}_{2}\ldots d{q'}_{r'} + \ldots\rbrack$ (4.126)
@@ -1002,6 +1046,7 @@ If to Equation (4.128) we add Equation (4.129) multiplied by $h$ and add Equatio
 
 $\frac{1}{w_{0}} + h = 0,\ \ \ \ \ \frac{1}{w_{1}} + h + k = 0,\ \ \ \ \frac{1}{w_{2}} + h + 2k = 0\ etc.$ (4.131)
 
+[p. 45]
 From which, by elimination of the constants $h$ and $k$
 
 $\frac{1}{w_{1}} - \frac{1}{w_{0}} = \frac{1}{w_{2}} - \frac{1}{w_{1}} = \frac{1}{w_{3}} - \frac{1}{w_{2}} = \ldots$ (4.132)
@@ -1028,6 +1073,7 @@ $n = 30,\ \ L = 30\epsilon,\ \ p = 5,\ \ w_{0} = 17,\ \ w_{1} = 5,\ \ w_{2} = 3,
 
 (4.137)
 
+[p. 46]
 Let us now turn to the case where the value of the kinetic energy is continuous; first, consider the kinetic energy $x$ as the **independent variable \[**bold emphasized by this author\], so the problem, in our view is the following: The expression
 
 $Q = \int_{0}^{P}{\ln f}(x)dx$ (4.138)
@@ -1062,6 +1108,7 @@ From this transcendental equation, $\alpha$ must be determined, from which it is
 
 $\ln\left( 1 + \frac{P}{\alpha} \right)$ (4.146)
 
+[p. 47]
 Could be expanded in powers of $P/\alpha$, and the Equation (4.145) would yield a finite value for $P/\alpha$. There remains only the possibility that $P/\alpha$ is very large. Since
 
 $\frac{\alpha n}{Pn}\ln\frac{Pn}{\alpha n}$
@@ -1100,6 +1147,7 @@ $n = 4\pi\int_{0}^{P}\varrho^{2}f(\varrho)\ d\varrho$ (4.155)
 
 $L = 4\pi\int_{0}^{P}\varrho^{4}f(\varrho)\ d\varrho$ (4.156)
 
+[p. 48]
 If there are no external forces\[ **like friction or body forces, C.B.** \], then clearly $f(u,v,w)$ is independent of the direction of the velocity. Instead of integrating to infinity, we intentionally integrate to a finite value of$\ P$. Evaluating $f(\varrho)$ just as we did for $f(x)$ earlier, we obtain
 
 $f(\varrho) = - \frac{1}{h + k\varrho^{2}} = \frac{1}{a^{2} + b^{2}\varrho^{2}}$ (4.157)
@@ -1128,6 +1176,7 @@ $L = - \frac{4\pi P^{3}}{3b^{2}} + \frac{a^{2}}{b^{2}}n$
 
 $n = 3\left( \frac{L}{P^{2}} - \frac{a^{2}n}{b^{2}P^{2}} \right)\left( 1 - \frac{a}{2bP}\ln\left( \frac{a + bP}{a - Pb} \right) \right)$ (4.161b)
 
+[p. 49]
 From Equations (4.161a) and (4.161b) one first has to calculate the ratio $a/b$; and by the same means by which Equation (4.145) was analyzed, we first determine whether $bP/a$ is infinitely small, finite, or infinitely large, the only difference being in Equation (4.161a) every infinitesimal variation of $L/nP^{2}$ occurs. However, I will not discuss the point further, except to note that as $n$ and $P$ grow larger; one also cannot get a result, which depends only on the average kinetic energy. Also, I will not discuss in detail those cases where there are other constraint equations besides the equation for kinetic energy, as this would lead me too far afield. \[C.B. Having other constraints would not lead to any more permutations, but actually less number of permutations\]
 
 To provide a demonstration of how general the concept of the most probable state distribution of gas molecules is, here I supply another definition for it. Suppose again that each molecule can only have a discrete number of values for the kinetic energy, $0,\ \ \epsilon,\ \ 2\epsilon,\ \ 3\epsilon\ldots\infty$. The total kinetic energy is $L = \lambda\epsilon$. We want to determine the kinetic energy of each molecule in the following manner: We have in an urn just as many identical balls $(n)$ as molecules present. Every ball corresponds to a certain molecule. We now make $\lambda$ draws from this urn, returning the ball to the urn each time. The kinetic energy of the first molecule is now equal to the product of $\epsilon$ and the number of times the ball corresponding to this molecule is drawn. The kinetic energies of all other molecules are determined analogously. We have produced a distribution of the kinetic energy $L$ among the molecules (a complexion). We again make $\lambda$ draws from the urn and produce a second complexion, then a third, *etc.* many times $(J)$, and produce $J$ complexions. We can define the most probable state distribution in two ways: First, we find how often in all $J$ complexions a molecule has kinetic energy 0, how often the kinetic energy is $\epsilon,\ \ 2\epsilon,\ \$ *etc.,* and say that the ratios of these numbers should provide the probabilities that a molecule has kinetic energy$0,\ \ \epsilon,\ \ 2\epsilon$, *etc*. at the thermal equilibrium. Second, for each complexion, we form the corresponding state distribution. If some state distribution is composed of $\mathcal{P}$ complexions, we then denote the quotient $\mathcal{P/}J$ as the probability of the state distribution. At first glance, this definition of a state distribution seems very plausible. However, we shall presently see that this should not be used, because, under these conditions, the distribution whose probability is the greatest would not correspond to thermal equilibrium. \[C. B.: Boltzmann does not justify or explain this statement. However, later Planck does show that the highest probability is the equilibrium and uses $P/J$. \] It is easy to cast the hypothesis that concerns us into formulas. First of all, we want to discuss the first method of probability determination. We consider the first molecule, and assume that $\lambda$ draws were made; the probability that the first molecule was picked in the first draw is $1/n$; however, the probability that another ball was drawn is $(n - 1)/n$. Thus the probability that on the $1^{st},2^{nd},3^{rd}\ldots k^{th}$ draws the molecule corresponding to the first ball has been picked, and then a different ball for each of the following is given by
@@ -1138,6 +1187,7 @@ Likewise, is the probability that the ball corresponding to the first molecule i
 
 $w_{k} = \frac{\lambda!}{(\lambda - k)!\ k!}\left( \frac{n - 1}{n} \right)^{\lambda}\left( \frac{1}{n - 1} \right)^{k}.$ (4.163)
 
+[p. 50]
 This probability, that a molecule has then kinetic energy $k\epsilon$ is exactly the same for all the other molecules. Using again the approximation formula for the factorial, we obtain
 
 $w_{k} = \sqrt{\frac{1}{2\pi}} \cdot \left( \lambda\frac{n - 1}{n} \right)^{\lambda} \cdot \frac{1}{\sqrt{\left( 1 - \frac{k}{\lambda} \right) \cdot k}}\left\lbrack \frac{\lambda - k}{(n - 1)k} \right\rbrack^{k} \cdot (\lambda - k)^{- \lambda},$ (4.164)
@@ -1168,6 +1218,7 @@ With ‘undivided’$\ \lambda$. Similarly, for the state distribution in which 
 \frac{\lambda!}{w_{0}!w_{1}!w_{2}!\ldots w_{\lambda}!}
 ```
 
+[p. 51]
 Members of the power series (A). Each of these elements has the same polynomial coefficient, and that is identical to
 
 ``` math
@@ -1198,6 +1249,7 @@ Substituting this value into Equation (4.165) gives
 
 $\Omega = \frac{3N}{2} + N\ln\left\lbrack V\left( \frac{4\pi T}{3m} \right)^{\frac{3}{2}} \right\rbrack - N\ln N$ (4.167)
 
+[p. 52]
 If by $dQ$ we denote the differential heat supplied to the gas, where
 
 $dQ = NdT + pdV$ (4.168)
@@ -1226,6 +1278,7 @@ It is known that if in a system of bodies many reversible changes are taking pla
 
 We can establish two principles: The first refers to a collection of bodies in which various state changes have occurred, at least some of which are irreversible, e.g., where some of the bodies were not always in thermal equilibrium. If the system was in a state of thermal equilibrium before and after all these changes, then the sum of the entropies of all the bodies can be calculated before and after those state changes without further ado, and it is always equal to 2/3 times the permutability measure of all the bodies. The first principle is that the total entropy after the state changes is always greater than before it. The same is, of course, true of the permutability measure. The second principle refers to a gas that changes state without requiring that it begin and end in thermal equilibrium. Then the entropy of the initial and final states is not defined, but one can still calculate the quantity, which we have called the permutability measure; and that is to say that its value is necessarily larger after the state change than before. We shall presently see that the latter proposition can be applied without difficulty to a system of several gases, and it can be extended as well to polyatomic gas molecules, and when external forces are acting. For a system of several gases, the sum of the individual gas permutability measures must be defined to be the permutability measure of the system; if one introduces on the other hand the number of permutations itself, then the number of permutations of the system would be the product of the number of permutations of the constituents. If we assume the latter principle applies to anybody, then the two propositions just discussed are special cases of a single general theorem, which reads as follows:
 
+[p. 53]
 ***We consider <u>any system</u> of bodies that undergoes some state changes, without requiring the initial and final states to be in thermal equilibrium. Then the total permutability measure for the bodies continually increases during the state changes and can remain constant only so long as all the bodies during the change of state remain infinitely close to thermal equilibrium (reversible state changes.)***
 
 \[C.B.: It is important to point out that here Boltzmann drops the term “gas” in his theorem. Because there is nothing in his formulation that restricts it to gases. The liquid and solid states of matter will introduce additional constraints on the possible komplexions, but not less than gases. As a result, his permutability measure is an upper bound for all possibilities\]\]
@@ -1236,6 +1289,7 @@ Since the permutability measure does not depend on the absolute position in spac
 
 $f(x,y,z,u,v,w) = V\frac{N}{\sqrt{\left( \frac{4\pi T}{3m} \right)^{3}}} \cdot e^{- \frac{3m}{4T}((u - \alpha)^{2} + v^{2} + w^{2})}.$ (4.174)
 
+[p. 54]
 If we substitute this expression into Equation (4.165) we get exactly Equation (4.167) again. Thus, the translational movement of a mass of gas does not increase its permutability measure. And, the same is true for the kinetic energy arising from any other net mass movement (molar movement); because it arises from the progression of the individual volume elements and their deformations and rotations which are of a higher order, - infinitely small - and therefore entirely negligible. Here we obviously ignore the changes in the permutability measure due to internal friction or temperature changes connected with those molecular motions. The temperature $T$ of the moving gas is understood to mean half of the average value of $m\lbrack(u - \alpha)^{2} + v^{2} + w^{2}\rbrack$. So, if **frictional** \[bold emphasis by CB\] and temperature changes are not present, (e.g., if a gas, together with its enclosing vessel falls freely) a net mass movement does not affect the permutability measure until its kinetic energy is converted into heat, which is why molar motion is known as the heat of infinite temperature.
 
 Let us now move on to a mono-atomic gas on which gravity acts. The permutability measure is represented by the same equation (4.126) but instead of the generalized coordinates, we again introduce $x,\ \ y,\ \ z,\ \ u,\ \ v,\ \ w$. Equation (4.126) thus gives us a value for $\Omega$ which is exactly the same as Equation (4.165). In the case of thermal equilibrium, one has
@@ -1252,6 +1306,7 @@ $\Omega = \frac{3N}{2} + N\ln\left( \frac{4\pi T}{3m} \right)^{3/2} + N\ln q + N
 
 It is immediately apparent from the last formula that when a mass of gas falls a bit lower, without otherwise changing, that does not change its $\Omega$ value a bit. (Of course, gravity acts as a constant downward force, and its increase with the approach to the earth’s center is neglected, which is always the case in heat theory problems.)
 
+[p. 55]
 Let us go now to the most general case of an arbitrary gas on which any external force acts, so we again apply Equation (4.126). However, so that the formulas are not too lengthy, let only one type of gas be present in the vessel. The permutability measure of a gas mixture can then be found without difficulty since it is simply equal to the sum of the permutability measures each component would have if present in the vessel alone. For thermal equilibrium, then
 
 $f = \frac{Ne^{- h(\chi + L)}}{\int_{}^{}{\int_{}^{}e^{- h(\chi + L)}}}do\ dw,$ (4.178)
@@ -1296,6 +1351,7 @@ $r$ With $3r$, whereby
 
 $\Delta = \left( \frac{2}{m} \right)^{\frac{3r}{2}}$ (4.185)
 
+[p. 56]
 Equation (4.184) is identical to $3N/2$ times Equation (18) of the aforementioned paper, except for an additive constant, wherein multiplying by $N$ indicates that Equation (18) applies to one molecule only. Equation (95) of “*Further Studies*” is in an opposite manner denoted as $\Omega$ and thus also as the entropy. Taken with a negative sign, it is however greater than $\Omega$ here by $N\ln N$. The former is because in the “*Further Studies*” I was looking for a value, which must decrease, because of this, introducing the magnitude of $f^{*}$ instead of using $f$; this was however less clear. From this agreement, it follows that our statement about the **relationship of entropy to the permutability measure applies to the general case exactly as it does to a mono-atomic gas**. \[bold emphasis by C.B. \]
 
 Up to this point, these propositions may be demonstrated exactly using the theory of gases. If one tries, however, to generalize to liquid drops and solid bodies, one must dispense with an exact treatment from the outset, since far too little is known about the nature of the latter states of matter, and the mathematical theory is barely developed. But, I have already mentioned reasons in previous papers, in virtue of which it is likely that for these two aggregate states, the thermal equilibrium is achieved when Equation (4.126) becomes a maximum, and that when thermal equilibrium exists, the entropy is given by the same expression. **It can therefore be described as likely that the validity of the principle which I have developed is not just limited to gases, but that the same constitutes a general natural law applicable to solid bodies and liquid droplets, although the exact mathematical treatment of these cases still seems to encounter extraordinary difficulties.** \[bold emphasis by this author\]
@@ -1306,6 +1362,7 @@ Boltzmann assumes that particles are independent rather than an ensemble like in
 
 $S = k{ln\ }\Omega$ (4.186)
 
+[p. 57]
 Where $S$ is thermodynamic entropy, $k$ is Boltzmann’s constants and $\Omega$ is the number of microstates corresponding to a macrostate. In 1901, Max Planck modified this equation to be
 
 $S = k{ln\ }w + constant$ (4.187)
@@ -1332,6 +1389,7 @@ In any case, the theory requires a correction, and I shall attempt in the follow
 
 In my last article,[^12] I showed that the physical foundations of the electromagnetic radiation theory, including the hypothesis of “natural radiation”, withstand the most severe criticism; and since to my knowledge there are no errors in the calculations, the principle persists that the law of energy distribution in the normal spectrum is completely determined when one succeeds in calculating the entropy $S$ of an irradiated, monochromatic, vibrating resonator as a function of its vibrational energy $U$. Since one then obtains from the relationship $dS/dU = 1/\theta$, the dependence of the energy $U$ on the temperature $\theta$, and since the energy is also related to the density of radiation at the corresponding frequency by a simple relation[^13], one also obtains the dependence of this density of radiation on the temperature. The normal energy distribution is then the one in which the radiation densities of all different frequencies have the same temperature.
 
+[p. 58]
 Consequently, the entire problem is reduced to determining $S$ as a function of $U$, and it is to this task that the most essential part of the following analysis is devoted. In my first treatment of this subject, I had expressed $S$, by definition, as a simple function of $U$ without further foundation, and I was satisfied to show that this form of entropy meets all the requirements imposed on it by thermodynamics. At that time, I believed that this was the only possible expression and that consequently Wien’s law, which follows from it, necessarily had general validity. In a later, closer analysis[^14], however, it appeared to me that there must be other expressions that yield the same result and that in any case, one needs another condition to be able to calculate $S$ uniquely. I believed I had found such a condition in the principle, which at the time seemed to me perfectly plausible, that in an infinitely small irreversible change in a system, **near thermal equilibrium**,\[bold emphasis by this author\] of $N$ identical resonators in the same stationary radiation field, the increase in the total entropy $S_{N} = N\ S$ with which it is associated depends only on its total energy $U_{N} = N\ U$ and the changes in this quantity, but not on the energy $U$ of individual resonators. This theorem leads again to Wien’s energy distribution law. But since the latter is not confirmed by experience one is forced to conclude that even this principle cannot be generally valid and thus must be eliminated from the theory[^15].
 
 Thus, another condition must now be introduced which will allow the calculation of $S$, and to accomplish this it is necessary to look more deeply into the meaning of the concept of entropy. Consideration of the untenability of the hypothesis made formerly will help to orient our thoughts in the direction indicated by the above discussion. In the following, a method will be described that yields a new, simpler expression for entropy and thus provides also a new radiation equation that does not seem to conflict with any facts so far determined.
@@ -1342,6 +1400,7 @@ Calculations of the Entropy of a Resonator as a Function of its Energy
 
 $U_{N} = N\ U$ (4.188)
 
+[p. 59]
 Of such a system of $N$ resonators, there corresponds a certain total entropy
 
 $S_{N} = N\ S$ (4.189)
@@ -1366,6 +1425,7 @@ Where $P$ represents a large integer generally, while the value of $\epsilon$ is
 
 $U_{N} = P\ \epsilon$ (4.192)
 
+[p. 60]
 *wobei* $P$ *eine ganze, im allgemeinen grosse Zahl bedeutet*$\ldots"$
 
 Now it is evident that any distribution of the $P$ energy elements among the $N$ resonators can result only in a finite, integral, definite number. Every such form of distribution we call, after an expression used by L. Boltzmann for a similar idea, a “complex”, \[actually Boltzmann calls this **complexion**\]. If one denotes the resonators by the numbers $1,2,3,\ldots N$, and writes these side by side, and if one sets under each resonator the number of energy elements assigned to it by some arbitrary distribution, then one obtains for every complex a pattern of the following form:
@@ -1400,6 +1460,7 @@ Moreover, by considering (4.191) and (4.188)
 
 $S_{N} = k\ N\left\{ \left( 1 + \frac{U}{\epsilon} \right){log\ }\left( 1 + \frac{U}{\epsilon} \right) - \frac{U}{\epsilon}\ {log\ }\frac{U}{\epsilon} \right\}$ (4.198)
 
+[p. 61]
 Thus, according to equation (4.189), the entropy $S$ of a resonator as a function of its energy $U$ is given by:
 
 $S = k\left\{ \left( 1 + \frac{U}{\epsilon} \right){log\ }\left( 1 + \frac{U}{\epsilon} \right) - \frac{U}{\epsilon}{\ log\ }\frac{U}{\epsilon} \right\}$ (4.199)
@@ -1426,6 +1487,7 @@ Where the constants associated with the function $f$ are independent of $c$. In 
 
 $u = \frac{\nu^{3}}{c^{3}} \cdot f\left( \frac{\theta}{\nu} \right)$ (4.203)
 
+[p. 62]
 In addition, from this, we see, among other things, that as is well known, the radiant energy $u \cdot \lambda^{3}$ at a given temperature and frequency is the same for all diathermic media.
 
 §8. To go from the energy density $u$ to the energy $U$ of a stationary resonator situated in the radiation field and vibrating with the same frequency, $\nu$, we use the relation expressed in equation (34) of my paper on irreversible radiation processes[^21]:
@@ -1460,6 +1522,7 @@ And integrated:
 
 $S = f\left( \frac{U}{\nu} \right)$ (4.211)
 
+[p. 63]
 That is, the entropy of a resonator vibrating in an arbitrary diathermic medium depends only on the variable $U/\nu$, containing besides this only universal constants. This is the simplest form of Wien’s displacement law known to me.
 
 §10. If we apply Wien’s displacement law in the latter form to equation (4.199) for the entropy $S$, we then find that the energy element $\epsilon$ must be proportional to the frequency $\nu$, thus:
@@ -1492,6 +1555,7 @@ Numerical Values
 
 $S_{100} - S_{0} = 0.0731 \cdot \frac{watt}{{cm}^{2}} = 7.31 \cdot 10^{5} \cdot \frac{erg}{{cm}^{2} \cdot \sec}$ (4.218)
 
+[p. 64]
 From this one can obtain the energy density of the total radiation energy in the air at the absolute temperature 1:
 
 $\frac{4 \cdot 7.31 \cdot 10^{5}}{3 \cdot 10^{5} \cdot (373^{4} - 273^{4})} = 7.061 \cdot 10^{- 15} \cdot \frac{erg}{{cm}^{3} \cdot \deg^{4}}$ (4.219)
@@ -1529,6 +1593,7 @@ Consequently:
 
 $\frac{h}{k} = \frac{4.9561 \cdot 0.294}{3 \cdot 10^{10}} = 4.866 \cdot 10^{- 11}$ (4.225)
 
+[p. 65]
 From this and equation (4.221) the values for the universal constants become:
 
 $h = 6.55 \cdot 10^{- 27}erg \cdot \sec$ \[today known as Planck’s constant\]
@@ -1551,14 +1616,15 @@ $S = k\ln w$ (4.226)
 
 Where $S$ is entropy, $k$ is Boltzmann’s constant $w$ is the disorder parameter, which is the probability that the system will be in its current state, relative to all possible states it could be in.
 
-> *Figure 4.5 (a), described in words (a description written from the figure, not the author's text):* Three rectangles side by side show a specimen under uniaxial tension, with upward arrows on top of each, at three stages labelled Initial, Intermediate state and Final state. Initial: the disorder parameter W_0 and the entropy S_0 are written inside. Intermediate state: a row of small circles (voids) runs across the middle of the specimen, with W and S written below it. Final state: the specimen is separated by a jagged crack across the middle, with W_f and S_f written below it.
+> *Figure 4.5 (a), described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Three rectangles side by side show a specimen under uniaxial tension, with upward arrows on top of each, at three stages labelled Initial, Intermediate state and Final state. Initial: the disorder parameter W_0 and the entropy S_0 are written inside. Intermediate state: a row of small circles (voids) runs across the middle of the specimen, with W and S written below it. Final state: the specimen is separated by a jagged crack across the middle, with W_f and S_f written below it.
 
 a\)
 
-> *Figure 4.5 (b), described in words (a description written from the figure, not the author's text):* A schematic of the specimen's microstructure: a rectangle filled with irregular polygonal grains, with small black dots (voids or vacancies) scattered along the grain boundaries, more densely near the top. A grid of columns numbered 1 to 8 and rows lettered A to H divides the rectangle into cells, as when counting the possible arrangements of the defects that the disorder parameter W refers to.
+> *Figure 4.5 (b), described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A schematic of the specimen's microstructure: a rectangle filled with irregular polygonal grains, with small black dots (voids or vacancies) scattered along the grain boundaries, more densely near the top. A grid of columns numbered 1 to 8 and rows lettered A to H divides the rectangle into cells, as when counting the possible arrangements of the defects that the disorder parameter W refers to.
 
 b\)
 
+[p. 66]
 > Figure 4.5 A sample under uniaxial tension $\mathbf{W,\ S}$ are the disorder parameter and entropy, respectively
 
 In Fig. 4.5a W, S are the disorder parameter and entropy, respectively, and subscript o is for the initial state and *f* is for the final state. The definition of “final failure” is problem-specific. The problem shown in Figure 4.5b is identical to that of the thermodynamic chamber described in Fig. 3.1. Assume we have a composite material as shown in the schematic of Fig. 4.5b. Initially, each particle has a coordinate, such as A3. As a result of external loading, particles move to new locations and coordinates. As a result, the disorder will increase proportionally to the entropy generated. This process is identical to the virtual experiment described by Boltzmann in section 4.3.1. Boltzmann assigns each particle kinetic energy; in the example shown in Fig. 4.5b, assuming a pseudo-static mechanical loading, the particles will have strain energy.
@@ -1567,6 +1633,7 @@ The second law of thermodynamics states that there is a natural tendency of any 
 
 In statistical mechanics, thermodynamic entropy is considered an intrinsic and independent property of a system. The Boltzmann-Planck equations relate entropy to the number of microstates and to the probability of a microstate consistent with the macroscopic boundary and initial conditions that characterize the system.
 
+[p. 67]
 It is important to point out that the final form of the Boltzmann equation was derived by Planck (1901). This equation is referred to as the Boltzmann-Planck equation or just the Boltzmann equation. Therefore, we will use Planck’s definition for a variable $w$ (probability or disorder parameter). However, even if we use $\Omega$The number of microstates would not change the formulation of TSI, because we normalize the equation with respect to a reference state; as a result, it is a non-dimensional axis.
 
 In equation (4.226), entropy is for one atom. To convert it to unit-specific mass (gram/mole) we need to multiply it by Avogadro’s number $N_{A} = 6.022352\ x\ 10^{23}\ atoms/mole$ and divide it by the specific mass (gram/mole) $m_{s}$
@@ -1599,13 +1666,14 @@ Boltzmann constant $k$ can also be given by $k = \frac{R}{N_{A}}$ , where $R$ is
 
 $\Phi = \left\lbrack 1 - e^{- \ \ \frac{m_{s}\ \ \Delta s}{R}} \right\rbrack$ (4.232)
 
+[p. 68]
 The thermodynamic state index imposes the laws of thermodynamics on Newton’s laws. We will explain this with the following simple examples. For example, if we have a soccer ball with an initial acceleration at $A$ (Fig. 4.7).
 
-> *Figure 4.6, described in words (a description written from the figure, not the author's text):* A wavy terrain profile of hills and valleys. A ball rests at the bottom of the left-most, deepest valley, labelled Phi = 0, with an arrow pointing right. A dashed ball with a rightward arrow is drawn just above the top of a middle hill, passing over it. A third ball rests in the right-most valley, which lies higher than the starting valley, labelled Phi = 1. The ball's journey from the valley at Phi = 0 to where it finally comes to rest at Phi = 1 illustrates the thermodynamic state index running from the initial state to the final state.
+> *Figure 4.6, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A wavy terrain profile of hills and valleys. A ball rests at the bottom of the left-most, deepest valley, labelled Phi = 0, with an arrow pointing right. A dashed ball with a rightward arrow is drawn just above the top of a middle hill, passing over it. A third ball rests in the right-most valley, which lies higher than the starting valley, labelled Phi = 1. The ball's journey from the valley at Phi = 0 to where it finally comes to rest at Phi = 1 illustrates the thermodynamic state index running from the initial state to the final state.
 
 Fig 4.6 Definition of Thermodynamic State Index
 
-> *Figure 4.7, described in words (a description written from the figure, not the author's text):* A terrain profile. On the left, a ball of mass m sits on top of a hill at point A, labelled with its initial acceleration a = F/m and Phi = 0, with an arrow pointing right along the valley that follows. The profile then rises to a long flat plateau on the right, where a second ball sits at point B, labelled 'Acceleration = 0' and Phi = 1. A box in the middle shows the second law of unified mechanics theory, (1 - Phi) F dt = d(mv): the ball starts with acceleration F/m at Phi = 0 and comes to rest at B when Phi reaches 1, its impulse having degraded completely.
+> *Figure 4.7, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A terrain profile. On the left, a ball of mass m sits on top of a hill at point A, labelled with its initial acceleration a = F/m and Phi = 0, with an arrow pointing right along the valley that follows. The profile then rises to a long flat plateau on the right, where a second ball sits at point B, labelled 'Acceleration = 0' and Phi = 1. A box in the middle shows the second law of unified mechanics theory, (1 - Phi) F dt = d(mv): the ball starts with acceleration F/m at Phi = 0 and comes to rest at B when Phi reaches 1, its impulse having degraded completely.
 
 Fig. 4.7 The initial acceleration of the ball slows down according to the laws of thermodynamics
 
@@ -1613,8 +1681,9 @@ Eventually, the ball will come to a stop, and acceleration will be zero at some 
 
 Another example would be a simple 1-dimensional linear-elastic spring shown in Fig. 4.8.
 
-> *Figure 4.8, described in words (a description written from the figure, not the author's text):* Left: a spring of stiffness k hanging from a fixed support, pulled down by a force F, with displacement delta. Right: a force-displacement plot, force F on the vertical axis and displacement delta on the horizontal axis. A solid straight line from the origin has the initial slope k_0, marked with a small slope triangle; a dashed line from the origin has a lower slope k, the degraded stiffness; a vertical dashed line marks the largest displacement. Below the horizontal axis is written k_final = 0: the spring's stiffness degrades from k_0 towards zero.
+> *Figure 4.8, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Left: a spring of stiffness k hanging from a fixed support, pulled down by a force F, with displacement delta. Right: a force-displacement plot, force F on the vertical axis and displacement delta on the horizontal axis. A solid straight line from the origin has the initial slope k_0, marked with a small slope triangle; a dashed line from the origin has a lower slope k, the degraded stiffness; a vertical dashed line marks the largest displacement. Below the horizontal axis is written k_final = 0: the spring's stiffness degrades from k_0 towards zero.
 
+[p. 69]
 **Fig. 4.8** One-dimensional spring subjected to uniaxial cycling loading
 
 If the spring is subjected to any cyclic or continuous monotonic loading, over time, the stiffness of the spring will degrade, and the displacement at the tip of the spring will increase. Finally, the spring will break into two pieces due to fatigue. The degradation of the strain energy capacity \[referred to as resilience in some textbooks\] of the spring will follow the second law of thermodynamics
@@ -1633,13 +1702,14 @@ The question is: what happens to a system moving from one stable equilibrium to 
 
 The ramification of the linear independence of the TSI coordinates is that the entropy generation rate becomes a nodal unknown in computational mechanics, in addition to other nodal unknowns, such as displacements, in a thermo-mechanical analysis. However, to reduce computational cost, it is easier to compute the TSI at the Gauss integration points using the results of the previous step. The amount of error is negligible if the increments are small.
 
+[p. 70]
 ## 4.4 Experimental Verification Example
 
 Now that the Thermodynamic State Index (TSI) is defined, we will use two cases to calculate TSI using the experimental data. First, a fully reversed uniaxial cyclic loading on a steel sample is considered, and then a monotonic loading on a steel sample. The experiments were performed in the same conditions and on identical specimens (Fig. 1) for the two cases
 
 .
 
-> *Figure 4.9, described in words (a description written from the figure, not the author's text):* A dog-bone (dumbbell) round test specimen, drawn in side view with the gauge length L marked between the shoulders and the gauge diameter marked as Ø D, and in cross-section as two concentric circles. Its data are listed beside it: L = 25 mm, D = 6.4 mm, E = 210000 MPa, nu = 0.3, T = 295 K, R = 8.314 J/(K mol), rho = 7750 kg/m^3, and the molar mass 55.8 g/mol (labelled m_3 in the figure; the text calls it m_s).
+> *Figure 4.9, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A dog-bone (dumbbell) round test specimen, drawn in side view with the gauge length L marked between the shoulders and the gauge diameter marked as Ø D, and in cross-section as two concentric circles. Its data are listed beside it: L = 25 mm, D = 6.4 mm, E = 210000 MPa, nu = 0.3, T = 295 K, R = 8.314 J/(K mol), rho = 7750 kg/m^3, and the molar mass 55.8 g/mol (labelled m_3 in the figure; the text calls it m_s).
 
 **Fig. 4.9** Specimen dimensions and properties
 
@@ -1663,11 +1733,12 @@ The experiment consists of a displacement-controlled test conducted in a materia
 
 $\text{ε}^{\text{p}}\text{ = ε - }\text{ε}^{\text{e}},\ \ \ \ \ \text{ε}^{\text{p}}\text{ = ε - }\frac{\text{σ}}{\text{E}}\ .$ (4.237)
 
-> *Figure 4.10, described in words (a description written from the figure, not the author's text):* Measured stress-strain loops of the fully reversed, displacement-controlled cyclic test: stress (vertical axis, MPa, from -600 to 600) against strain (horizontal axis, from -0.05 to 0.05). The strain is cycled between about -0.04 and +0.04. The loops are wide, with a pinched, S-shaped middle section near zero stress. Inner loops reach peak stresses of roughly +/-200 to 400 MPa; most loops overlap in a dense outer band with peaks of about +480 MPa in tension and -460 MPa in compression. A flat trace along zero stress, from about strain -0.03 to +0.04, shows the specimen carrying no load once it has failed (the text says failure occurred after 80 cycles).
+> *Figure 4.10, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Measured stress-strain loops of the fully reversed, displacement-controlled cyclic test: stress (vertical axis, MPa, from -600 to 600) against strain (horizontal axis, from -0.05 to 0.05). The strain is cycled between about -0.04 and +0.04. The loops are wide, with a pinched, S-shaped middle section near zero stress. Inner loops reach peak stresses of roughly +/-200 to 400 MPa; most loops overlap in a dense outer band with peaks of about +480 MPa in tension and -460 MPa in compression. A flat trace along zero stress, from about strain -0.03 to +0.04, shows the specimen carrying no load once it has failed (the text says failure occurred after 80 cycles).
 
+[p. 71]
 Fig. 4.10 Testing obtained stress-strain diagram of cyclic loading
 
-> *Figure 4.11, described in words (a description written from the figure, not the author's text):* The thermodynamic state index (vertical axis, labelled 'Damage parameter', from 0 to 1) against the number of cycles (horizontal axis, from 0 to 80) for the cyclic test. It starts at zero and rises steeply in small steps, one per cycle: about 0.3 after 3 cycles, 0.5 after about 6, 0.7 after about 10 and 0.9 after about 20. It then approaches 1 asymptotically, and is essentially 1 from about 40 cycles to the end of the test at 80 cycles.
+> *Figure 4.11, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* The thermodynamic state index (vertical axis, labelled 'Damage parameter', from 0 to 1) against the number of cycles (horizontal axis, from 0 to 80) for the cyclic test. It starts at zero and rises steeply in small steps, one per cycle: about 0.3 after 3 cycles, 0.5 after about 6, 0.7 after about 10 and 0.9 after about 20. It then approaches 1 asymptotically, and is essentially 1 from about 40 cycles to the end of the test at 80 cycles.
 
 Fig. 4.11 Thermodynamic State Index evolution for cyclic loading
 
@@ -1677,11 +1748,12 @@ Fig. 4.10 shows the entire engineering stress-strain diagram obtained from the e
 
 For this case, the sample is identical to the one used for the cyclic loading. The only difference is that this time it is monotonically loaded until failure \[separation of the sample into two pieces\] occurs. The loading is uniaxial tension; the experimental data is obtained similarly and treated in the same way as before. Figure 4.12 shows the stress-strain diagram obtained from the monotonic tension test. Figure 4.13 presents the evolution of the TSI for the specimen. TSI starts from zero and approaches one (asymptotically) at the end. We can see that the TSI remains very small for a while before it starts to increase. This domain corresponds to the material's elastic range. Because we assumed that only plastic deformation could cause material degradation, no entropy is generated in the elastic range. Of course, there is entropy generation due to the elastic response; however, it is orders of magnitude smaller.
 
-> *Figure 4.12, described in words (a description written from the figure, not the author's text):* The engineering stress-strain curve of the monotonic tension test: stress (vertical axis, MPa, from 0 to 3000) against strain (horizontal axis, from 0 to 1). The stress rises almost vertically to about 2,600 MPa at a very small strain, then climbs slowly to a maximum of about 2,870 MPa at a strain of about 0.6, and falls to about 1,880 MPa at fracture, at a strain of about 0.96. (The caption calls this the cyclic loading diagram, but the plot and Section 4.4.2 show it is the monotonic test.)
+> *Figure 4.12, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* The engineering stress-strain curve of the monotonic tension test: stress (vertical axis, MPa, from 0 to 3000) against strain (horizontal axis, from 0 to 1). The stress rises almost vertically to about 2,600 MPa at a very small strain, then climbs slowly to a maximum of about 2,870 MPa at a strain of about 0.6, and falls to about 1,880 MPa at fracture, at a strain of about 0.96. (The caption calls this the cyclic loading diagram, but the plot and Section 4.4.2 show it is the monotonic test.)
 
+[p. 72]
 Fig. 4.12 Stress-Strain diagram of cyclic loading
 
-> *Figure 4.13, described in words (a description written from the figure, not the author's text):* The thermodynamic state index (vertical axis, labelled 'Damage Parameter', from 0 to 1) against load steps (horizontal axis, from 0 to 9000) for the monotonic tension test. It stays near zero, below about 0.02, up to about step 3,700, then rises sharply: about 0.5 near step 4,200 and 0.9 near step 5,000. It approaches 1 by about step 6,500 and stays there to step 9,000.
+> *Figure 4.13, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* The thermodynamic state index (vertical axis, labelled 'Damage Parameter', from 0 to 1) against load steps (horizontal axis, from 0 to 9000) for the monotonic tension test. It stays near zero, below about 0.02, up to about step 3,700, then rises sharply: about 0.5 near step 4,200 and 0.9 near step 5,000. It approaches 1 by about step 6,500 and stays there to step 9,000.
 
 Fig. 4.13. . Thermodynamic State Index evolution for monotonic loading
 
@@ -1705,6 +1777,7 @@ Where $\mathcal{L}$ represents the Lagrangian of the system. After we introduce 
 |---------------------------------------------------|-----|
 | $\mathcal{L = L(}t,u,\dot{u},\Phi_{i})$ (4.239) |     |
 
+[p. 73]
 Where $u$ and $\dot{u}$ represents displacement and velocity of a material point, respectively. The variable $\Phi_{i}$ is used to represent $n$ number of different independent dissipation \[irreversible entropy-generating\] mechanisms within a given thermodynamic system at a material point.
 
 If the integral function given in equation (4.238) attains a local minimum at a point, $q,$ and let $\zeta(t)$ be an arbitrary function that has at least one derivative and vanishes at the initial time, $t_{1}$ and final time,$\ t_{2}$; then for any real number $\epsilon$, closer to zero, the following condition is valid,
@@ -1747,6 +1820,7 @@ Therefore, Equation (4.242) takes the following form,
 
 $\int_{t_{1}}^{t_{2}}{\left\lbrack \frac{d\mathcal{L}}{d\epsilon} \right\rbrack_{\epsilon = 0}\ dt} = \int_{t_{1}}^{t_{2}}{\left\lbrack \left( \frac{\partial\mathcal{L}}{\partial u} + \frac{\partial\mathcal{L}}{\partial\Phi}\frac{\partial\Phi}{\partial u} \right)\zeta \right\rbrack_{\epsilon = 0}dt} + \int_{t_{1}}^{t_{2}}{\left\lbrack \left( \frac{\partial\mathcal{L}}{\partial\dot{u}} + \frac{\partial\mathcal{L}}{\partial\Phi}\frac{\partial\Phi}{\partial\dot{u}} \right)\dot{\zeta} \right\rbrack_{\epsilon = 0}dt} = 0$ (4.249)
 
+[p. 74]
 The second term on the right-hand side can be integrated by parts, and we get the following equation,
 
 $\int_{t_{1}}^{t_{2}}{\left\lbrack \left( \frac{\partial\mathcal{L}}{\partial u} + \frac{\partial\mathcal{L}}{\partial\Phi}\frac{\partial\Phi}{\partial u} - \frac{d}{dt}\left( \frac{\partial\mathcal{L}}{\partial\dot{u}} + \frac{\partial\mathcal{L}}{\partial\Phi}\frac{\partial\Phi}{\partial\dot{u}} \right) \right)\zeta \right\rbrack_{\epsilon = 0}dt} + \left\{ \left( \frac{\partial\mathcal{L}}{\partial\dot{u}} + \frac{\partial\mathcal{L}}{\partial\Phi}\frac{\partial\Phi}{\partial\dot{u}} \right)\lbrack\zeta\rbrack_{\epsilon = 0} \right\}_{t_{1}}^{t_{2}} = 0$ (4.250)
@@ -1781,17 +1855,19 @@ Where the thermodynamic state index, $\phi_{k}$, for entropy generation in the s
 
 $\phi_{k} = \left\lbrack 1 - e^{- \frac{\Delta s_{k}\ m_{s}}{R}\ } \right\rbrack$ (4.258)
 
+[p. 75]
 And the thermodynamic state index, $\phi_{c}$, for entropy generation due to dynamic damping is given by
 
 $\phi_{c} = \left\lbrack 1 - e^{- \frac{\Delta s_{c}\ m_{s}}{R}\ } \right\rbrack$ (4.259)
 
+[p. 76]
 In the following section, a mass-spring system with friction as the sole source of dissipation is considered.
 
 ## 4.5.2 Example Problem: Vibration of a 1-DOF Mass-Spring System
 
 The governing equation of motion for a mass-spring system (Figure 4.14) is derived using unified mechanics theory and compared with the Newtonian equation of motion. It is assumed that during the process, degradation in the spring can be ignored. Therefore, it is assumed that only entropy generation is due to friction between the block and the surface.
 
-> *Figure 4.14, described in words (a description written from the figure, not the author's text):* A block of mass m on a rough horizontal surface, connected by a spring of stiffness k to a fixed wall on the left; the block's displacement u(t) is to the right. The contact between the block and the surface carries two coefficients: mu, the Coulomb friction coefficient, and lambda, the thermodynamic friction coefficient.
+> *Figure 4.14, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* A block of mass m on a rough horizontal surface, connected by a spring of stiffness k to a fixed wall on the left; the block's displacement u(t) is to the right. The contact between the block and the surface carries two coefficients: mu, the Coulomb friction coefficient, and lambda, the thermodynamic friction coefficient.
 
 Figure 4.14 Block diagram of a mass-spring system subjected to friction.
 
@@ -1811,6 +1887,7 @@ In the same fashion, the potential energy is expressed by introducing entropy ge
 
 $V = \frac{1}{2}\ ku^{2} = \frac{1}{2}k{\widetilde{u}}^{2}(1 - \Phi)$ (4.263)
 
+[p. 77]
 Hence, the Lagrangian in the unified mechanics theory is given by the following equation,
 
 $\mathcal{L =}\left\lbrack \frac{1}{2}m{\dot{\widetilde{u}}}^{2} - \frac{1}{2}k{\widetilde{u}}^{2} \right\rbrack(1 - \Phi) = \frac{1}{2}m{\dot{u}}^{2} - \frac{1}{2}ku^{2}$ (4.264)
@@ -1855,6 +1932,7 @@ $\frac{d}{dt}\left( \frac{\partial\Phi}{\partial\dot{u}} \right) = \frac{m_{s}}{
 
 $\frac{d}{dt}\left( \frac{\partial\mathcal{L}}{\partial\Phi}\frac{\partial\Phi}{\partial\dot{u}} \right) = \left\{ \left( \frac{1}{2}m{\dot{u}}^{2} - \frac{1}{2}ku^{2} \right)\left( \frac{1}{(1 - \Phi)^{2}}2\frac{m_{s}}{R}\frac{d\Delta S}{dt} \right) + \frac{1}{(1 - \Phi)^{2}}\left( m\ddot{u} - ku \right)\dot{u} \right\}\frac{m_{s}}{R}\ \ (1 - \Phi)\frac{\partial\Delta S}{\partial\dot{u}}\ \ \ \ \  + \left\{ \frac{1}{(1 - \Phi)^{2}}\frac{1}{2}m{\dot{u}}^{2} - \frac{1}{(1 - \Phi)^{2}}\frac{1}{2}ku^{2} \right\}\left\{ \frac{m_{s}}{R}(1 - \Phi)\frac{d}{dt}\left( \frac{\partial\Delta S}{\partial\dot{u}} \right) - \left( \frac{m_{s}}{R} \right)^{2}(1 - \Phi)\frac{\partial\Delta S}{\partial\dot{u}}\frac{d\Delta S}{dt} \right\}$ (4.280)
 
+[p. 78]
 Finally, we can write the following equilibrium equation,
 
 $\frac{1}{(1 - \Phi)}m\ddot{u} + \frac{1}{(1 - \Phi)}ku + \left( m\frac{m_{s}}{R}\frac{1}{(1 - \Phi)}\frac{d\Delta S}{dt} \right)\dot{u} + \frac{m_{s}}{R}\frac{1}{(1 - \Phi)}\left\{ \frac{1}{2}ku^{2} - \frac{1}{2}m{\dot{u}}^{2} \right\}\frac{\partial\Delta S}{\partial u}\mathcal{+ g}\left( \frac{\partial\Delta S}{\partial\dot{u}} \right) + F = 0$ (4.281)
@@ -1867,6 +1945,7 @@ $m\ddot{u} + \mu mg\ sgn\left( \dot{u} \right) + ku = F$ (4.282)
 
 Where μ is the Coulomb friction coefficient, m is the mass, g is the gravitational constant, and $sgn()$ is the signum function. The damping term ‘C’ in Equation (4.280) is represented by the Coulomb friction force. Equation (4.280) does not include any dissipation other than mechanical work due to friction. However, other dissipative processes are accounted for in the unified mechanics equilibrium Equation (4.279). These additional entropy generation mechanisms are defined in terms of a change in entropy, $\Delta S,$ and represented along the thermodynamic state index axis, $\Phi$. The entropy generation function during the sliding friction is derived in the following section.
 
+[p. 79]
 ## 4.5.3 Entropy Generation in Sliding Friction Contact: Thermodynamic Fundamental Equation
 
 Mechanical work dissipated during friction sliding is given by the following equation,
@@ -1889,6 +1968,7 @@ $\kappa_{d}$ is required to solve Eq. (4.278). To calculate $\kappa_{d}$, we ass
 
 $\kappa_{d} = \Phi\left( \frac{\lambda mg\ \Delta t}{m\left| \dot{u} \right|} \right)$ (4.287)
 
+[p. 80]
 Where $\Delta t$ represents the duration for which the momentum is calculated and $\lambda$ is the thermodynamic friction coefficient. The inefficiency factor, $\psi_{s}$ representing the dissipation of initial strain energy during a free vibration. Once the TSI $\Phi$, is close to unity (say 0.99), the maximum entropy for a value of, assuming $\Phi_{c} = 1$, can be calculated from TSI as follows,
 
 $\Phi = \ \Phi_{critical}\left\lbrack 1 - e^{- \Delta S\ \frac{m_{s}}{R}} \right\rbrack$ (4.288)
@@ -1930,27 +2010,30 @@ Free vibration analysis is performed for a single-degree-of-freedom system under
 6.25 \times 10^{- 4}
 ``` | m |
 
+[p. 81]
 **Table 4. 1** Parameters used in the example.
 
 Simulation results are plotted in Figures 4.15 through 4.18 for the input parameters given in Table 1. The solution of the equation of motion in unified mechanics theory and Newtonian mechanics for damped oscillation of the mass are shown in Figure 4.15 for displacement time history and Figure 4.16 for velocity time history, respectively. It can be readily noticed that both models capture damped oscillation. However, the decay in amplitude is linear for the Newtonian mechanics model, and in unified mechanics, the response is nonlinear. Experimental results on similar models show that the amplitude decay is nonlinear. Since the response of the mass-spring system in the unified mechanics equilibrium equation is dependent on the entropy evolution within the system, a detailed study is required to get the entropy generation function, also known as the thermodynamic fundamental equation. However, this simple example is limited to the derivation of the governing equation of motion using the fundamental principles of the unified mechanics theory.
 
-> *Figure 4.15, described in words (a description written from the figure, not the author's text):* Displacement u (vertical axis, m, from -0.0007 to 0.0007) against time (horizontal axis, s, from 0 to 0.40) for the mass-spring oscillator with friction of Table 4.1, from the UMT model (solid black line) and Newton's model (dotted red line). Both start at the initial displacement of about 0.000625 m and oscillate rapidly with a decaying amplitude, and both come to rest at about 0.28 s, after which the displacement stays at zero. The envelope of Newton's model shrinks linearly, along straight lines; the UMT model's amplitude shrinks faster at first and more slowly later, along curved lines, so its amplitudes are smaller than Newton's through most of the motion.
+> *Figure 4.15, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Displacement u (vertical axis, m, from -0.0007 to 0.0007) against time (horizontal axis, s, from 0 to 0.40) for the mass-spring oscillator with friction of Table 4.1, from the UMT model (solid black line) and Newton's model (dotted red line). Both start at the initial displacement of about 0.000625 m and oscillate rapidly with a decaying amplitude, and both come to rest at about 0.28 s, after which the displacement stays at zero. The envelope of Newton's model shrinks linearly, along straight lines; the UMT model's amplitude shrinks faster at first and more slowly later, along curved lines, so its amplitudes are smaller than Newton's through most of the motion.
 
 **Figure 4. 15** Displacement time history for a damped oscillator in the presence of contact surface friction.
 
-> *Figure 4.16, described in words (a description written from the figure, not the author's text):* Velocity v (vertical axis, m/s, from -0.4 to 0.4) against time (horizontal axis, s, from 0 to 0.45) for the same oscillator, from the UMT model (solid black line) and Newton's model (dotted red line). The first peaks are about +/-0.34 m/s. The oscillations decay, linearly in Newton's model and faster at first in the UMT model, and both reach zero velocity at about 0.28 s and stay there.
+> *Figure 4.16, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Velocity v (vertical axis, m/s, from -0.4 to 0.4) against time (horizontal axis, s, from 0 to 0.45) for the same oscillator, from the UMT model (solid black line) and Newton's model (dotted red line). The first peaks are about +/-0.34 m/s. The oscillations decay, linearly in Newton's model and faster at first in the UMT model, and both reach zero velocity at about 0.28 s and stay there.
 
+[p. 82]
 **Figure 4.16** Velocity time history for a damped oscillator in the presence of contact surface friction.
 
 Figure 4.17 shows the response of the mass-spring oscillator subjected to friction, along the Thermodynamic State Index axis. In the present context, the TSI axis represents the thermodynamic state of oscillation. Hence, the interpretation of TSI in this example is limited to the dissipation of initial strain energy stored in the spring. As shown in Figure 4.17, the oscillations dampen, and the strain energy and kinetic energy of the mass-spring system decay. Even though the Newtonian equation of motion for the mass-spring system accounts for damping due to friction using a pseudo-linear force, it does not directly address the thermodynamics of energy dissipation. However, the unified mechanics theory accounts for the thermodynamics of the system in the equation of motion, as derived in Equation (4.273). The dynamic equation of motion in unified mechanics theory must account for all dissipative processes in the thermodynamic fundamental equations. Unfortunately, these equations are not readily available and must be derived.
 
-> *Figure 4.17, described in words (a description written from the figure, not the author's text):* The UMT model's displacement u (left axis, m, from -0.0006 to 0.0006, solid blue line) and velocity v (right axis, m/s, from -0.4 to 0.4, dotted purple line) plotted against the thermodynamic state index (horizontal axis, TSI, from 0 to 1) instead of time. The displacement starts at about 0.000625 m with the velocity at zero. Along the TSI axis the oscillations become ever more closely spaced and their amplitudes shrink, converging to zero displacement and zero velocity as the TSI approaches 1: the initial strain energy stored in the spring is fully dissipated at a TSI of 1.
+> *Figure 4.17, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* The UMT model's displacement u (left axis, m, from -0.0006 to 0.0006, solid blue line) and velocity v (right axis, m/s, from -0.4 to 0.4, dotted purple line) plotted against the thermodynamic state index (horizontal axis, TSI, from 0 to 1) instead of time. The displacement starts at about 0.000625 m with the velocity at zero. Along the TSI axis the oscillations become ever more closely spaced and their amplitudes shrink, converging to zero displacement and zero velocity as the TSI approaches 1: the initial strain energy stored in the spring is fully dissipated at a TSI of 1.
 
+[p. 83]
 **Figure 4.17** The response of the mass-spring oscillator along with the Thermodynamic State Index (TSI) axis.
 
 Figure 4.18 shows the variation in displacement-amplitude decay for different frictional coefficients. The linear amplitude decay of the Newtonian equation of motion for friction is not supported by experiments. Tangents to the curves in Fig. 4.18 show that the rate of amplitude decay in the unified mechanics theory-based models is higher in the initial stage of oscillation than in the final stage. This could be due to the macro-level model approximations for the entropy generation equation assumed in Equation (4.277). A detailed study is required to identify all sources of entropy generation active at the contact surfaces of the friction block model. Such a study can help reproduce the nonlinear response observed in friction block experiments.
 
-> *Figure 4.18, described in words (a description written from the figure, not the author's text):* Displacement amplitude (vertical axis, m, from 0 to 0.0006) against time (horizontal axis, s, from 0 to 2.4) for three friction coefficients, mu = 0.025 (black), 0.1 (blue) and 0.2 (green), from the UMT model (solid lines with markers) and Newton's model (thin dotted lines). In Newton's model the amplitude falls along a straight line from the initial 0.000625 m to zero: at about 2.2 s for mu = 0.025, about 0.5 s for mu = 0.1 and about 0.28 s for mu = 0.2. The UMT curves reach zero at about the same times but are curved, falling fastest at the start and more slowly later: for mu = 0.025 the UMT amplitude is about 0.0004 m at 0.4 s, where Newton's is about 0.0005 m. The higher the friction coefficient, the sooner the oscillation stops.
+> *Figure 4.18, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Displacement amplitude (vertical axis, m, from 0 to 0.0006) against time (horizontal axis, s, from 0 to 2.4) for three friction coefficients, mu = 0.025 (black), 0.1 (blue) and 0.2 (green), from the UMT model (solid lines with markers) and Newton's model (thin dotted lines). In Newton's model the amplitude falls along a straight line from the initial 0.000625 m to zero: at about 2.2 s for mu = 0.025, about 0.5 s for mu = 0.1 and about 0.28 s for mu = 0.2. The UMT curves reach zero at about the same times but are curved, falling fastest at the start and more slowly later: for mu = 0.025 the UMT amplitude is about 0.0004 m at 0.4 s, where Newton's is about 0.0005 m. The higher the friction coefficient, the sooner the oscillation stops.
 
 **Figure 4. 18** displacement amplitude versus time for various static friction coefficient values
 
@@ -1984,20 +2067,23 @@ Test data published in the literature by Feeney and Liang (1996) are used to com
 4.25 \times 10^{- 3}
 ``` | m |
 
+[p. 84]
 Simulations and test data for displacements and displacement amplitudes of vibration are shown in Figures 4.19 and 4.20, respectively. Both the unified mechanics theory and Newtonian mechanics capture the damped oscillations under Coulomb friction. The amplitude variations, as shown in Figure 4.20, show a different trend for the unified mechanics theory when compared with the predictions using Newton’s equation of motion. Newton’s equation of motion predicts results closer to the test data. However, it is to be noted that the Newtonian mechanics model’s parameter involves experimental curve-fit data, representing the frictional force. Nevertheless, the unified mechanics theory-based model involves TSI, which evolves under the thermodynamics of dissipative mechanisms associated with friction along the TSI axis. Hence, UMT tracks dissipated energy rather than displacement. Therefore, it is expected that empirical models based on Newtonian mechanics give a better match to the experiment from which they are obtained.
 
-> *Figure 4.19, described in words (a description written from the figure, not the author's text):* Displacement u (vertical axis, m, from -0.005 to 0.005) against time (horizontal axis, s, from 0 to 15) for the single-degree-of-freedom friction experiment of Feeney and Liang (parameters in Table 2): the UMT model (thin black line), Newton's model (dash-dot red line) and the test data (thick blue line). All three start at about 0.0042 m and oscillate with a decaying amplitude at about the same period, roughly 0.9 s. The models follow the measured positive peaks closely, while the measured negative peaks are deeper than either model predicts, about -0.0045 m in the first half-cycle. The measured motion stops at about 9.5 s and settles at about -0.0004 m rather than at zero; the two models come to rest at zero later, the UMT model last, at about 11.5 s.
+> *Figure 4.19, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Displacement u (vertical axis, m, from -0.005 to 0.005) against time (horizontal axis, s, from 0 to 15) for the single-degree-of-freedom friction experiment of Feeney and Liang (parameters in Table 2): the UMT model (thin black line), Newton's model (dash-dot red line) and the test data (thick blue line). All three start at about 0.0042 m and oscillate with a decaying amplitude at about the same period, roughly 0.9 s. The models follow the measured positive peaks closely, while the measured negative peaks are deeper than either model predicts, about -0.0045 m in the first half-cycle. The measured motion stops at about 9.5 s and settles at about -0.0004 m rather than at zero; the two models come to rest at zero later, the UMT model last, at about 11.5 s.
 
 **Figure 4. 19** Comparison between simulation predictions and test data for the displacement time history, after Bin Jamal et al (2020)
 
-> *Figure 4.20, described in words (a description written from the figure, not the author's text):* Displacement amplitude (vertical axis, x 10^-3 m, from 0 to 5) against time (horizontal axis, s, from 0 to 12) for the same experiment: test data (solid black line), Newton's model (dashed red line) and the UMT model (dash-dot blue line). All three start at about 3.8 to 3.9 x 10^-3 m. Newton's model falls along a straight line, to about 0.25 x 10^-3 m at about 8.5 s. The test data fall slowly at first (about 3.7 x 10^-3 m at 1.4 s), then roughly linearly, to about 0.2 x 10^-3 m at about 9.9 s. The UMT model falls fastest at first (about 2.9 x 10^-3 m at 1.4 s, below the test data), then more slowly, crosses the test data at about 7 s and ends at about 0.2 x 10^-3 m at about 10.8 s. Newton's model stays closer to the measured amplitudes through most of the motion; the UMT model comes closer to the measured duration of the vibration.
+> *Figure 4.20, described in words (a description written from the figure, not the author's text; values read off the plot are approximate):* Displacement amplitude (vertical axis, x 10^-3 m, from 0 to 5) against time (horizontal axis, s, from 0 to 12) for the same experiment: test data (solid black line), Newton's model (dashed red line) and the UMT model (dash-dot blue line). All three start at about 3.8 to 3.9 x 10^-3 m. Newton's model falls along a straight line, to about 0.25 x 10^-3 m at about 8.5 s. The test data fall slowly at first (about 3.7 x 10^-3 m at 1.4 s), then roughly linearly, to about 0.2 x 10^-3 m at about 9.9 s. The UMT model falls fastest at first (about 2.9 x 10^-3 m at 1.4 s, below the test data), then more slowly, crosses the test data at about 7 s and ends at about 0.2 x 10^-3 m at about 10.8 s. Newton's model stays closer to the measured amplitudes through most of the motion; the UMT model comes closer to the measured duration of the vibration.
 
+[p. 85]
 **Figure 4. 20** Comparison between the predictions and test data for the amplitude time history, after Bin Jamal et al (2020)
 
 Spring stiffness is assumed to be isotropic under compressive and tensile loading. Newton’s equilibrium equation agrees with the initial positive peaks of half-cycles of oscillation, but does not predict the negative peaks of initial half-cycle data for displacement. When comparing the duration of free vibration, UMT yields a result closer to the test data. Since the equilibrium equation in UMT is a function of the thermodynamic fundamental equation, the model requires accurate entropy computation to obtain a solution that matches the test data.
 
 Here, we conclude the formulation of the unified mechanics theory. In the following chapters, the theory's applications are discussed in greater detail.
 
+[p. 86]
 **\**
 
 ## 4.6 Rigorous Lagrangian Derivation of the Fluid Momentum Equations
@@ -2028,6 +2114,7 @@ The spatial rate-of-deformation tensor is given by
 
 $\mathbf{D} = \frac{1}{2}\lbrack\nabla_{x}\mathbf{v} + {(\nabla_{x}\mathbf{v})}^{T}\rbrack$ (4.295)
 
+[p. 87]
 An overdot denotes differentiation following a material particle. For a spatially (Euler) represented field $a(\mathbf{x},t)$,
 
 $\dot{a} = \frac{Da}{Dt} = {\frac{\partial a}{\partial t}\text{│}}_{\mathbf{x}} + \mathbf{v} \cdot \nabla_{x}a$ (4.296)
@@ -2062,6 +2149,7 @@ The physical thermodynamic temperature $T$ and the undegraded reference pressure
 
 $\rho_{0}T = \left( \frac{\partial U_{int}}{\partial s} \right)_{J,\Phi_{k}} = (1 - \Phi_{k})\left( \frac{\partial W}{\partial s} \right)_{J},\quad\quad p_{0} = - \left( \frac{\partial W}{\partial J} \right)_{s}$ (4.302)
 
+[p. 88]
 During an actual process, $s$ and $J$ generally evolve as well. Differentiating the temperature relation gives:
 
 $\dot{T} = \frac{(1 - \Phi_{k})}{\rho_{0}}\left( W_{sJ}\dot{J} + W_{ss}\dot{s} \right) - \frac{W_{s}}{\rho_{0}}{\dot{\Phi}}_{k}$ (4.303)
@@ -2092,6 +2180,7 @@ In the Lagrange-d’Alembert formulation, the virtual work includes the external
 
 $\delta\mathcal{W}_{nc} = \int_{\Omega_{0}}^{}\left\lbrack \rho_{0}\mathbf{b} \cdot \delta\mathbf{u} - (1 - \Phi_{c})\mathbf{P}_{visc}:\delta\mathbf{F} \right\rbrack d\Omega_{0}$ (4.308)
 
+[p. 89]
 ## 4.6.2 The Lagrange-d’Alembert Variation and Push-Forward
 
 The Lagrange-d’Alembert Principle is given by,
@@ -2132,6 +2221,7 @@ $- \frac{1}{J}\nabla_{0} \cdot \left\lbrack p_{0}J\mathbf{F}^{- T}(1 - \Phi_{k})
 
 (4.317)
 
+[p. 90]
 Since this term is on the right-hand side of the momentum equation, the gradient sign distributes appropriately.
 
 The material dissipation potential was defined as an exact pull-back, pushing forward the viscous stress
@@ -2172,6 +2262,7 @@ Pushing this forward to the spatial frame (dividing by $J$ and mapping $\mathbf{
 
 $\$ $\sigma = \rho\dot{s} + \nabla_{x} \cdot \left( \frac{\mathbf{q}}{T} \right) - \frac{\rho r}{T} = \frac{(1 - \Phi_{c})\mathbf{\tau}_{eff}:\mathbf{D}}{T} - \frac{\mathbf{q} \cdot \nabla_{x}T}{T^{2}} + \frac{W}{JT}{\dot{\Phi}}_{k}$ (4.325)
 
+[p. 91]
 For the adopted UMT internal-energy dependence, structural evolution contributes $W{\dot{\Phi}}_{k}$ to the internal-energy redistribution and $\frac{W}{JT}{\dot{\Phi}}_{k}$ to the entropy-production balance. As the material structurally degrades (${\dot{\Phi}}_{k} > 0$), stored potential energy is irreversibly released as internal heat, thereby contributing to the total entropy production ($\sigma$).
 
 ## 4.6.4 Atomic-to-Continuum Scale Matching Condition and Thermodynamic Admissibility
@@ -2198,6 +2289,7 @@ The **Atomic-Scale-to-Continuum-Scale Matching Condition** requires consistency 
 
 $(1 - \Phi_{c})\mathbf{\tau}_{eff}:\mathbf{D} = T\sigma_{atom}^{visc} = T(1 - \Phi_{c})\sigma_{atom,0}^{visc} \Longrightarrow \mathbf{\tau}_{eff}:\mathbf{D} = T\sigma_{atom,0}^{visc}$ (4.329)
 
+[p. 92]
 From this relation, for specific flow regimes such as a simple shear flow ($v_{x} = \dot{\gamma}y$), the apparent undegraded shear viscosity can be physically extracted as:
 
 $\mu_{app,0} = \frac{\tau_{eff,xy}}{\dot{\gamma}} = \frac{T\sigma_{atom,0}^{visc}}{{\dot{\gamma}}^{2}}\quad(\dot{\gamma} \neq 0)$ (4.330)
@@ -2228,6 +2320,7 @@ the total local entropy production rate becomes,
 
 $\sigma = (1 - \Phi_{c})\sigma_{atom,0}^{visc} + \frac{k_{th}|\nabla T|^{2}}{T^{2}} + \frac{W}{JT}{\dot{\Phi}}_{k}$ (4.335)
 
+[p. 93]
 Provided that the atomically calculated reference viscous entropy production is nonnegative ($\sigma_{atom,0}^{visc} \geq 0$), the thermal conductivity is nonnegative ($k_{th} \geq 0$), the reference stored energy is established such that $W \geq 0$ on the modeled state domain, structural degradation is monotonically non-decreasing (${\dot{\Phi}}_{k} \geq 0$), and the physical domain conditions $J > 0$ and $T > 0$ hold, the entropy production is nonnegative under the stated assumptions:
 
 $\sigma \geq 0$ (4.336)
@@ -2252,6 +2345,7 @@ For finite shear rates and transient responses, where linear-response theory may
 
 $\eta_{app,0}(\dot{\gamma}) = \frac{\langle\tau_{micro,0,xy}\rangle}{\dot{\gamma}}$ (4.338)
 
+[p. 94]
 For a stationary, isothermal viscous channel with no additional evolving energy storage, the associated reference viscous entropy production is:
 
 $\sigma_{atom,0}^{visc} = \frac{\langle\tau_{micro,0,xy}\rangle\dot{\gamma}}{T}$ (4.339)
@@ -2278,6 +2372,7 @@ For a complete viscosity calculation, the transition rates, occupancies, mechani
 
 For a dilute gas described by the specified Boltzmann kinetic model, the collision operator determines the collisional entropy-production term. In the small-Knudsen-number, near-local-equilibrium regime, the first-order Chapman-Enskog expansion provides the viscous-stress and heat-flux closures. Crucially, by using quantum calculations of the interaction potential to supply the collision-integral parameters, the required transport properties can be derived *ab initio* with quantified uncertainties, fully bypassing macroscopic empirical curve fitting.
 
+[p. 95]
 This section applied the UMT within a mechanical Lagrange-d’Alembert formulation to rigorously derive the compressible fluid momentum equations. We have provided the necessary clarifications regarding the energy reference, entropy-generation-based dissipation and degradation evolution, and fluid constitutive restrictions. We established the exact macroscopic continuum balances and matching conditions required for constitutive closure.
 
 ## 4.7 Galilean-Invariant Derivation of the Finite Element Weak Form
@@ -2316,6 +2411,7 @@ For the fixed-thermodynamic-state index, mechanical derivatives are given by
 
 $\frac{\partial\mathcal{L}_{cons}}{\partial{\dot{u}}_{i}} = \rho_{0}{\dot{u}}_{i},\quad\quad\frac{\partial\mathcal{L}_{cons}}{\partial u_{i,j}} = - (1 - \Phi_{k})\sigma_{0,ij}$ (4.348)
 
+[p. 96]
 ## 4.7.2 Dissipative Virtual Work and the Lagrange-d’Alembert Principle
 
 Irreversible mechanical work is represented separately from the conservative action. Let
@@ -2353,6 +2449,7 @@ $\begin{aligned}
  & = \int_{\Omega_{0}}^{}\mathbf{\eta} \cdot \mathbf{b}_{0}\, dV_{0} + \int_{\Gamma_{t}}^{}\mathbf{\eta} \cdot \bar{\mathbf{t}}\, dA_{0}
 \end{aligned}$ (4.355)
 
+[p. 97]
 ## 4.7.3 The Corresponding Differential Equation
 
 If we define the total stress in this small-strain reference description as
@@ -2408,6 +2505,7 @@ Where, $\mathbf{C}_{0}$ is the pristine constitutive material stiffness matrix a
 
 $\mathbf{f}_{diss}(\dot{\mathbf{d}},\Phi_{c},A_{i}) = \int_{\Omega_{0}}^{}\mathbf{B}^{T}(1 - \Phi_{c})\mathbf{s}_{v,0}(\mathbf{B}\dot{\mathbf{d}};A_{i})\, dV_{0}$ (4.364)
 
+[p. 98]
 $\mathbf{s}_{v,0}$ is the vector representation of the reference dissipative stress tensor ($\sigma_{v,0}$). $\mathbf{s}_{v,0}$ represents the internal dissipative resistance (vibration damping) of the pristine material *before* applying the kinetic degradation multiplier $\left( 1 - \Phi_{c} \right)$. $A_{i}$ represents the internal state variables
 
 Specifically:
@@ -2454,6 +2552,7 @@ the transformation yields, $\mathbf{\epsilon}^{*} = \mathbf{\epsilon},\quad\quad
 
 For the same physical thermodynamic state, $\Phi_{k}^{*} = \Phi_{k},\quad\Phi_{c}^{*} = \Phi_{c},\quad T^{*} = T.$
 
+[p. 99]
 If the constitutive equations use these invariant quantities, $\mathbf{\sigma}_{0}^{*} = \mathbf{\sigma}_{0},\quad\quad\mathbf{\sigma}_{v,0}^{*} = \mathbf{\sigma}_{v,0}.$
 
 Thus, every term in
@@ -2486,6 +2585,7 @@ This is an especially useful implementation check: **internal material damping m
 
 Prescribed displacement histories, external fields, and environmental velocities must also be transformed. A boundary fixed in one observer’s coordinates is generally moving in the Galilean-boosted coordinates.
 
+[p. 100]
 ## 4.7.7 Mechanical Energy Loss and Entropy Generation
 
 For the mechanical model above, define total mechanical energy as follows,
@@ -2537,6 +2637,7 @@ Gives
 
 ${\dot{\Phi}}_{c} = \frac{\alpha}{\rho_{0}}(1 - \Phi_{c})^{2}\Sigma_{micro,0}^{ref}$ (4.383)
 
+[p. 101]
 The square arises from the evolution chain rule and the physical-production weighting; it does not square the constitutive stress multiplier. Initial history and the entropy generation source driving $\Phi_{k}$ must be supplied consistently. 
 
 Because entropy production depends on strain rates and thermodynamic state, this evolution is also invariant under a uniform Galilean boost.
@@ -2576,6 +2677,7 @@ Its dissipated power is
 
 ${\dot{\mathbf{d}}}_{e}^{T}\mathbf{C}_{c,e}{\dot{\mathbf{d}}}_{e} = \frac{(1 - \Phi_{c})h_{0}A}{L}({\dot{d}}_{2} - {\dot{d}}_{1})^{2}$ (4.385)
 
+[p. 102]
 It depends on the **difference in nodal velocities**, not on their common translational velocity. Adding the same constant velocity to both nodes leaves this power and the internal damping force unchanged.
 
 This provides a direct element-level check of both nonnegative dissipation and Galilean invariance. This entire formulation is Galilean invariant for the stated small-strain constitutive class, with consistently transformed boundary conditions and external interactions.
@@ -2616,6 +2718,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 17. Glansdorff and Prigogone \[1971\] Thermodynamic Theory of Structure, Stability and Fluctuations, Wiley, New York, 1971.
 
+[p. 103]
 18. Whaley, P.W., A thermodynamic approach to metal fatigue,, In Proc. ASME Int. Conf. Advances in Life Prediction Methods, Albany NY pp. 18-21. (1983)
 
 19. Basaran, C., and Yan. C.Y."A Thermodynamic Framework for Damage Mechanics of Solder Joints,” Trans. of ASME, Journal of Electronic Packaging, Vol. 120, 379-384, 1998
@@ -2664,6 +2767,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 41. Glansdorff, P.; Prigogine, I. (1971). Thermodynamics Theory of Structure, Stability, and Fluctuations. London: Wiley-Interscience.
 
+[p. 104]
 42. Prigogine, Ilya; Herman, R. (1971). Kinetic Theory of Vehicular Traffic. New York: American Elsevier. ISBN 0-444-00082-8.
 
 43. Prigogine, Ilya; Nicolis, G. (1977). Self-Organization in Non-Equilibrium Systems. Wiley. ISBN 0-471-02401-5.
@@ -2710,6 +2814,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 64. Tianchen Wang, Sandeep Kumar Samal, Sung Kyu Lim, and Yiyu Shi, “ Entropy Production Based Full-Chip Fatigue Analysis: From Theory to Mobile Applications”, IEEE transactions on Computer-Aided Design of Integrated Circuits and Systems, Volume: 38, Issue: 1, Jan. 2019
 
+[p. 105]
 65. Mu-Hang Zhang, Xiao-Hong Shen, Lei He, and Ke-Shi Zhang, “Application of Differential Entropy in Characterizing the Deformation Inhomogeneity and Life Prediction of Low-Cycle Fatigue of Metals” Materials 2018, 11, 1917
 
 66. Jude A. Osara and Michael D. Bryant, “ A Thermodynamic Model for Lithium-Ion Battery Degradation: Application of the Degradation-Entropy Generation Theorem” Inventions 2019, 4, 0023
@@ -2748,6 +2853,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 83. S. R. de Groot and P. Mazur., Non-Equilibrium Thermodynamics, North-Holland, Amsterdam; Wiley, New York, 1962
 
+[p. 106]
 84. Braun, S.; Ronzheimer, J.P.; Schreiber, M.; Hodgman, S.S.; Rom, T.; Bloch, I.; Schneider, U. Negative Absolute Temperature for Motional Degrees of Freedom. Science , , 52-55.
 
 85. Dunkel, J.; Hilbert, S. Consistent thermostatistics forbids negative absolute temperatures. Nat. Phys., 67-72.
@@ -2790,6 +2896,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 104. Basaran, C., Lin, M. and Ye. H. “A Thermodynamic Model for Electrical Current Induced Damage”, Int. Journal of Solids and Structures Vol. 40, No 26 pp. 7315-7327, November 2003
 
+[p. 107]
 105. Basaran, C. and Nie, S.” An Irreversible Thermodynamic Theory for Damage Mechanics of Solids,” International Journal of Damage Mechanics, vol. 13, No 3, pp 205-224, July 2004,
 
 106. Gomez, J. and Basaran, C.”A Thermodynamics Based Damage Mechanics Constitutive Model for Low Cycle Fatigue Analysis of Microelectronics Solder Joints Incorporating Size Effect,” International Journal of Solids and Structures, Vol. 42, issue 13, pp. 3744-3772, (2005).
@@ -2826,6 +2933,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 122. Basaran, C., Li, S., Abdulhamid, M.,” Thermomigration Induced Degradation in Solder Alloys,”, Journal of Applied Physics, 103, 123520 (2008),
 
+[p. 108]
 123. Yao, W. and Basaran, C., ”Electromigration Damage Mechanics of Lead-Free Solder Joints Under Pulsed DC Loading: A Computational Model” Computational Material Science, 71, (2013) 76-88
 
 124. Yao, W. and Basaran, C. ”Electrical Pulse Induced Impedance and Material Degradation in IC Chip Packaging,” Electronic Materials Letters, Vol. 9, No. 5, (2013), pp. 565-568
@@ -2862,6 +2970,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 140. Liang, J.-W. Identifying Coulomb and viscous damping from free-vibration acceleration decrements. J. Sound Vibrations. 2005, 282, 1208–1220.
 
+[p. 109]
 141. Gibbs, J. W. Elementary Principals in Statistical Mechanics, Dover Publications, New York, NY 1902
 
 142. Bin Jamal, N., Kumar, A., Rao, L., Basaran, C. “Low Cycle Fatigue Life Prediction Using Unified Mechanics Theory in Ti-6Al-4V Alloys”, Entropy 2020, 22(1), 24;
@@ -2888,6 +2997,7 @@ This provides a direct element-level check of both nonnegative dissipation and G
 
 153. Peter S. Pressman, Cemal Basaran, Peter Foltz, Wan-Tai AuYeung, Joel Steele, Lisa Silbert, Lawrence E. Hunter, Dynamic thermodynamic-informational entropic relationship (TIER) models of selective vulnerability to neurodegeneration bioRxiv 2026.04.08.714596; doi: <https://doi.org/10.64898/2026.04.08.714596>
 
+[p. 110]
 154. Kumar, A., Jamal Mankarathodi, N.B. & Chebolu, L.R. Fatigue life prediction in nickel-based superalloys using unified mechanics theory. *Int J Adv Eng Sci Appl Math* **13**, 360–367 (2021). 
 
 155. Lambadi, H., Noushad Bin Jamal & Rao, C.L. Cyclic Electro-Mechanical Modelling of Uniaxially Stretched PVDF. *Trans Indian Inst Met* **74**, 2511–2520 (2021).

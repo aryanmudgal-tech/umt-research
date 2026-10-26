@@ -6,11 +6,13 @@ From the repository root:
 
 Converts reference_sources/Basaran-Chap4(3e).docx to Markdown with pandoc, so
 the equations come through as LaTeX; puts every numbered section heading in the
-one form the agent's reader splits on ('## 4.2.1 Title'); and replaces each
-figure, which the agent cannot see, with the written description kept in
-reference_sources/chapter4_figures.json. The output,
-agent/reference/basaran_chapter4.md, is committed: run this again only when the
-chapter or a description changes. Needs pypandoc_binary, which .venv-deploy has.
+one form the agent's reader splits on ('## 4.2.1 Title'); replaces each figure,
+which the agent cannot see, with the written description kept in
+reference_sources/chapter4_figures.json; and marks where each printed page of
+reference_sources/Basaran-Chap4(3e).pdf begins ('[p. 59]'), so that answers can
+cite pages as the professor does. The output, agent/reference/basaran_chapter4.md,
+is committed: run this again only when the chapter or a description changes.
+Needs pypandoc_binary and pypdf, which .venv-deploy has.
 """
 
 import json
@@ -20,6 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SOURCE = REPO / "reference_sources" / "Basaran-Chap4(3e).docx"
+PDF = REPO / "reference_sources" / "Basaran-Chap4(3e).pdf"
 FIGURES = REPO / "reference_sources" / "chapter4_figures.json"
 OUTPUT = REPO / "agent" / "reference" / "basaran_chapter4.md"
 
@@ -44,7 +47,8 @@ def figure_block(entry: dict) -> str:
     if entry["description"]:
         return (
             f"> *Figure {entry['figure']}, described in words (a description written from "
-            f"the figure, not the author's text):* {entry['description']}"
+            f"the figure, not the author's text; values read off the plot are approximate):* "
+            f"{entry['description']}"
         )
     return (
         f"> *Figure {entry['figure']}: an image that could not be described; its caption "
@@ -87,13 +91,95 @@ def tidy(markdown: str, figures: dict) -> str:
     return HEADER + "\n" + body.strip() + "\n"
 
 
+_MATH = re.compile(r"\$\$.*?\$\$|\$[^$]*\$", re.S)
+_LIGATURES = {"ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl"}
+
+
+def words(text: str) -> list:
+    """Lower-case words of text, equations left out, as both sources share them."""
+    for ligature, letters in _LIGATURES.items():
+        text = text.replace(ligature, letters)
+    return re.findall(r"[a-z]{2,}", _MATH.sub(" ", text).lower())
+
+
+def mark_pages(markdown: str, pages: list) -> str:
+    """Put '[p. N]' before the first line that starts on each printed page.
+
+    A line is placed on the first page, from the last one placed, whose text
+    holds a run of seven of its words; lines with too few words, mostly
+    equations, keep the page before them. The pages only ever move forward, and
+    a short heading right before a page's first line is moved onto that page.
+    """
+    page_text = [" ".join(words(page)) for page in pages]
+    current, out = 1, ["[p. 1]"]
+    for line in markdown.splitlines():
+        found = None
+        tokens = words(line)
+        for start in (0, 8, 16):
+            key = " ".join(tokens[start : start + 7])
+            if len(key.split()) < 7:
+                break
+            for page in range(current, min(current + 4, len(pages)) + 1):
+                if key in page_text[page - 1]:
+                    found = page
+                    break
+            if found:
+                break
+        if found and found > current:
+            # a heading just before the first line of a page opens that page
+            at = len(out)
+            while at > 0 and not out[at - 1].strip():
+                at -= 1
+            if at > 0 and out[at - 1].startswith(("## ", "**")) and len(words(out[at - 1])) < 7:
+                at -= 1
+            else:
+                at = len(out)
+            out.insert(at, f"[p. {found}]")
+            current = found
+        out.append(line)
+    return "\n".join(out)
+
+
+def page_of(markdown: str, needle: str) -> int:
+    """The page marked before the first line containing needle."""
+    page = 1
+    for line in markdown.splitlines():
+        marker = re.fullmatch(r"\[p\. (\d+)\]", line.strip())
+        if marker:
+            page = int(marker.group(1))
+        elif needle in line:
+            return page
+    raise ValueError(f"{needle!r} is not in the chapter")
+
+
+# Places the printed PDF puts on known pages: if the page marks drift, the build stops.
+PAGE_ANCHORS = {
+    "## 4.2 Laws of Unified Mechanics Theory": 16,
+    "**Figure 4 3**": 15,
+    "## 4.4 Experimental Verification Example": 70,
+    "**Figure 4. 15**": 81,
+    "**Figure 4. 20**": 85,
+    "## 4.6 Rigorous Lagrangian Derivation": 86,
+}
+
+
 def main() -> int:
     import pypandoc
 
     figures = json.loads(FIGURES.read_text())
+    from pypdf import PdfReader
+
     markdown = pypandoc.convert_file(str(SOURCE), "gfm+tex_math_dollars", extra_args=["--wrap=none"])
+    pages = [page.extract_text() or "" for page in PdfReader(str(PDF)).pages]
+    tidied = tidy(markdown, figures)
+    header, body = tidied.split("## 4.0 Introduction\n", 1)
+    built = header + "## 4.0 Introduction\n" + mark_pages(body, pages) + "\n"
+    wrong = {needle: (page_of(built, needle), page) for needle, page in PAGE_ANCHORS.items()
+             if page_of(built, needle) != page}
+    if wrong:
+        sys.exit(f"page marks drifted (found, expected): {wrong}")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(tidy(markdown, figures))
+    OUTPUT.write_text(built)
     headings = re.findall(r"^## (4\.\S+) ", OUTPUT.read_text(), re.M)
     print(f"wrote {OUTPUT.relative_to(REPO)}: {len(headings)} sections ({', '.join(headings)})")
     return 0

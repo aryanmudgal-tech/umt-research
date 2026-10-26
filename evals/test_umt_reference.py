@@ -63,7 +63,8 @@ def test_every_figure_is_described_or_says_it_is_not():
 
 def test_the_table_of_contents_lists_every_section_with_its_length():
     toc = ref.table_of_contents()
-    assert len(toc.splitlines()) == len(EXPECTED)
+    section_lines = [line for line in toc.splitlines() if re.match(r"\s*4\.\d+(\.\d+)? ", line)]
+    assert len(section_lines) == len(EXPECTED)
     assert "4.2.1 Second Law of Unified Mechanics Theory (" in toc
     assert "  4.2.1" in toc and not toc.startswith(" ")  # subsections indented
 
@@ -77,17 +78,71 @@ def test_reading_returns_the_sections_asked_for():
 def test_an_unknown_section_lists_the_real_ones():
     out = ref.read(["4.9"])
     assert "no section 4.9" in out["error"]
-    assert out["sections"] == EXPECTED
+    assert "4.2.1" in out["sections"] and "4.3.1-p1" in out["sections"]
 
 
-def test_a_request_too_long_for_one_answer_is_cut_and_says_so():
-    longest = max(ref.sections().values(), key=lambda s: len(s.text))
-    assert len(longest.text) > ref.MAX_CHARS  # the Boltzmann translation in 4.3.1
-    out = ref.read([longest.number])
-    assert len(out["sections"][longest.number]) <= ref.MAX_CHARS + 200
-    assert "section cut here" in out["sections"][longest.number]
-    both = ref.read([longest.number, "4.2.1"])
-    assert "4.2.1" in both["not_included"]
+# ---------------------------------------------------------- long sections
+
+
+def test_long_sections_are_opened_in_parts_and_short_ones_whole():
+    long = [s.number for s in ref.sections().values() if s.parts]
+    assert {"4.1", "4.3.1", "4.3.3", "4.3.4"} <= set(long)
+    assert "4.2.1" not in long
+    assert all(ref.units()[p].words <= ref.PART_WORDS * 2 for s in long for p in ref.sections()[s].parts)
+
+
+def test_no_text_is_lost_in_the_split():
+    for section in ref.sections().values():
+        if not section.parts:
+            continue
+        joined = " ".join(" ".join(ref.units()[p].text.split("\n", 1)[1].split()) for p in section.parts)
+        whole = " ".join(section.text.split("\n", 1)[1].split())
+        assert joined == whole, section.number
+
+
+def test_a_long_section_asked_for_whole_lists_its_parts_instead():
+    out = ref.read(["4.3.1"])
+    assert out["sections"] == {}
+    listed = out["in_parts"]["4.3.1"]
+    assert listed[0].startswith("4.3.1-p1 (pp. 21-22)") and len(listed) == len(ref.sections()["4.3.1"].parts)
+    assert "open the parts you need" in out["note"]
+
+
+def test_too_much_at_once_is_held_back_and_says_so():
+    every_part = list(ref.sections()["4.3.1"].parts)
+    out = ref.read(every_part)
+    assert sum(len(text) for text in out["sections"].values()) <= ref.MAX_CHARS
+    assert out["not_included"].startswith("too long to send")
+
+
+def test_the_contents_describe_each_part():
+    toc = ref.table_of_contents()
+    assert "4.3.1 On the Relationship" in toc and "(pp. 21-56," in toc
+    assert "in 14 parts" in toc
+    assert "4.1-p2 (pp. 3-5): Eqs. (4.1)-(4.4); cites Valanis (1971)" in toc
+    assert "4.8-p1 (pp. 102-104): references 1-64" in toc
+
+
+# ------------------------------------------------------------------ pages
+
+
+def test_sections_carry_the_printed_pages_of_the_pdf():
+    found = ref.sections()
+    assert found["4.0"].pages == "p. 1"
+    assert found["4.2.1"].pages == "pp. 16-18"
+    assert found["4.4"].first_page == 70  # the professor's question set cites pp. 70-72
+    assert found["4.6"].first_page == 86
+    assert found["4.8"].last_page == 110
+
+
+def test_every_printed_page_is_marked_once_in_order():
+    pages = [int(n) for n in re.findall(r"^\[p\. (\d+)\]$", TEXT, re.M)]
+    assert pages == list(range(1, 111))
+
+
+def test_search_says_which_page_a_match_is_on():
+    hit = ref.search("Figure 4. 20 Comparison between the predictions and test data")[0]
+    assert hit["section"] == "4.5.5" and hit["page"] == 85
 
 
 @pytest.mark.parametrize(
@@ -97,6 +152,8 @@ def test_a_request_too_long_for_one_answer_is_cut_and_says_so():
         ("third law", "4.2.2"),
         ("Galilean invariance", "4.7.5"),
         ("Coulomb friction coefficient", "4.5.2"),
+        ("Planck w probability of a microstate misreported", "4.3.2"),
+        ("Naderi fatigue fracture entropy", "4.1-p5"),
     ],
 )
 def test_search_finds_the_section_a_question_is_about(query, section):
