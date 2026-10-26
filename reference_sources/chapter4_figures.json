@@ -78,7 +78,7 @@
   },
   "image20.wmf": {
     "figure": "4.19",
-    "description": "Displacement u (vertical axis, m, from -0.005 to 0.005) against time (horizontal axis, s, from 0 to 15) for the single-degree-of-freedom friction experiment of Feeney and Liang (parameters in Table 2): the UMT model (thin black line), Newton's model (dash-dot red line) and the test data (thick blue line). All three start at about 0.0042 m and oscillate with a decaying amplitude at about the same period, roughly 0.9 s. The models follow the measured positive peaks closely, while the measured negative peaks are deeper than either model predicts, about -0.0045 m in the first half-cycle. The measured motion stops at about 9.5 s and settles at about -0.0004 m rather than at zero; the two models come to rest at zero later, the UMT model last, at about 11.5 s."
+    "description": "Displacement u (vertical axis, m, from -0.005 to 0.005) against time (horizontal axis, s, from 0 to 15) for the single-degree-of-freedom friction experiment of Feeney and Liang (parameters in Table 2): the UMT model (thin black line), Newton's model (dash-dot red line) and the test data (thick blue line). All three start at about 0.0042 m and oscillate with a decaying amplitude at about the same period, roughly 0.9 s. The models follow the measured positive peaks closely, while the measured negative peaks are deeper than either model predicts, about -0.0045 m in the first half-cycle. Newton's model comes to rest first, at about 8.6 s; the measured motion stops at about 9.6 to 10 s and settles at about -0.0004 m rather than at zero; the UMT model keeps oscillating with a small amplitude and comes to rest last, at about 11.5 s."
   },
   "image21.wmf": {
     "figure": "4.20",
