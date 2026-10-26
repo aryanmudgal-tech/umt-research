@@ -1,0 +1,87 @@
+{
+  "_about": "Written descriptions of the figures in Prof. Basaran's Chapter 4 (3rd edition), keyed by the image file the .docx stores each figure in. They were written by looking at each figure, so that the agent, which reads text, knows what the figures show. They are not the author's words; correct them here and rebuild with scripts/build_umt_reference.py. An entry with an empty description is a figure in a vector format (.emf or .wmf) that could not be opened when the descriptions were written.",
+  "image1.jpg": {
+    "figure": "4.1",
+    "description": "A three-dimensional sketch of a bowl-shaped (paraboloid) surface. The vertical axis is entropy generation; the two horizontal axes are thermodynamic variable 1 and thermodynamic variable 2. The bottom of the bowl, at the origin, is point E, the equilibrium state, where entropy generation is lowest. Point B lies low on the vertical axis just above E (near equilibrium) and point D lies higher up the vertical axis (far from equilibrium). Dashed curves along the bowl's surface lead from point A on the bowl wall to B, and from point C, higher on the wall, to D. A straight line tangent to the bowl at E is drawn in the horizontal plane."
+  },
+  "image2.jpeg": {
+    "figure": "4.2",
+    "description": "A scatter plot of fatigue fracture entropy (vertical axis, MJ m^-3 K^-1, from 0 to 5) against the number of cycles to failure (horizontal axis, logarithmic, from about 5 x 10^2 to 2 x 10^4). About thirty test points, drawn with different symbols (filled and open circles, stars, diamonds and triangles) for the different tests, all lie in a narrow band between about 3.7 and 4.3 MJ m^-3 K^-1, with no trend with the number of cycles: while the lives range from about 700 to about 12,000 cycles, the entropy at fracture stays at roughly 4 MJ m^-3 K^-1."
+  },
+  "image3.emf": {
+    "figure": "4.3",
+    "description": ""
+  },
+  "image4.jpg": {
+    "figure": "4.4",
+    "description": "A five-axis coordinate system drawn from a common origin 0: the three spatial axes X, Y and Z, a fourth axis labelled Time, and a fifth axis labelled Thermodynamic State Index (TSI). On the Time axis two points are marked: '5 years old', near the origin, with a cartoon of a child, and '100 years old', further along, with a cartoon of an old man. On the TSI axis a point is marked 0.999 and labelled '5 years old with Stage 4 cancer', and the child's cartoon there is set equal ('=') to the old man's cartoon. The figure makes the point that the time coordinate does not locate the thermodynamic state: a five-year-old at a TSI of 0.999 is as near the end as a hundred-year-old, so the TSI needs an axis of its own."
+  },
+  "image5.jpg": {
+    "figure": "4.5 (a)",
+    "description": "Three rectangles side by side show a specimen under uniaxial tension, with upward arrows on top of each, at three stages labelled Initial, Intermediate state and Final state. Initial: the disorder parameter W_0 and the entropy S_0 are written inside. Intermediate state: a row of small circles (voids) runs across the middle of the specimen, with W and S written below it. Final state: the specimen is separated by a jagged crack across the middle, with W_f and S_f written below it."
+  },
+  "image6.jpg": {
+    "figure": "4.5 (b)",
+    "description": "A schematic of the specimen's microstructure: a rectangle filled with irregular polygonal grains, with small black dots (voids or vacancies) scattered along the grain boundaries, more densely near the top. A grid of columns numbered 1 to 8 and rows lettered A to H divides the rectangle into cells, as when counting the possible arrangements of the defects that the disorder parameter W refers to."
+  },
+  "image7.jpg": {
+    "figure": "4.6",
+    "description": "A wavy terrain profile of hills and valleys. A ball rests at the bottom of the left-most, deepest valley, labelled Phi = 0, with an arrow pointing right. A dashed ball with a rightward arrow is drawn just above the top of a middle hill, passing over it. A third ball rests in the right-most valley, which lies higher than the starting valley, labelled Phi = 1. The ball's journey from the valley at Phi = 0 to where it finally comes to rest at Phi = 1 illustrates the thermodynamic state index running from the initial state to the final state."
+  },
+  "image8.jpg": {
+    "figure": "4.7",
+    "description": "A terrain profile. On the left, a ball of mass m sits on top of a hill at point A, labelled with its initial acceleration a = F/m and Phi = 0, with an arrow pointing right along the valley that follows. The profile then rises to a long flat plateau on the right, where a second ball sits at point B, labelled 'Acceleration = 0' and Phi = 1. A box in the middle shows the second law of unified mechanics theory, (1 - Phi) F dt = d(mv): the ball starts with acceleration F/m at Phi = 0 and comes to rest at B when Phi reaches 1, its impulse having degraded completely."
+  },
+  "image9.jpg": {
+    "figure": "4.8",
+    "description": "Left: a spring of stiffness k hanging from a fixed support, pulled down by a force F, with displacement delta. Right: a force-displacement plot, force F on the vertical axis and displacement delta on the horizontal axis. A solid straight line from the origin has the initial slope k_0, marked with a small slope triangle; a dashed line from the origin has a lower slope k, the degraded stiffness; a vertical dashed line marks the largest displacement. Below the horizontal axis is written k_final = 0: the spring's stiffness degrades from k_0 towards zero."
+  },
+  "image10.jpg": {
+    "figure": "4.9",
+    "description": "A dog-bone (dumbbell) round test specimen, drawn in side view with the gauge length L marked between the shoulders and the gauge diameter marked as Ø D, and in cross-section as two concentric circles. Its data are listed beside it: L = 25 mm, D = 6.4 mm, E = 210000 MPa, nu = 0.3, T = 295 K, R = 8.314 J/(K mol), rho = 7750 kg/m^3, and the molar mass 55.8 g/mol (labelled m_3 in the figure; the text calls it m_s)."
+  },
+  "image11.png": {
+    "figure": "4.10",
+    "description": "Measured stress-strain loops of the fully reversed, displacement-controlled cyclic test: stress (vertical axis, MPa, from -600 to 600) against strain (horizontal axis, from -0.05 to 0.05). The strain is cycled between about -0.04 and +0.04. The loops are wide, with a pinched, S-shaped middle section near zero stress. Inner loops reach peak stresses of roughly +/-200 to 400 MPa; most loops overlap in a dense outer band with peaks of about +480 MPa in tension and -460 MPa in compression. A flat trace along zero stress, from about strain -0.03 to +0.04, shows the specimen carrying no load once it has failed (the text says failure occurred after 80 cycles)."
+  },
+  "image12.png": {
+    "figure": "4.11",
+    "description": "The thermodynamic state index (vertical axis, labelled 'Damage parameter', from 0 to 1) against the number of cycles (horizontal axis, from 0 to 80) for the cyclic test. It starts at zero and rises steeply in small steps, one per cycle: about 0.3 after 3 cycles, 0.5 after about 6, 0.7 after about 10 and 0.9 after about 20. It then approaches 1 asymptotically, and is essentially 1 from about 40 cycles to the end of the test at 80 cycles."
+  },
+  "image13.png": {
+    "figure": "4.12",
+    "description": "The engineering stress-strain curve of the monotonic tension test: stress (vertical axis, MPa, from 0 to 3000) against strain (horizontal axis, from 0 to 1). The stress rises almost vertically to about 2,600 MPa at a very small strain, then climbs slowly to a maximum of about 2,870 MPa at a strain of about 0.6, and falls to about 1,880 MPa at fracture, at a strain of about 0.96. (The caption calls this the cyclic loading diagram, but the plot and Section 4.4.2 show it is the monotonic test.)"
+  },
+  "image14.png": {
+    "figure": "4.13",
+    "description": "The thermodynamic state index (vertical axis, labelled 'Damage Parameter', from 0 to 1) against load steps (horizontal axis, from 0 to 9000) for the monotonic tension test. It stays near zero, below about 0.02, up to about step 3,700, then rises sharply: about 0.5 near step 4,200 and 0.9 near step 5,000. It approaches 1 by about step 6,500 and stays there to step 9,000."
+  },
+  "image15.jpeg": {
+    "figure": "4.14",
+    "description": "A block of mass m on a rough horizontal surface, connected by a spring of stiffness k to a fixed wall on the left; the block's displacement u(t) is to the right. The contact between the block and the surface carries two coefficients: mu, the Coulomb friction coefficient, and lambda, the thermodynamic friction coefficient."
+  },
+  "image16.wmf": {
+    "figure": "4.15",
+    "description": ""
+  },
+  "image17.wmf": {
+    "figure": "4.16",
+    "description": ""
+  },
+  "image18.wmf": {
+    "figure": "4.17",
+    "description": ""
+  },
+  "image19.wmf": {
+    "figure": "4.18",
+    "description": ""
+  },
+  "image20.wmf": {
+    "figure": "4.19",
+    "description": ""
+  },
+  "image21.wmf": {
+    "figure": "4.20",
+    "description": ""
+  }
+}
