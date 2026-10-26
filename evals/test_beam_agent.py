@@ -74,6 +74,22 @@ def test_the_instruction_carries_the_chapters_contents_and_the_rule_on_memory():
     assert "4.7.8 Multi-Scale Matching and TSI Evolution (" in beam.INSTRUCTION
 
 
+def test_the_instruction_carries_the_rules_for_answering_from_the_chapter():
+    rules = beam.INSTRUCTION
+    for rule in (
+        "Never state what the chapter says about something you have not read in this conversation",
+        "Keep the chapter's strength of claim",
+        "Never invent assumptions, reasons, conditions or numbers the chapter does not give",
+        "is a choice for that example",
+        "never combine values from different figures",
+        "check that every term has the same units",
+        "Where the chapter's notation departs from standard usage",
+    ):
+        assert rule in rules, rule
+    # the contents carry the parts of long sections and the printed pages
+    assert "4.3.1-p1 (pp. 21-22)" in rules and "Section 4.2.1, p. 16" in rules
+
+
 def test_the_chapter_tools_give_the_chapters_second_law():
     out = beam.read_umt_chapter(["4.2.1"])
     assert "(4.35)" in out["sections"]["4.2.1"]

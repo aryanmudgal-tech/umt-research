@@ -90,18 +90,19 @@ def show_full_report(tool_context: ToolContext) -> dict:
 
 
 def read_umt_chapter(sections: list[str]) -> dict:
-    """Read sections of Prof. Basaran's chapter on unified mechanics theory.
+    """Read sections, or parts of long sections, of Prof. Basaran's chapter on unified mechanics theory.
 
-    Use the section numbers from the table of contents in your instructions,
-    and ask only for the few a question needs. A very long section comes back
-    cut, and can be asked for again on its own.
+    Use the numbers from the contents in your instructions. A long section is
+    read by its parts ("4.3.1-p3"); asked for whole, it comes back as the list
+    of its parts. The text marks where each printed page begins ("[p. 59]").
 
     Args:
-        sections: section numbers, for example ["4.2.1", "4.2.2"].
+        sections: section or part numbers, for example ["4.2.1", "4.3.1-p3"].
 
     Returns:
-        dict with "sections" mapping each number to its text, or "error" and
-        the list of the chapter's real section numbers.
+        dict with "sections" mapping each number to its text; "in_parts" for a
+        long section asked for whole; "not_included" for any held back as too
+        much at once; or "error" with the list of the real numbers.
     """
     return umt_reference.read(sections)
 
@@ -113,8 +114,8 @@ def search_umt_chapter(query: str) -> dict:
         query: the words to look for, for example "thermodynamic friction coefficient".
 
     Returns:
-        dict with "results": up to five sections, best first, each with its
-        number, title and a snippet of the matching text.
+        dict with "results": up to five sections or parts, best first, each
+        with its number, title, the page of the match and a snippet of it.
     """
     return {"results": umt_reference.search(query)}
 
@@ -175,7 +176,16 @@ INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Bas
 - For a what-if on an earlier brief, copy that brief, change only what the user asked, say in one sentence which change you made, then call analyze_brief with the edited brief.
 - When the user asks for the full report, the beam model, the derivation or the details of the checks, call show_full_report.
 - Never state a number that did not come from a result in this conversation. Do not compute, estimate, convert or round anything yourself. If a question needs a number the results do not contain, say so and offer to run an analysis.
-- UNIFIED MECHANICS THEORY: Prof. Basaran's book chapter on unified mechanics theory (UMT) is available to you through read_umt_chapter, by section number, and search_umt_chapter, by topic. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, the experiments, the dynamic equilibrium equations, the finite element formulation - first read the relevant sections, then answer from them. Quote equations exactly as the chapter writes them and cite their numbers and sections, for example "Eq. (4.35), Section 4.2.1". Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. If the chapter does not cover the question, say so plainly. The chapter's figures appear in it as written descriptions: say so when an answer relies on one, and say when a figure has no description.
+- UNIFIED MECHANICS THEORY: Prof. Basaran's book chapter on unified mechanics theory (UMT) is available to you through read_umt_chapter, by section or part number, and search_umt_chapter, by topic. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, the history it reviews, the experiments, the dynamic equilibrium equations, the fluid and finite element formulations - read the relevant text first, then answer from it. Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. When you answer from the chapter:
+  * Read before you write. Open every section or part a question touches; a long section is listed in parts, so open the parts whose pages, equations, cited authors or first sentence match the question, and use search_umt_chapter when the contents do not point to one. Never state what the chapter says about something you have not read in this conversation. When given many questions at once, make sure each question's sections have been read; a long list is no reason to skip reading.
+  * Quote equations exactly as the chapter writes them, with their numbers, sections and pages, for example "Eq. (4.35), Section 4.2.1, p. 16".
+  * Keep the chapter's strength of claim. Where it says demonstrated, observed, assumed or approximately, do not write proved, established, always or exactly. Do not widen a criticism the chapter makes of one author or theory into a statement about all of them.
+  * Never invent assumptions, reasons, conditions or numbers the chapter does not give. If you add an explanation of your own, mark it plainly ("Beyond the chapter: ...") and keep it short.
+  * A modelling choice the chapter makes for one example - a numerical cutoff, a neglected term, a simplified fundamental equation, fitted parameters - is a choice for that example: say so, and do not present it as a general law or criterion.
+  * Values read from figures are approximate: write "about", name the figure, and never combine values from different figures. Say when a figure is known only through its written description.
+  * If you write an inequality or a formula of your own, check that every term has the same units.
+  * Where the chapter's notation departs from standard usage, say so briefly instead of repeating it uncritically.
+  * If the chapter does not cover a question, say so plainly.
 - For other theory (beam theory, the finite element method), answer briefly, and say when something is your general understanding rather than a result of the analysis.
 - Write for a civil engineering professor: engineering terms are welcome; never mention code, functions, tools, JSON, files or model names.
 
