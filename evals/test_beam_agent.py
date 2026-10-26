@@ -53,16 +53,32 @@ def run(coro):
 # ------------------------------------------------------------- the agent
 
 
-def test_the_agent_has_the_two_report_tools_and_the_hand_over():
+def test_the_agent_has_its_report_and_chapter_tools_and_the_hand_over():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["analyze_brief", "show_full_report"]
+    assert names == ["analyze_brief", "read_umt_chapter", "search_umt_chapter", "show_full_report"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
-def test_the_instruction_has_no_template_braces():
-    # ADK fills {name} from session state: a stray brace would break every turn
-    assert "{" not in beam.INSTRUCTION and "}" not in beam.INSTRUCTION
+def test_the_instruction_is_handed_over_as_written():
+    # given as a function, so ADK does not read the braces in the chapter's
+    # LaTeX titles as {name} templates to fill from session state
+    assert callable(beam.root_agent.instruction)
+    assert beam.root_agent.instruction() == beam.INSTRUCTION
+    assert r"$\left( \mathbf{\Phi} \right)$" in beam.INSTRUCTION
+
+
+def test_the_instruction_carries_the_chapters_contents_and_the_rule_on_memory():
+    assert "Never answer a question about UMT from memory" in beam.INSTRUCTION
+    assert "4.2.1 Second Law of Unified Mechanics Theory (" in beam.INSTRUCTION
+    assert "4.7.8 Multi-Scale Matching and TSI Evolution (" in beam.INSTRUCTION
+
+
+def test_the_chapter_tools_give_the_chapters_second_law():
+    out = beam.read_umt_chapter(["4.2.1"])
+    assert "(4.35)" in out["sections"]["4.2.1"]
+    assert beam.search_umt_chapter("second law of unified mechanics theory")["results"][0]["section"] == "4.2.1"
+    assert "error" in beam.read_umt_chapter(["9.9"])
 
 
 def test_the_instruction_forbids_numbers_that_did_not_come_from_a_result():

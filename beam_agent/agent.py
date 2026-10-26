@@ -21,6 +21,7 @@ from google.adk.models.llm_response import LlmResponse
 from google.adk.tools import ToolContext
 from google.genai import types
 
+from agent import umt_reference
 from agent.chat_report import chat_report
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from agent.run_phase1 import run_pipeline
@@ -87,6 +88,36 @@ def show_full_report(tool_context: ToolContext) -> dict:
     return {"available": bool(tool_context.state.get(REPORT_KEY))}
 
 
+def read_umt_chapter(sections: list[str]) -> dict:
+    """Read sections of Prof. Basaran's chapter on unified mechanics theory.
+
+    Use the section numbers from the table of contents in your instructions,
+    and ask only for the few a question needs. A very long section comes back
+    cut, and can be asked for again on its own.
+
+    Args:
+        sections: section numbers, for example ["4.2.1", "4.2.2"].
+
+    Returns:
+        dict with "sections" mapping each number to its text, or "error" and
+        the list of the chapter's real section numbers.
+    """
+    return umt_reference.read(sections)
+
+
+def search_umt_chapter(query: str) -> dict:
+    """Find which sections of the chapter on unified mechanics theory discuss a topic.
+
+    Args:
+        query: the words to look for, for example "thermodynamic friction coefficient".
+
+    Returns:
+        dict with "results": up to five sections, best first, each with its
+        number, title and a snippet of the matching text.
+    """
+    return {"results": umt_reference.search(query)}
+
+
 _HANDED_OVER = {"analyze_brief": SUMMARY_KEY, "show_full_report": REPORT_KEY}
 
 
@@ -112,15 +143,25 @@ INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Bas
 - For a what-if on an earlier brief, copy that brief, change only what the user asked, say in one sentence which change you made, then call analyze_brief with the edited brief.
 - When the user asks for the full report, the beam model, the derivation or the details of the checks, call show_full_report.
 - Never state a number that did not come from a result in this conversation. Do not compute, estimate, convert or round anything yourself. If a question needs a number the results do not contain, say so and offer to run an analysis.
-- For questions about theory (unified mechanics theory, the governing equation, the finite element method), answer briefly, and say when something is your general understanding rather than a result of the analysis.
-- Write for a civil engineering professor: engineering terms are welcome; never mention code, functions, tools, JSON, files or model names."""
+- UNIFIED MECHANICS THEORY: Prof. Basaran's book chapter on unified mechanics theory (UMT) is available to you through read_umt_chapter, by section number, and search_umt_chapter, by topic. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, the experiments, the dynamic equilibrium equations, the finite element formulation - first read the relevant sections, then answer from them. Quote equations exactly as the chapter writes them and cite their numbers and sections, for example "Eq. (4.35), Section 4.2.1". Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. If the chapter does not cover the question, say so plainly. The chapter's figures appear in it as written descriptions: say so when an answer relies on one, and say when a figure has no description.
+- For other theory (beam theory, the finite element method), answer briefly, and say when something is your general understanding rather than a result of the analysis.
+- Write for a civil engineering professor: engineering terms are welcome; never mention code, functions, tools, JSON, files or model names.
+
+Contents of the chapter on unified mechanics theory (section number, title, length):
+""" + umt_reference.table_of_contents()
+
+
+def instruction(_ctx=None) -> str:
+    # A callable instruction bypasses ADK's {name} state templating, so the
+    # braces in the chapter's LaTeX titles reach the model untouched.
+    return INSTRUCTION
 
 
 root_agent = LlmAgent(
     name="umt_beam_engineer",
     model=gemini_model(CONVERSATION_MODEL),
     description="Runs verified finite element beam analyses from a brief and explains the results.",
-    instruction=INSTRUCTION,
-    tools=[analyze_brief, show_full_report],
+    instruction=instruction,
+    tools=[analyze_brief, show_full_report, read_umt_chapter, search_umt_chapter],
     before_model_callback=hand_over_report,
 )
