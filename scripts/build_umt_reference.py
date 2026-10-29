@@ -12,6 +12,13 @@ reference_sources/chapter4_figures.json; and marks where each printed page of
 reference_sources/Basaran-Chap4(3e).pdf begins ('[p. 59]'), so that answers can
 cite pages as the professor does. The output, agent/reference/basaran_chapter4.md,
 is committed: run this again only when the chapter or a description changes.
+
+It also converts his standalone note on the finite element weak form,
+reference_sources/FEAGemini.docx, to agent/reference/fea_note.md, numbering its
+sections note-1, note-2, ... (Section 4.7 of the chapter is a shorter, later
+version of the same derivation). The Lee & Basaran (2022) paper is not built
+here: agent/reference/lee_basaran_2022.md was transcribed once from its PDF.
+
 Needs pypandoc_binary and pypdf, which .venv-deploy has.
 """
 
@@ -25,6 +32,16 @@ SOURCE = REPO / "reference_sources" / "Basaran-Chap4(3e).docx"
 PDF = REPO / "reference_sources" / "Basaran-Chap4(3e).pdf"
 FIGURES = REPO / "reference_sources" / "chapter4_figures.json"
 OUTPUT = REPO / "agent" / "reference" / "basaran_chapter4.md"
+NOTE_SOURCE = REPO / "reference_sources" / "FEAGemini.docx"
+NOTE_OUTPUT = REPO / "agent" / "reference" / "fea_note.md"
+
+NOTE_HEADER = """# Note: Galilean-Invariant Derivation of the Finite Element Weak Form based on Unified Mechanics Theory
+
+Prof. Cemal Basaran's standalone note (FEAGemini.docx), converted for the agent to
+read. Section 4.7 of Chapter 4 is a shorter, later version of the same derivation;
+where the two differ, both are his. Equations are LaTeX; the note has no equation
+numbers and no page numbers, so cite its section titles.
+"""
 
 # '4.2.1. Second Law ...', '**4.4 Experimental ...**', '# 4.6.2 The ...', '**4. 5 Dynamic ...**'
 NUMBERED = re.compile(
@@ -163,6 +180,26 @@ PAGE_ANCHORS = {
 }
 
 
+def build_note(pypandoc) -> str:
+    """The FEA note as Markdown, its headings numbered note-1, note-2, ..."""
+    markdown = pypandoc.convert_file(str(NOTE_SOURCE), "gfm+tex_math_dollars", extra_args=["--wrap=none"])
+    markdown = markdown.replace("$``$", "")
+    markdown = re.sub(r"\$`(.+?)`\$", r"$\1$", markdown, flags=re.S)
+    lines, count = [], 0
+    for line in markdown.splitlines():
+        stripped = line.strip()
+        title = stripped.lstrip("#").strip().strip("*").strip()
+        # a real heading is short words only; a heading-styled sentence of the body is not
+        if stripped.startswith("#") and "$" not in title and "**" not in title and len(title.split()) <= 9 and not title.endswith((",", " by")):
+            count += 1
+            lines.append(f"## note-{count} {title}")
+        elif stripped.startswith("#"):
+            lines.append(stripped.lstrip("#").strip())  # body text in a heading style
+        else:
+            lines.append(line)
+    return NOTE_HEADER + "\n" + "\n".join(lines).strip() + "\n"
+
+
 def main() -> int:
     import pypandoc
 
@@ -182,6 +219,9 @@ def main() -> int:
     OUTPUT.write_text(built)
     headings = re.findall(r"^## (4\.\S+) ", OUTPUT.read_text(), re.M)
     print(f"wrote {OUTPUT.relative_to(REPO)}: {len(headings)} sections ({', '.join(headings)})")
+    NOTE_OUTPUT.write_text(build_note(pypandoc))
+    notes = re.findall(r"^## (note-\d+) (.*)$", NOTE_OUTPUT.read_text(), re.M)
+    print(f"wrote {NOTE_OUTPUT.relative_to(REPO)}: " + "; ".join(f"{n} {t}" for n, t in notes))
     return 0
 
 
