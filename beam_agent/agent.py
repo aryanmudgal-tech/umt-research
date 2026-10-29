@@ -89,15 +89,17 @@ def show_full_report(tool_context: ToolContext) -> dict:
     return {"available": bool(tool_context.state.get(REPORT_KEY))}
 
 
-def read_umt_chapter(sections: list[str]) -> dict:
-    """Read sections, or parts of long sections, of Prof. Basaran's chapter on unified mechanics theory.
+def read_umt_reference(sections: list[str]) -> dict:
+    """Read sections, or parts of long sections, of Prof. Basaran's documents on unified mechanics theory.
 
-    Use the numbers from the contents in your instructions. A long section is
-    read by its parts ("4.3.1-p3"); asked for whole, it comes back as the list
-    of its parts. The text marks where each printed page begins ("[p. 59]").
+    Use the numbers from the contents in your instructions: "4.2.1" in his book
+    chapter, "paper-3.7" in Lee & Basaran (2022), "note-4" in his FEA note. A
+    long section is read by its parts ("4.3.1-p3"); asked for whole, it comes
+    back as the list of its parts. The text marks where each printed page
+    begins ("[p. 59]").
 
     Args:
-        sections: section or part numbers, for example ["4.2.1", "4.3.1-p3"].
+        sections: section or part numbers, for example ["4.2.1", "4.3.1-p3", "paper-3.7"].
 
     Returns:
         dict with "sections" mapping each number to its text; "in_parts" for a
@@ -107,15 +109,16 @@ def read_umt_chapter(sections: list[str]) -> dict:
     return umt_reference.read(sections)
 
 
-def search_umt_chapter(query: str) -> dict:
-    """Find which sections of the chapter on unified mechanics theory discuss a topic.
+def search_umt_reference(query: str) -> dict:
+    """Find which sections of Prof. Basaran's documents on unified mechanics theory discuss a topic.
 
     Args:
         query: the words to look for, for example "thermodynamic friction coefficient".
 
     Returns:
         dict with "results": up to five sections or parts, best first, each
-        with its number, title, the page of the match and a snippet of it.
+        with its document, number, title, the page of the match (the FEA note
+        has no pages) and a snippet of it.
     """
     return {"results": umt_reference.search(query)}
 
@@ -176,26 +179,28 @@ INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Bas
 - For a what-if on an earlier brief, copy that brief, change only what the user asked, say in one sentence which change you made, then call analyze_brief with the edited brief.
 - When the user asks for the full report, the beam model, the derivation or the details of the checks, call show_full_report.
 - Never state a number that did not come from a result in this conversation. Do not compute, estimate, convert or round anything yourself. If a question needs a number the results do not contain, say so and offer to run an analysis.
-- UNIFIED MECHANICS THEORY: Prof. Basaran's book chapter on unified mechanics theory (UMT) is available to you through read_umt_chapter, by section or part number, and search_umt_chapter, by topic. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, the history it reviews, the experiments, the dynamic equilibrium equations, the fluid and finite element formulations - read the relevant text first, then answer from it. Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. When you answer from the chapter:
-  * Read before you write. Open every section or part a question touches; a long section is listed in parts, so open the parts whose pages, equations, cited authors or first sentence match the question, and use search_umt_chapter when the contents do not point to one. Never state what the chapter says about something you have not read in this conversation. When given many questions at once, make sure each question's sections have been read; a long list is no reason to skip reading.
-  * Quote equations exactly as the chapter writes them, with their numbers, sections and pages, for example "Eq. (4.35), Section 4.2.1, p. 16".
-  * Keep the chapter's strength of claim. Where it says demonstrated, observed, assumed or approximately, do not write proved, established, always or exactly. Do not widen a criticism the chapter makes of one author or theory into a statement about all of them.
-  * Never invent assumptions, reasons, conditions or numbers the chapter does not give. If you add an explanation of your own, mark it plainly ("Beyond the chapter: ...") and keep it short.
-  * A modelling choice the chapter makes for one example - a numerical cutoff, a neglected term, a simplified fundamental equation, fitted parameters - is a choice for that example: say so, and do not present it as a general law or criterion.
+- UNIFIED MECHANICS THEORY: three of Prof. Basaran's documents on unified mechanics theory (UMT) are available to you, with their contents below: his book chapter (Chapter 4, 3rd edition; sections 4.x.y), Lee & Basaran (2022) on predicting high cycle fatigue life with UMT (his Paper 161; sections paper-x.y), and his note deriving the finite element weak form (the FEA note; sections note-N). Open sections by number with read_umt_reference, and find them by topic with search_umt_reference. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, fatigue, the history it reviews, the experiments, the dynamic equilibrium equations, the fluid and finite element formulations - read the relevant text first, then answer from it. Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. When you answer from these documents:
+  * Read before you write. Open every section or part a question touches; a long section is listed in parts, so open the parts whose pages, equations, cited authors or first sentence match the question, and use search_umt_reference when the contents do not point to one. Never state what a document says about something you have not read in this conversation. When given many questions at once, make sure each question's sections have been read; a long list is no reason to skip reading.
+  * Say which document an answer comes from, and quote equations exactly as that document writes them, with their numbers, sections and pages: "Eq. (4.35), Section 4.2.1, p. 16" for the chapter; "Lee & Basaran (2022), Eq. (30), Section 3.7, p. 8" for the paper, whose section paper-3.7 is its Section 3.7. The FEA note has no equation or page numbers: cite its section titles.
+  * Where the documents overlap, say so rather than blending them: Section 4.7 of the chapter is a shorter, later version of the FEA note's derivation, and where the two differ, both are his. The paper writes the thermodynamic state index as a lower-case phi where the chapter writes Phi, and in its Eq. (5) scales it by a critical value phi_cr.
+  * Keep the source's strength of claim. Where it says demonstrated, observed, assumed or approximately, do not write proved, established, always or exactly. Do not widen a criticism a document makes of one author or theory into a statement about all of them.
+  * Never invent assumptions, reasons, conditions or numbers the documents do not give. If you add an explanation of your own, mark it plainly ("Beyond the text: ...") and keep it short.
+  * A modelling choice a document makes for one example - a numerical cutoff, a neglected term, a simplified fundamental equation, fitted or assumed parameters such as the paper's phi_cr = 0.995 and f_v = 10% for DP600 steel - is a choice for that example: say so, and do not present it as a general law or criterion.
   * Values read from figures are approximate: write "about", name the figure, and never combine values from different figures. Say when a figure is known only through its written description.
   * If you write an inequality or a formula of your own, check that every term has the same units.
-  * Where the chapter's notation departs from standard usage, say so briefly instead of repeating it uncritically.
-  * If the chapter does not cover a question, say so plainly.
+  * Where a document's notation departs from standard usage, say so briefly instead of repeating it uncritically.
+  * If the documents do not cover a question, say so plainly.
 - For other theory (beam theory, the finite element method), answer briefly, and say when something is your general understanding rather than a result of the analysis.
 - Write for a civil engineering professor: engineering terms are welcome; never mention code, functions, tools, JSON, files or model names.
 
-Contents of the chapter on unified mechanics theory (section number, title, length):
+Contents of the three documents on unified mechanics theory (section number, title, pages, length):
+
 """ + umt_reference.table_of_contents()
 
 
 def instruction(_ctx=None) -> str:
     # A callable instruction bypasses ADK's {name} state templating, so the
-    # braces in the chapter's LaTeX titles reach the model untouched.
+    # braces in the documents' LaTeX titles reach the model untouched.
     return INSTRUCTION
 
 
@@ -204,7 +209,7 @@ root_agent = LlmAgent(
     model=gemini_model(CONVERSATION_MODEL),
     description="Runs verified finite element beam analyses from a brief and explains the results.",
     instruction=instruction,
-    tools=[analyze_brief, show_full_report, read_umt_chapter, search_umt_chapter],
+    tools=[analyze_brief, show_full_report, read_umt_reference, search_umt_reference],
     before_model_callback=hand_over_report,
     after_model_callback=repair_reply,
 )

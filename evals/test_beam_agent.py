@@ -53,10 +53,10 @@ def run(coro):
 # ------------------------------------------------------------- the agent
 
 
-def test_the_agent_has_its_report_and_chapter_tools_and_the_hand_over():
+def test_the_agent_has_its_report_and_reading_tools_and_the_hand_over():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["analyze_brief", "read_umt_chapter", "search_umt_chapter", "show_full_report"]
+    assert names == ["analyze_brief", "read_umt_reference", "search_umt_reference", "show_full_report"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
@@ -68,33 +68,38 @@ def test_the_instruction_is_handed_over_as_written():
     assert r"$\left( \mathbf{\Phi} \right)$" in beam.INSTRUCTION
 
 
-def test_the_instruction_carries_the_chapters_contents_and_the_rule_on_memory():
+def test_the_instruction_carries_the_contents_of_all_three_documents_and_the_rule_on_memory():
     assert "Never answer a question about UMT from memory" in beam.INSTRUCTION
     assert "4.2.1 Second Law of Unified Mechanics Theory (" in beam.INSTRUCTION
     assert "4.7.8 Multi-Scale Matching and TSI Evolution (" in beam.INSTRUCTION
+    assert "paper-3.7 Comparison between different entropy generation mechanisms (p. 8, " in beam.INSTRUCTION
+    assert "note-4 Finite Element Discretization (" in beam.INSTRUCTION
 
 
-def test_the_instruction_carries_the_rules_for_answering_from_the_chapter():
+def test_the_instruction_carries_the_rules_for_answering_from_the_documents():
     rules = beam.INSTRUCTION
     for rule in (
-        "Never state what the chapter says about something you have not read in this conversation",
-        "Keep the chapter's strength of claim",
-        "Never invent assumptions, reasons, conditions or numbers the chapter does not give",
+        "Never state what a document says about something you have not read in this conversation",
+        "Say which document an answer comes from",
+        "Keep the source's strength of claim",
+        "Never invent assumptions, reasons, conditions or numbers the documents do not give",
         "is a choice for that example",
         "never combine values from different figures",
         "check that every term has the same units",
-        "Where the chapter's notation departs from standard usage",
+        "Where a document's notation departs from standard usage",
+        "Section 4.7 of the chapter is a shorter, later version of the FEA note's derivation",
     ):
         assert rule in rules, rule
-    # the contents carry the parts of long sections and the printed pages
+    # the contents carry the parts of long sections, the printed pages and how to cite each document
     assert "4.3.1-p1 (pp. 21-22)" in rules and "Section 4.2.1, p. 16" in rules
+    assert '"Lee & Basaran (2022), Eq. (30), Section 3.7, p. 8"' in rules
 
 
-def test_the_chapter_tools_give_the_chapters_second_law():
-    out = beam.read_umt_chapter(["4.2.1"])
-    assert "(4.35)" in out["sections"]["4.2.1"]
-    assert beam.search_umt_chapter("second law of unified mechanics theory")["results"][0]["section"] == "4.2.1"
-    assert "error" in beam.read_umt_chapter(["9.9"])
+def test_the_reading_tools_give_the_chapters_second_law_and_the_papers_tsi():
+    out = beam.read_umt_reference(["4.2.1", "paper-3.7"])
+    assert "(4.35)" in out["sections"]["4.2.1"] and "$$ (30)" in out["sections"]["paper-3.7"]
+    assert beam.search_umt_reference("second law of unified mechanics theory")["results"][0]["section"] == "4.2.1"
+    assert "error" in beam.read_umt_reference(["9.9"])
 
 
 def test_the_instruction_forbids_numbers_that_did_not_come_from_a_result():
