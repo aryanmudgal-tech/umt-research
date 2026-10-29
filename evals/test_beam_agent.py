@@ -250,3 +250,22 @@ def test_the_repair_runs_on_every_reply_and_only_when_needed():
     clean = LlmResponse(content=types.Content(role="model", parts=[types.Part(text="\\frac{1}{2}")]))
     assert beam.repair_reply(callback_context=context(), llm_response=clean) is None
     assert beam.root_agent.after_model_callback is beam.repair_reply
+
+
+# ------------------------------------------------------- equations as text
+
+
+def test_a_reply_reaches_the_playground_with_its_equations_as_text():
+    # as in the professor's screenshot, where the LaTeX of Eq. (4.38) arrived raw
+    from google.adk.models.llm_response import LlmResponse
+
+    text = "Simplified form:\n\n$$F_{12} = F_{21} = \\lbrack k_{21}(1 - \\Phi)\\rbrack \\cdot u_{21} \\tag{4.38}$$"
+    reply = LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
+    fixed = beam.repair_reply(callback_context=context(), llm_response=reply)
+    assert fixed.content.parts[0].text == "Simplified form:\n\nF₁₂ = F₂₁ = [k₂₁(1 − Φ)] · u₂₁  (4.38)"
+
+
+def test_a_handed_over_report_has_its_equations_as_text():
+    ctx = context(beam_report="Governing equation:\n\n$$E I \\, v'''' + k \\, v = q$$\n\n| Midspan | 3.015 mm |")
+    response = beam.hand_over_report(callback_context=ctx, llm_request=request_after("show_full_report"))
+    assert response.content.parts[0].text == "Governing equation:\n\nE I v′′′′ + k v = q\n\n| Midspan | 3.015 mm |"

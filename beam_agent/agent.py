@@ -22,7 +22,7 @@ from google.adk.models.llm_response import LlmResponse
 from google.adk.tools import ToolContext
 from google.genai import types
 
-from agent import umt_reference
+from agent import plain_math, umt_reference
 from agent.chat_report import chat_report
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from agent.run_phase1 import run_pipeline
@@ -138,6 +138,7 @@ def hand_over_report(callback_context, llm_request):
         key = _HANDED_OVER.get(response.name) if response else None
         text = callback_context.state.get(key) if key else None
         if text:
+            text = plain_math.render(text)  # the report's equations, readable on the Playground
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
     return None
 
@@ -161,12 +162,17 @@ def repair_latex(text: str) -> str:
 
 
 def repair_reply(callback_context, llm_response):
-    """After each model reply: repair_latex on its text, or None if nothing needed it."""
+    """After each model reply: its LaTeX repaired, then written out as Unicode math.
+
+    The Playground does not typeset mathematics, so $$F_{12} = k_{21}(1 - \\Phi)u_{21}$$
+    would reach the professor as raw LaTeX; plain_math.render makes it F₁₂ = k₂₁(1 − Φ)u₂₁.
+    Returns None if nothing needed changing.
+    """
     content = llm_response.content
     changed = False
     for part in (content.parts or []) if content else []:
-        if part.text:
-            fixed = repair_latex(part.text)
+        if part.text and not part.thought:
+            fixed = plain_math.render(repair_latex(part.text))
             if fixed != part.text:
                 part.text = fixed
                 changed = True
