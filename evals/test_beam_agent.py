@@ -56,7 +56,7 @@ def run(coro):
 def test_the_agent_has_its_report_and_reading_tools_and_the_hand_over():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["analyze_brief", "read_umt_reference", "search_umt_reference", "show_full_report"]
+    assert names == ["analyze_brief", "calculate", "read_umt_reference", "search_umt_reference", "show_full_report"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
@@ -102,9 +102,16 @@ def test_the_reading_tools_give_the_chapters_second_law_and_the_papers_tsi():
     assert "error" in beam.read_umt_reference(["9.9"])
 
 
-def test_the_instruction_forbids_numbers_that_did_not_come_from_a_result():
-    assert "Never state a number that did not come from a result" in beam.INSTRUCTION
+def test_the_instruction_allows_only_numbers_from_a_result_a_document_or_the_calculator():
+    assert "Never state a number that did not come from an analysis result" in beam.INSTRUCTION
+    assert "Do not compute, estimate, convert or round anything in your head" in beam.INSTRUCTION
     assert "EXACTLY as the user wrote it" in beam.INSTRUCTION
+
+
+def test_the_calculator_tool_does_the_arithmetic():
+    # the chapter quiz's spring: k (1 - Phi) u, Eq. (4.38)
+    assert beam.calculate("200 * 0.01 * (1 - 0.25)")["value"] == 1.5
+    assert "error" in beam.calculate("__import__('os')")
 
 
 # --------------------------------------------------------- analyze_brief

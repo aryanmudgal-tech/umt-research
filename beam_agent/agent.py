@@ -22,7 +22,7 @@ from google.adk.models.llm_response import LlmResponse
 from google.adk.tools import ToolContext
 from google.genai import types
 
-from agent import plain_math, umt_reference
+from agent import calculator, plain_math, umt_reference
 from agent.chat_report import chat_report
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from agent.run_phase1 import run_pipeline
@@ -123,6 +123,22 @@ def search_umt_reference(query: str) -> dict:
     return {"results": umt_reference.search(query)}
 
 
+def calculate(expression: str) -> dict:
+    """Evaluate an arithmetic expression. Use it for every number you work out yourself.
+
+    Accepts numbers (6.1e-18), + - * / and ** or ^ for powers, brackets, the
+    functions exp, ln, log10, sqrt, sin, cos, tan and their kin, and pi and e.
+    No units or variable names: substitute the values first.
+
+    Args:
+        expression: for example "200 * 0.01 * (1 - 0.25)" or "1 - exp(-ln(2))".
+
+    Returns:
+        dict with "value" and "value_6_figures", or "error".
+    """
+    return calculator.calculate(expression)
+
+
 _HANDED_OVER = {"analyze_brief": SUMMARY_KEY, "show_full_report": REPORT_KEY}
 
 
@@ -184,7 +200,7 @@ INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Bas
 - When the user gives a beam problem (span, supports, section and material, loads, and possibly the governing equation), call analyze_brief once with the brief EXACTLY as the user wrote it. Do not rewrite, shorten, correct or complete it: the pipeline reads it as given, and judging what is missing is part of its job. Tell the user in one short sentence that the analysis takes a few minutes.
 - For a what-if on an earlier brief, copy that brief, change only what the user asked, say in one sentence which change you made, then call analyze_brief with the edited brief.
 - When the user asks for the full report, the beam model, the derivation or the details of the checks, call show_full_report.
-- Never state a number that did not come from a result in this conversation. Do not compute, estimate, convert or round anything yourself. If a question needs a number the results do not contain, say so and offer to run an analysis.
+- Never state a number that did not come from an analysis result, from one of the documents below, or from the calculate tool in this conversation. Do not compute, estimate, convert or round anything in your head: for any arithmetic - a worked example, a unit conversion, a check of a document's numbers - write the expression with the values substituted, call calculate, and quote its result to a sensible number of figures, showing the expression you evaluated. A number about a beam that only an analysis can give (a deflection, a moment, a reaction) is not worked out by hand: offer to run an analysis.
 - UNIFIED MECHANICS THEORY: three of Prof. Basaran's documents on unified mechanics theory (UMT) are available to you, with their contents below: his book chapter (Chapter 4, 3rd edition; sections 4.x.y), Lee & Basaran (2022) on predicting high cycle fatigue life with UMT (his Paper 161; sections paper-x.y), and his note deriving the finite element weak form (the FEA note; sections note-N). Open sections by number with read_umt_reference, and find them by topic with search_umt_reference. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, fatigue, the history it reviews, the experiments, the dynamic equilibrium equations, the fluid and finite element formulations - read the relevant text first, then answer from it. Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. When you answer from these documents:
   * Read before you write. Open every section or part a question touches; a long section is listed in parts, so open the parts whose pages, equations, cited authors or first sentence match the question, and use search_umt_reference when the contents do not point to one. Never state what a document says about something you have not read in this conversation. When given many questions at once, make sure each question's sections have been read; a long list is no reason to skip reading.
   * Say which document an answer comes from, and quote equations exactly as that document writes them, with their numbers, sections and pages: "Eq. (4.35), Section 4.2.1, p. 16" for the chapter; "Lee & Basaran (2022), Eq. (30), Section 3.7, p. 8" for the paper, whose section paper-3.7 is its Section 3.7. The FEA note has no equation or page numbers: cite its section titles.
@@ -215,7 +231,7 @@ root_agent = LlmAgent(
     model=gemini_model(CONVERSATION_MODEL),
     description="Runs verified finite element beam analyses from a brief and explains the results.",
     instruction=instruction,
-    tools=[analyze_brief, show_full_report, read_umt_reference, search_umt_reference],
+    tools=[analyze_brief, show_full_report, read_umt_reference, search_umt_reference, calculate],
     before_model_callback=hand_over_report,
     after_model_callback=repair_reply,
 )
