@@ -1,8 +1,9 @@
-"""Offline tests for reading Prof. Basaran's UMT chapter (agent/umt_reference.py).
+"""Offline tests for reading Prof. Basaran's writing on UMT (agent/umt_reference.py).
 
-The agent answers UMT questions from this text, so the tests hold the text to
-the manuscript: every section present, the laws as the chapter writes them, and
-every figure either described or marked as not described. No API calls.
+The agent answers UMT questions from these texts - his book chapter, Lee &
+Basaran (2022) and his FEA note - so the tests hold each text to its source:
+every section present, the laws and equations as printed, and every figure
+either described or marked as not described. No API calls.
 """
 
 import re
@@ -164,3 +165,94 @@ def test_search_finds_the_section_a_question_is_about(query, section):
 
 def test_search_for_nothing_in_the_chapter_finds_nothing():
     assert ref.search("zxqv") == []
+
+
+# ------------------------------------------------- the paper and the note
+
+PAPER = ref.PAPER.read_text()
+PAPER_SECTIONS = [
+    "paper-abstract", "paper-1", "paper-2", "paper-3", "paper-3.1", "paper-3.2", "paper-3.3",
+    "paper-3.4", "paper-3.5", "paper-3.6", "paper-3.6.1", "paper-3.7", "paper-4", "paper-5",
+    "paper-back", "paper-refs",
+]
+
+
+def test_every_section_of_the_paper_is_there_in_order():
+    assert list(ref.sections(ref.PAPER)) == PAPER_SECTIONS
+    assert ref.sections(ref.PAPER)["paper-3.6.1"].title == "Calculating entropy due to micro-plasticity"
+
+
+def test_every_page_of_the_paper_is_marked_once_in_order():
+    pages = [int(n) for n in re.findall(r"^\[p\. (\d+)\]$", PAPER, re.M)]
+    assert pages == list(range(1, 13))
+    assert ref.sections(ref.PAPER)["paper-3.7"].pages == "p. 8"
+
+
+def test_every_equation_of_the_paper_is_there_once_in_order():
+    assert [int(n) for n in re.findall(r"\$\$ \((\d+)\)$", PAPER, re.M)] == list(range(1, 34))
+
+
+def test_the_minus_signs_the_pdf_text_drops_are_in_the_equations():
+    # the PDF's text layer prints (1 - phi) as "(1  phi)" and 10^-13 as "10  13"
+    assert re.search(r"\d  +\d|\(1  ", PAPER) is None
+    assert r"(1 - \phi)F\,dt = d(mv)$$ (3)" in PAPER
+    assert r"\phi = \phi_{cr}\left[1 - \exp\left(-\Delta s\frac{m_s}{R}\right)\right]$$ (5)" in PAPER
+    assert r"\exp\left(\frac{-m_s\int_{t_0}^{t}\phi f_v\frac{\sigma^{\mu}:\dot\varepsilon^{\mu}_{P}}{\rho T}" in PAPER
+    assert r"C_{v,\,398K} = 2.35\times10^{-13}" in PAPER
+    assert r"\Delta S_T = -\int_{t_0}^{t}" in PAPER
+
+
+def test_the_papers_figures_are_described_and_its_tables_given():
+    described = re.findall(r"^> \*Fig\. (\d+), described in words", PAPER, re.M)
+    assert [int(n) for n in described] == list(range(1, 18))
+    assert PAPER.count("a description written from the figure, not the authors' text") == 17
+    for table in ("**Table 1.**", "**Table 2.**", "**Table 3.**"):
+        assert table in PAPER
+    assert "| Microscopic yield stress | 260 MPa |" in PAPER
+
+
+def test_the_note_has_its_sections_and_no_page_numbers():
+    note = ref.sections(ref.NOTE)
+    assert list(note) == [f"note-{n}" for n in range(1, 10)]
+    assert all(s.first_page == 0 and s.pages == "" for s in note.values())
+    assert note["note-4"].title == "Finite Element Discretization"
+
+
+def test_the_contents_cover_all_three_documents_and_how_to_cite_each():
+    toc = ref.table_of_contents()
+    blocks = toc.split("\n\n")
+    assert len(blocks) == 3
+    assert blocks[0].startswith("Prof. Basaran's book chapter") and 'Section 4.2.1, p. 16"' in blocks[0]
+    assert blocks[1].startswith("Lee & Basaran (2022), Predicting high cycle fatigue life")
+    assert "paper-3.7 Comparison between different entropy generation mechanisms (p. 8, " in blocks[1]
+    assert "  paper-3.1 Configurational" in blocks[1] and "    paper-3.6.1 Calculating" in blocks[1]
+    assert "Eqs. (31)-(33)" in blocks[1]
+    assert blocks[2].startswith("Prof. Basaran's note") and "cite its section titles" in blocks[2]
+    assert "note-4 Finite Element Discretization (" in blocks[2] and "p." not in blocks[2].split("\n", 1)[1]
+
+
+def test_reading_takes_sections_from_any_document():
+    out = ref.read(["paper-3.7", "note-4", "4.2.1"])
+    assert list(out["sections"]) == ["paper-3.7", "note-4", "4.2.1"]
+    assert "$$ (30)" in out["sections"]["paper-3.7"]
+    assert "paper-3.7" in ref.read(["3.7"])["sections"]  # the error lists the real numbers
+
+
+@pytest.mark.parametrize(
+    "query, section",
+    [
+        ("volume fraction of micro-defects", "paper-3.6"),
+        ("DP600 material parameters", "paper-3.6.1"),
+        ("order of magnitude of each entropy generation mechanism", "paper-3.7"),
+        ("two-node element", "note-9"),
+    ],
+)
+def test_search_finds_the_paper_and_the_note(query, section):
+    assert section in [h["section"] for h in ref.search(query)[:2]]
+
+
+def test_search_results_name_their_document_and_page():
+    hit = ref.search("DP600 material parameters")[0]
+    assert hit["document"] == "Lee & Basaran (2022)" and hit["page"] == 7
+    note_hit = next(h for h in ref.search("two-node element") if h["section"] == "note-9")
+    assert note_hit["document"] == "FEA note" and "page" not in note_hit

@@ -530,6 +530,9 @@ Declaration of competing interest: the authors declare that they have no known c
 56. Teng, Zhenjie, Wu, Haoran, Boller, Christian, Peter, Starke, 2020b. Thermodynamic entropy as a marker of high-cycle fatigue damage accumulation: example for normalized SAE 1045 steel. Fatig. Fract. Eng. Mater. Struct. 1–13.
 57. Teng, Zhenjie, Wu, Haoran, Boller, Christian, Starke, Peter, 2020c. Thermodynamic entropy as a marker of high-cycle fatigue damage accumulation: example for normalized SAE 1045 steel. Fatig. Fract. Eng. Mater. Struct. 43 https://doi.org/10.1111/ffe.13303.
 58. Thomson, W., 1853. On the dynamical theory of heat, with numerical results deduced from Mr Joule’s equivalent of a thermal unit, and M. Regnault’s observations on steam. Trans. R. Soc. Edinb. 20 (2), 261–288. https://doi.org/10.1017/S0080456800033172.
+
+[p. 12]
+
 59. Torabian, Noushin, Favier, Véronique, Dirrenberger, Justin, Adamski, Frédéric, Ziaei-Rad, Saeed, Ranc, Nicolas, 2017. Correlation of the high and very high cycle fatigue response of ferrite based steels with strain rate-temperature conditions. Acta Mater. 134, 40–52. https://doi.org/10.1016/j.actamat.2017.05.064. ISSN 1359-6454.
 60. Ustrzycka, A., Mróz, Z., Kowalewski, Z., Kucharski, S., 2020. Analysis of fatigue crack initiation in cyclic microplasticity regime. Int. J. Fatig. 131, 105342 https://doi.org/10.1016/j.ijfatigue.2019.105342.
 61. Wang, Jundong, Yao, Yao, 2017. An entropy based low-cycle fatigue life prediction model for solder materials. Entropy 19, 503.
