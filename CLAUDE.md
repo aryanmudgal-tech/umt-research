@@ -1,8 +1,12 @@
 # The 25-Meter Agent — working agreements
 
-Agentic AI for Prof. Cemal Basaran's bridge-beam pipeline: Galerkin FEM → ACI 318
-concrete design → cost analysis → DXF drawings, with an adversarial verifier and
-hard verification gates. Plan and evidence: [PROPOSAL.md](PROPOSAL.md).
+Agentic AI for Prof. Cemal Basaran's unified mechanics theory (UMT) research. The
+agent he uses (`beam_agent/`) answers from his documents and solves the UMT finite
+element equations (`tools/umt/`). The older bridge-beam pipeline (Galerkin FEM → ACI
+318 concrete design → cost analysis → DXF drawings, with an adversarial verifier)
+stays in this repository for the website only: since 2026-10-30 the professor wants
+UMT and nothing Newtonian on the agent, and the deploy does not ship it. Plan and
+evidence for the pipeline: [PROPOSAL.md](PROPOSAL.md).
 
 ## Git: commit very frequently, always as Aryan
 
@@ -38,6 +42,7 @@ branch `main`). This directory is the repository root.
 ```bash
 .venv/bin/python -m pytest evals/ -q                        # full offline suite, no API calls
 .venv/bin/python agent/run_phase1.py                        # live run: brief -> verified report
+.venv/bin/python scripts/solve_umt.py problem.json          # one UMT problem, offline, no model calls
 .venv/bin/python -m web.demo --port 8765                    # the website with a replayed run
 .venv/bin/uvicorn web.app:create_app --factory --port 8080  # the website, live
 ```
@@ -59,7 +64,8 @@ Deploy changes to the same agent, from the repository root:
 .venv-deploy/bin/python deploy/agent_platform.py --project gen-lang-client-0841593868 --update 3441449679584231424
 ```
 
-`.venv-deploy` holds the deploy library (setup in the script's docstring). The
+`.venv-deploy` holds the deploy library (setup in the script's docstring). Only the
+files in `SHIPPED` in that script go to the server. The
 cost settings live in `beam_agent/.agent_engine_config.json` (no instance kept
 running, at most one, 1 CPU) and the script refuses anything costlier. The
 project's billing is real money: ask Aryan before any deploy or cloud change.
@@ -69,10 +75,16 @@ is no longer the professor's interface and is due to be removed.
 
 ## How the system is built
 
-- The LLM never does arithmetic. It reads the brief, builds the model, and explains.
-  Deterministic Python computes; the harness reads numbers from recorded tool calls,
-  never from LLM prose.
-- Every result passes a plain-Python gate plus an adversarial verifier that runs on a
-  different model in its own session. A skipped check is reported as SKIPPED, never
-  counted as a pass.
+- The LLM never does arithmetic. It reads the documents, writes the description of a
+  problem, and explains. Deterministic Python computes, and writes the report the
+  professor reads; no model retypes a number.
+- Nothing on the agent may use or offer Newtonian mechanics or classical beam theory.
+  A beam is a body meshed as a continuum (`tools/umt/fem.py`, the formulation's
+  Eq. 14). What his documents say about Newton they may still quote, when asked.
+- Every UMT result passes plain-Python checks (`tools/umt/problem.py`): rigid
+  translation, physical mass, equilibrium or the energy balance of Eq. (18), and a
+  finer mesh. It does not yet have a second-model review: that is reported as SKIPPED.
+  A skipped check is never counted as a pass.
+- A value cited to a document must be printed in that document, or the solver refuses
+  it and the model corrects it (`umt_reference.cited_value_is_printed`).
 - Reports are preliminary engineering for research and teaching — not a sealed design.
