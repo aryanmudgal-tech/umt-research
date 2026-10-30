@@ -298,6 +298,30 @@ class Supports:
         return bool(np.linalg.matrix_rank(modes[self.dofs]) == modes.shape[1])
 
 
+def simply_supported(body):
+    """Supports of a body spanning along x, free to rotate at both ends: a pin at each end.
+
+    A support at one node would be a point reaction, whose stress peak is an
+    artefact of the mesh, and it would crack first. Holding the whole end section
+    would stop the Poisson contraction of the outer fibres, where the bending
+    stress is. So each pin acts on the middle half of the depth of its end section,
+    transverse to the span. The left centre is held along the span, and in three
+    dimensions both centres are held sideways.
+    """
+    if body.dim == 1:
+        raise ValueError("a line of elements has no transverse displacement, so it cannot be simply supported")
+    mesh, supports = body.mesh, Supports(body)
+    for end in ("left end", "right end"):
+        nodes = mesh.sets[end]
+        depth = np.abs(mesh.nodes[nodes, 1])
+        supports.fix(nodes[depth <= 0.5 * depth.max() * (1 + 1e-9)], 1)
+    supports.fix(mesh.sets["left centre"], 0)
+    if body.dim == 3:
+        for centre in ("left centre", "right centre"):
+            supports.fix(mesh.sets[centre], 2)
+    return supports
+
+
 def _factor(matrix):
     return sparse_linalg.splu(matrix.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0)
 
@@ -483,7 +507,9 @@ def transient(
         v_ahead = v + dt * (1 - GAMMA) * a
 
         new_d = d.copy()
-        scale = max(np.abs(new_F).max(), np.abs(K @ d).max(), np.abs(diss).max(), 1e-300)
+        scale = TOLERANCE * max(np.abs(new_F).max(), np.abs(K @ d).max(), np.abs(diss).max())
+        # the inertia term subtracts nearly equal numbers, so it cannot be known better than this
+        floor = 8 * np.finfo(float).eps * np.abs(M @ d_ahead).max() / (BETA * dt**2)
         for _ in range(MAX_ITERATIONS):
             new_a = (new_d - d_ahead) / (BETA * dt**2)
             new_a[fixed] = 0.0
@@ -492,7 +518,7 @@ def transient(
             new_diss = f_diss(new_v, new_field_c)
             residual = (M @ new_a + new_diss + new_K @ new_d - new_F)[free]
             size = np.abs(residual).max() if len(free) else 0.0
-            if size <= TOLERANCE * scale:
+            if size <= max(scale, floor):
                 break
             if tangent_lu is None or moving_k or moving_c or nonlinear:
                 tangent_lu = tangent_matrix(new_K, new_field_c, new_v)

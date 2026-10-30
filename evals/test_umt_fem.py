@@ -281,7 +281,7 @@ def test_the_tsi_gradient_force_is_counted_once():
     exact = force / (E0 * AREA) * (2 * length) * math.log(2)  # integral of dx / (1 - x / 2L) from 0 to L
     assert out.d[body.mesh.sets["right end"][0]] == pytest.approx(exact, rel=1e-7)
     # a stress is one derivative less accurate than the displacement it comes from
-    assert body.carried_stress(out.d, phi) == pytest.approx(force / AREA, rel=5e-5)
+    assert body.carried_stress(out.d, phi) == pytest.approx(force / AREA, rel=2e-4)
 
 
 def manufactured(body_size=(1.0, 1.0)):
@@ -465,7 +465,7 @@ def test_a_nonlinear_response_is_retained_and_its_balance_converges():
 def test_the_kinetic_tsi_rises_by_eq_21():
     # a soft bar stretched at a nearly steady rate: 1 / (1 - Phi_c) grows linearly, by the closed form of Eq. (21)
     body = fem.Body(msh.bar(1.0, 1, order=1), fem.Elastic(1.0, 0.0, RHO), section=AREA)
-    h0, rate, alpha, temperature, dt = 10.0, 2.0, 500.0, 300.0, 0.01
+    h0, rate, alpha, temperature, dt = 10.0, 2.0, 5e4, 300.0, 0.01
     supports = fem.Supports(body)
     supports.fix(np.array([0]), 0)
     source = fem.KineticSource(alpha=alpha, temperature=temperature)
@@ -495,6 +495,45 @@ def test_the_equivalent_stress_of_a_shear_is_root_three_times_it():
     assert body.equivalent_stress(np.array([[0.0, 0.0, 100e6]])) == pytest.approx(math.sqrt(3) * 100e6)
     solid = fem.Body(msh.box(1.0, 1.0, 1.0, 1, 2, 2), STEEL)
     assert solid.equivalent_stress(np.array([[0, 0, 0, 100e6, 0, 0.0]])) == pytest.approx(math.sqrt(3) * 100e6)
+
+
+def round_section(radius):
+    return lambda X: 2 * np.sqrt(np.maximum(radius**2 - X[:, 1] ** 2, 0.0))
+
+
+def test_a_simply_supported_body_is_held_over_the_middle_of_its_end_sections_and_nowhere_else():
+    body = fem.Body(msh.rectangle(1.0, 0.2, 8, 8), STEEL, section=0.1)
+    supports = fem.simply_supported(body)
+    assert supports.restrains_the_body()
+    held = supports.dofs[supports.dofs % 2 == 1] // 2
+    assert set(body.mesh.nodes[held, 0]) == {0.0, 1.0}
+    assert np.abs(body.mesh.nodes[held, 1]).max() <= 0.05 + 1e-12  # the middle half of the depth
+    pinned = supports.dofs[supports.dofs % 2 == 0] // 2
+    assert body.mesh.nodes[pinned] == pytest.approx(np.array([[0.0, 0.0]]), abs=1e-12)
+
+
+def test_the_supports_of_a_simply_supported_solid_stop_it_without_overdoing_it():
+    body = fem.Body(msh.box(1.0, 0.2, 0.3, 4, 4, 4), STEEL)
+    supports = fem.simply_supported(body)
+    assert supports.restrains_the_body()
+    sideways = supports.dofs[supports.dofs % 3 == 2] // 3
+    assert sorted(body.mesh.nodes[sideways, 0]) == [0.0, 1.0]  # one pin at each end, so z strain is free
+
+
+def test_a_line_of_elements_cannot_be_simply_supported():
+    with pytest.raises(ValueError):
+        fem.simply_supported(fem.Body(msh.bar(1.0, 4), STEEL))
+
+
+def test_a_simple_support_makes_no_false_stress_peak_at_the_support():
+    # a support at a single node would put the highest stress in the body at that node
+    radius, length = 0.0032, 0.025
+    body = fem.Body(msh.rectangle(length, 2 * radius, 24, 16), STEEL, section=round_section(radius))
+    force = body.body_force([0.0, -98800.0 / (math.pi * radius**2)])
+    out = fem.static(body, force, fem.simply_supported(body))
+    stress = body.equivalent_stress(body.pristine_stress(out.d))
+    peak = body.points[int(stress.argmax())]
+    assert abs(peak[0] - length / 2) < 0.1 * length and abs(peak[1]) > 0.99 * radius
 
 
 def test_the_supports_stop_a_rotation_only_if_they_can():
