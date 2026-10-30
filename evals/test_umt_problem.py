@@ -7,6 +7,7 @@ no result may reach the professor without its checks. No API calls.
 
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 
@@ -309,6 +310,36 @@ def test_fatigue_under_end_moments_warns_about_the_ends():
     out = P.solve(beam(material={"name": "DP600"}, loads=[{"type": "end moment", "moment": 7.72}],
                        analysis={**FATIGUE, "reading": "B"}))
     assert "end" in " ".join(out["notes"]).lower()
+
+
+# ------------------------------------------------------------- from the command line
+
+
+def run_script(path):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "solve_umt.py"
+    return subprocess.run([sys.executable, str(script), str(path)], capture_output=True, text=True, timeout=60)
+
+
+def test_a_description_in_a_file_is_solved_from_the_command_line(tmp_path):
+    path = tmp_path / "problem.json"
+    path.write_text(json.dumps(beam()))
+    done = run_script(path)
+    assert done.returncode == 0
+    assert "0.0324" in done.stdout and "Formulation, Eq. (14)" in done.stdout
+
+
+def test_the_command_line_says_when_a_result_is_not_verified(tmp_path):
+    path = tmp_path / "problem.json"
+    path.write_text(json.dumps(beam(mesh={"along": 2, "across": 2, "order": 1})))
+    done = run_script(path)
+    assert done.returncode == 1 and "NOT VERIFIED" in done.stdout
+
+
+def test_the_command_line_gives_the_reason_when_a_description_cannot_be_solved(tmp_path):
+    path = tmp_path / "problem.json"
+    path.write_text(json.dumps(beam(supports="welded")))
+    done = run_script(path)
+    assert done.returncode == 2 and "welded" in done.stderr
 
 
 # ------------------------------------------------------------- descriptions that cannot be solved
