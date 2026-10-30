@@ -1,9 +1,10 @@
 """Offline tests for reading Prof. Basaran's writing on UMT (agent/umt_reference.py).
 
 The agent answers UMT questions from these texts - his book chapter, Lee &
-Basaran (2022) and his FEA note - so the tests hold each text to its source:
-every section present, the laws and equations as printed, and every figure
-either described or marked as not described. No API calls.
+Basaran (2022), his FEA note and the Galilean-invariant finite element
+formulation - so the tests hold each text to its source: every section present,
+the laws and equations as printed, and every figure either described or marked
+as not described. No API calls.
 """
 
 import re
@@ -218,10 +219,52 @@ def test_the_note_has_its_sections_and_no_page_numbers():
     assert note["note-4"].title == "Finite Element Discretization"
 
 
-def test_the_contents_cover_all_three_documents_and_how_to_cite_each():
+FORMULATION = ref.FORMULATION.read_text()
+
+
+def test_every_section_of_the_formulation_is_there_in_order():
+    found = ref.sections(ref.FORMULATION)
+    assert list(found) == [f"fem-{n}" for n in range(12)] + ["fem-final", "fem-refs"]
+    assert found["fem-6"].title == "Finite-element discretization"
+    assert found["fem-6"].pages == "pp. 4-5"
+    assert found["fem-11"].title == "Friction against an external support requires relative velocity"
+
+
+def test_every_page_of_the_formulation_is_marked_once_in_order():
+    assert [int(n) for n in re.findall(r"^\[p\. (\d+)\]\s*$", FORMULATION, re.M)] == list(range(1, 11))
+
+
+def test_every_equation_of_the_formulation_is_there_once_in_order():
+    assert [int(n) for n in re.findall(r"\$\$\s*\((\d{1,2})\)", FORMULATION)] == list(range(1, 22))
+
+
+@pytest.mark.parametrize(
+    "number, printed",
+    [
+        (1, r"\mathcal{L}_{\text{cons}} = \frac{1}{2}\rho_0 |\dot{\mathbf{u}}|^2 - (1 - \Phi_k) W_0(\boldsymbol{\epsilon})"),
+        (7, r"\rho_0 \ddot{\mathbf{u}} = \mathrm{Div}_0\, \boldsymbol{\sigma}_{\text{tot}} + \mathbf{b}_0"),
+        (9, r"\mathbf{M} = \int_{\Omega_0} \rho_0 \mathbf{N}^T \mathbf{N}\, dV_0"),
+        (11, r"\mathbf{K}_k = \int_{\Omega_0} \mathbf{B}^T g_k \mathbf{C}_0 \mathbf{B}\, dV_0"),
+        (14, r"\mathbf{M}\ddot{\mathbf{d}} + \mathbf{f}_{\text{elastic}} + \mathbf{f}_{\text{diss}} = \mathbf{f}_{\text{ext}}"),
+        (21, r"\dot{\Phi}_c = \frac{\alpha}{\rho_0}(1 - \Phi_c)^2 \Sigma^{\text{ref}}_{\text{micro},0}"),
+    ],
+)
+def test_the_central_equations_of_the_formulation_are_as_printed(number, printed):
+    line = next(l for l in FORMULATION.splitlines() if l.rstrip().endswith(f"$$ ({number})"))
+    assert printed in line
+
+
+def test_the_formulation_says_the_mass_is_not_degraded_and_keeps_section_11():
+    assert "The physical mass matrix $\\mathbf{M}$ is not multiplied by $1 - \\Phi_c$." in FORMULATION
+    assert "internal material damping must not resist uniform rigid translation" in FORMULATION
+    assert "Friction against an external support" in FORMULATION
+    assert "must not be added a second time" in FORMULATION
+
+
+def test_the_contents_cover_all_four_documents_and_how_to_cite_each():
     toc = ref.table_of_contents()
     blocks = toc.split("\n\n")
-    assert len(blocks) == 3
+    assert len(blocks) == 4
     assert blocks[0].startswith("Prof. Basaran's book chapter") and 'Section 4.2.1, p. 16"' in blocks[0]
     assert blocks[1].startswith("Lee & Basaran (2022), Predicting high cycle fatigue life")
     assert "paper-3.7 Comparison between different entropy generation mechanisms (p. 8, " in blocks[1]
@@ -229,12 +272,16 @@ def test_the_contents_cover_all_three_documents_and_how_to_cite_each():
     assert "Eqs. (31)-(33)" in blocks[1]
     assert blocks[2].startswith("Prof. Basaran's note") and "cite its section titles" in blocks[2]
     assert "note-4 Finite Element Discretization (" in blocks[2] and "p." not in blocks[2].split("\n", 1)[1]
+    assert blocks[3].startswith("Galilean-invariant UMT finite-element formulation")
+    assert 'cite as "Formulation, Eq. (14), Section 6, p. 5"' in blocks[3]
+    assert "fem-6 Finite-element discretization (pp. 4-5, " in blocks[3]
 
 
 def test_reading_takes_sections_from_any_document():
-    out = ref.read(["paper-3.7", "note-4", "4.2.1"])
-    assert list(out["sections"]) == ["paper-3.7", "note-4", "4.2.1"]
+    out = ref.read(["paper-3.7", "note-4", "4.2.1", "fem-7"])
+    assert list(out["sections"]) == ["paper-3.7", "note-4", "4.2.1", "fem-7"]
     assert "$$ (30)" in out["sections"]["paper-3.7"]
+    assert "$$ (17)" in out["sections"]["fem-7"]
     assert "paper-3.7" in ref.read(["3.7"])["sections"]  # the error lists the real numbers
 
 
@@ -245,10 +292,13 @@ def test_reading_takes_sections_from_any_document():
         ("DP600 material parameters", "paper-3.6.1"),
         ("order of magnitude of each entropy generation mechanism", "paper-3.7"),
         ("two-node element", "note-9"),
+        ("sliding block contact interface", "fem-11"),
+        ("uniform rigid translation", "fem-8"),
     ],
 )
-def test_search_finds_the_paper_and_the_note(query, section):
-    assert section in [h["section"] for h in ref.search(query)[:2]]
+def test_search_finds_the_paper_the_note_and_the_formulation(query, section):
+    # the note, Section 4.7 and the formulation repeat each other's words, so they rank together
+    assert section in [h["section"] for h in ref.search(query)[:3]]
 
 
 def test_search_results_name_their_document_and_page():

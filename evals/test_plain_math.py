@@ -117,13 +117,13 @@ def test_the_beam_report_comes_out_with_no_latex_left():
 
 
 def _math_spans():
-    for name in ("basaran_chapter4.md", "lee_basaran_2022.md", "fea_note.md"):
+    for name in ("basaran_chapter4.md", "lee_basaran_2022.md", "fea_note.md", "fem_formulation.md"):
         text = (REFERENCE / name).read_text()
         for groups in re.findall(r"```[ \t]*math[ \t]*\n(.*?)```|\$\$(.*?)\$\$|\$([^$\n]+?)\$", text, re.S):
             yield next(g for g in groups if g)
 
 
-def test_every_equation_in_the_three_documents_converts_cleanly():
+def test_every_equation_in_the_four_documents_converts_cleanly():
     spans = list(_math_spans())
     assert len(spans) > 1_900
     for latex in spans:

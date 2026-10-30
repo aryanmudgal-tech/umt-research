@@ -2,11 +2,12 @@
 
 The agent answers questions about UMT from these texts, never from memory: asked
 for the second law of UMT from memory, it wrote an entropy inequality, while the
-chapter's law is (1 - Phi) F dt = m dv (Eq. 4.35). There are three documents
+chapter's law is (1 - Phi) F dt = m dv (Eq. 4.35). There are four documents
 (DOCUMENTS): his book chapter, about 45,000 words; Lee & Basaran (2022), the
-high cycle fatigue paper; and his note on the finite element weak form. Rather
-than carrying them in every message, the agent sees their contents and reads
-only what a question needs.
+high cycle fatigue paper; his note on the finite element weak form; and the
+Galilean-invariant finite element formulation, the same derivation with numbered
+equations and pages. Rather than carrying them in every message, the agent sees
+their contents and reads only what a question needs.
 
 Sections longer than SPLIT_WORDS are opened in parts of about PART_WORDS, cut at
 paragraph breaks: Section 4.3.1 alone is 16,600 words, and before the split the
@@ -15,9 +16,10 @@ Boltzmann's paper from memory. Each part is listed with its pages, the equations
 it holds and the authors it cites, so the agent can open the one it needs.
 
 The texts are in agent/reference/. The chapter and the note are built from his
-manuscripts by scripts/build_umt_reference.py; the paper was typed from its PDF.
-Every section starts with '## <number> Title', the number naming the document:
-'4.2.1' in the chapter, 'paper-3.7' in the paper, 'note-4' in the note.
+manuscripts by scripts/build_umt_reference.py; the paper and the formulation were
+typed from their PDFs. Every section starts with '## <number> Title', the number
+naming the document: '4.2.1' in the chapter, 'paper-3.7' in the paper, 'note-4'
+in the note, 'fem-6' in the formulation.
 '[p. N]' marks where printed page N begins; the note has no page numbers.
 """
 
@@ -30,7 +32,8 @@ _FOLDER = Path(__file__).resolve().parent / "reference"
 REFERENCE = _FOLDER / "basaran_chapter4.md"
 PAPER = _FOLDER / "lee_basaran_2022.md"
 NOTE = _FOLDER / "fea_note.md"
-_HEADING = re.compile(r"^## (4\.\d+(?:\.\d+)?|(?:paper|note)-[\w.]+) (.*)$", re.M)
+FORMULATION = _FOLDER / "fem_formulation.md"
+_HEADING = re.compile(r"^## (4\.\d+(?:\.\d+)?|(?:paper|note|fem)-[\w.]+) (.*)$", re.M)
 _PAGE = re.compile(r"^\[p\. (\d+)\]\s*$", re.M)
 _CITED = re.compile(r"\b([A-Z][a-zA-Z’'\-]+(?: et al\.?)?)\s*[\(\[,]?\s*(1[6-9]\d\d|20[0-3]\d)")
 _WORD = re.compile(r"[a-z0-9]+")
@@ -70,6 +73,14 @@ DOCUMENTS = (
         "no equation or page numbers: cite its section titles",
         re.compile(r"(?!)"),
     ),
+    Document(
+        FORMULATION,
+        "Formulation",
+        "Galilean-invariant UMT finite-element formulation: rederivation with unweighted physical "
+        "kinetic energy and separate dissipative virtual work",
+        'cite as "Formulation, Eq. (14), Section 6, p. 5"',
+        re.compile(r"\$\$\s*\((\d{1,2})\)"),
+    ),
 )
 
 SPLIT_WORDS = 1_800
@@ -107,7 +118,8 @@ def _page_at(text: str, offset: int, before: int) -> int:
 
 
 def _last_page(body: str, first: int) -> int:
-    marks = [int(m.group(1)) for m in _PAGE.finditer(body)]
+    text = body.rstrip()  # a page that begins just where the section ends is the next section's
+    marks = [int(m.group(1)) for m in _PAGE.finditer(text) if m.end() < len(text)]
     return max(marks) if marks else first
 
 
