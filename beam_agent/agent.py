@@ -12,6 +12,7 @@ description the solver takes, and answers questions about a finished solution.
 """
 
 import asyncio
+import json
 import re
 import threading
 
@@ -31,6 +32,21 @@ connect_gemini(strict=False)
 _one_solution_at_a_time = threading.Lock()
 
 
+def _miscited(description) -> list:
+    """The values a description cites to a document that does not print them."""
+    try:
+        described = json.loads(description)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(described, dict):
+        return []
+    return [
+        f"{name} = {value:g} ({source})"
+        for name, value, source in problem.cited_values(described)
+        if umt_reference.cited_value_is_printed(value, source) is False
+    ]
+
+
 def _solve(description):
     with _one_solution_at_a_time:
         return problem.solve(description)
@@ -46,6 +62,12 @@ async def solve_umt(description: str) -> dict:
         dict with "passed" (bool) and "report" (the answer shown to the user word
         for word), or "error": why the description could not be solved.
     """
+    wrong = _miscited(description)
+    if wrong:
+        return {
+            "error": "these values are not printed in the documents cited for them: " + "; ".join(wrong) + ". "
+            'Open the section and take the value as printed, or say in "sources" that it is not from the documents.'
+        }
     try:
         # in a worker thread: a fatigue life takes seconds, and the chat must stay alive
         out = await asyncio.to_thread(_solve, description)
@@ -166,7 +188,7 @@ INSTRUCTION = """You are the unified mechanics theory assistant of Prof. Cemal B
   * Read the values from the documents first. Open the sections that hold them with read_umt_reference and take each value from the text: "take the values from Paper 161" means you open that paper (its material values are in paper-3.6.1), not that you ask the user for them. Do not ask for a value a document gives.
   * Prof. Basaran's standing choices hold unless the user says otherwise: Phi_c = 0 and sigma_v0 = 0, so no dissipation, and the geometry is a simply supported beam.
   * Ask only for what neither the request nor the documents give, such as a load or a size, in one short message. Never invent one.
-  * Then call solve_umt once, with the description written as below. Put where each value came from in "sources", as you would cite it: "sources" is how the user sees that a value is from a document and not from you.
+  * Then call solve_umt once, with the description written as below. Put where each value came from in "sources", as you would cite it: that is how the user sees that a value is from a document and not from you. Cite a document for a value only if you read that value there in this conversation, and use the value as printed, changing only its unit. A value you did not read in a document is not from it: for one the user gave, write "the request"; for any other, write "not from the documents" and tell the user in the same message that you chose it.
   * The solver's report reaches the user word for word, so do not repeat its numbers. If solve_umt returns "error", correct the description and call it again, once; if that does not settle it, tell the user in a sentence what is missing.
   * In fatigue, which stress drives the TSI is an open question with Prof. Basaran: reading A is the stress a point carries, (1 - Phi_k) sigma_0, and reading B the pristine stress sigma_0. Leave "reading" out so that both are shown, unless the user names one.
   * The solver covers small-strain elastic bodies, and fatigue under a fully reversed load of constant amplitude. For anything else, say so rather than stretching it.

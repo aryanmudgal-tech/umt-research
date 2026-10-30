@@ -89,6 +89,7 @@ def test_the_instruction_says_to_read_the_values_before_solving():
     assert "Read the values from the documents first" in beam.INSTRUCTION
     assert "Do not ask for a value a document gives" in beam.INSTRUCTION
     assert '"sources"' in beam.INSTRUCTION
+    assert "only if you read that value there in this conversation" in beam.INSTRUCTION
 
 
 def test_the_worked_examples_in_the_instruction_solve():
@@ -172,6 +173,24 @@ def test_a_description_reaches_the_solver_and_its_report_comes_back():
 def test_a_description_the_solver_cannot_read_comes_back_for_the_model_to_correct():
     out = run(beam.solve_umt(json.dumps({**BEAM, "supports": "welded"})))
     assert "welded" in out["error"] and "report" not in out
+
+
+def test_a_value_the_cited_document_does_not_print_goes_back_to_the_model():
+    # as in a live answer, where m_s = 0.05585 was cited to the chapter, which prints 55.84
+    described = {**BEAM, "parameters": {"ms": 0.05585}, "sources": {"ms": "Chapter 4, Table 4.1, p. 81"}}
+    out = run(beam.solve_umt(json.dumps(described)))
+    assert "report" not in out
+    assert "ms = 0.05585" in out["error"] and "Chapter 4, Table 4.1, p. 81" in out["error"]
+
+
+def test_a_value_the_cited_document_prints_is_solved():
+    described = {**BEAM, "parameters": {"ms": 0.05585}, "sources": {"ms": "Lee & Basaran (2022), Table 1, p. 4"}}
+    assert run(beam.solve_umt(json.dumps(described)))["passed"] is True
+
+
+def test_a_value_not_from_the_documents_is_solved_if_it_says_so():
+    described = {**BEAM, "parameters": {"R": 8.3145}, "sources": {"R": "not from the documents"}}
+    assert run(beam.solve_umt(json.dumps(described)))["passed"] is True
 
 
 def test_a_solver_that_raises_gives_a_sentence_not_a_crash(monkeypatch):

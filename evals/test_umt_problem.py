@@ -90,6 +90,34 @@ def test_the_report_says_what_was_solved_with_what_values_from_where():
     assert "Checks" in report
 
 
+def test_a_value_says_where_it_came_from():
+    report = P.solve(beam(sources={"E": "Lee & Basaran (2022), Table 2, p. 7"}))["report"]
+    assert "| Elastic modulus E | 210 GPa | Lee & Basaran (2022), Table 2, p. 7 |" in report
+    assert "| Length | 25 mm | the request |" in report
+
+
+def test_the_values_of_a_named_material_name_their_place_in_the_paper():
+    report = P.solve(beam(material={"name": "DP600"}, analysis={**FATIGUE, "reading": "B"}))["report"]
+    assert "| Elastic modulus E | 210 GPa | Lee & Basaran (2022), Table 2 |" in report
+    assert "| Micro yield stress | 260 MPa | Lee & Basaran (2022), Table 2 |" in report
+    assert "| Molar mass | 0.05585 kg/mol | Lee & Basaran (2022), Table 1 |" in report
+    assert "| Defect fraction fv | 0.1 | Lee & Basaran (2022), Section 3.6.1 |" in report
+
+
+def test_a_value_changed_on_a_named_material_is_not_credited_to_the_paper():
+    report = P.solve(beam(material={"name": "DP600", "density": 7750}))["report"]
+    assert "| Density ρ₀ | 7750 kg/m³ | the request |" in report
+
+
+def test_the_numbers_with_a_cited_source_are_listed_for_checking():
+    described = beam(
+        phi_k="1 - exp(-ds*ms/R)",
+        parameters={"ds": "ds0*sin(pi*x/L)", "ds0": 100.0, "ms": 0.05585, "R": 8.3145, "L": L},
+        sources={"E": "A", "ms": "B", "ds": "C", "absent": "D"},
+    )
+    assert P.cited_values(described) == [("E", 210e9, "A"), ("ms", 0.05585, "B")]
+
+
 def test_a_formula_in_the_report_cannot_turn_into_emphasis():
     report = P.solve(beam(phi_k="ds*ms/R", parameters={"ds": "ds0*sin(pi*x/L)**2", "ds0": 1.0, "ms": 0.05, "R": 8.3, "L": L}))["report"]
     formulas = [line for line in report.splitlines() if line.startswith(("| Φk", "| ds "))]

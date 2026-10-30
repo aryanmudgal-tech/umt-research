@@ -284,6 +284,37 @@ def read(numbers) -> dict:
     return out
 
 
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# how a citation names each document; "not from" is how a value says it is from none
+_CITED_AS = ((PAPER, ("lee & basaran", "paper 161")), (FORMULATION, ("formulation",)), (NOTE, ("fea note",)), (REFERENCE, ("chapter",)))
+
+
+def _digits(number: float) -> str:
+    """The significant digits alone, so that a change of unit changes nothing: 0.05585 and 55.85 alike."""
+    return f"{abs(number):.9e}".split("e")[0].replace(".", "").rstrip("0")
+
+
+@lru_cache(maxsize=None)
+def _printed(path: Path) -> frozenset:
+    return frozenset(_digits(float(n)) for n in _NUMBER.findall(path.read_text()))
+
+
+def cited_value_is_printed(value: float, source: str):
+    """Whether a number cited to a document is printed in it, in any unit; None if the source names none.
+
+    A live answer cited the molar mass 0.05585 to the chapter, which prints 55.84,
+    without having opened it, and the citation would have reached the professor in
+    the solver's report. A rule in the instructions did not stop that; this does.
+    """
+    words = source.lower()
+    if "not from" in words:
+        return None
+    for path, names in _CITED_AS:
+        if any(name in words for name in names):
+            return _digits(value) in _printed(path)
+    return None
+
+
 def _flat(text: str) -> str:
     """Lower-case words only: emphasis marks dropped, so **w**ahrscheinlichkeit is one word."""
     return " ".join(_WORD.findall(text.replace("*", "").lower()))

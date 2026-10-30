@@ -63,6 +63,9 @@ _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 _AXES = {"x": 0, "y": 1, "z": 2}
 MATERIALS = {"DP600": entropy.DP600}
 _MACRO_YIELD = {"DP600": fatigue.MACRO_YIELD_DP600}
+# where the values of a named material are printed, by the name a description gives them
+_HELD_IN = {"DP600": ("Lee & Basaran (2022), Table 2",
+                      {"molar_mass": "Lee & Basaran (2022), Table 1", "defect_fraction": "Lee & Basaran (2022), Section 3.6.1"})}
 _LONG_NAMES = {"E": "elastic_modulus", "nu": "poisson_ratio"}
 
 MAX_UNKNOWNS = 60_000  # about what one CPU and 2 GB can factor in a few seconds
@@ -666,6 +669,10 @@ def _solved_equation(model, analysis):
     return words
 
 
+_MATERIAL_KEYS = {"E", "nu", "density", "micro_yield", "hardening_modulus", "defect_fraction", "specific_heat",
+                  "thermal_time", "molar_mass"}
+
+
 def _plain(text):
     """A formula as text a chat can show: a star would start emphasis."""
     return str(text).replace("**", "^").replace("*", "·")
@@ -703,8 +710,18 @@ def _values_table(model):
     for load in described.get("loads") or []:
         words = ", ".join(f"{k} {v}" for k, v in load.items() if k != "type")
         rows.append((f"Load: {load.get('type')}", words, str(load.get("type"))))
+    material = described.get("material") or {}
+    held, exceptions = _HELD_IN.get(material.get("name"), (None, {}))
+
+    def origin(key):
+        if key in sources:
+            return sources[key]
+        if held and key in _MATERIAL_KEYS and key not in material:
+            return exceptions.get(key, held)
+        return "the request"
+
     lines = ["| Quantity | Value | From |", "|---|---|---|"]
-    lines += [f"| {name} | {value} | {sources.get(key, 'as given')} |" for name, value, key in rows]
+    lines += [f"| {name} | {value} | {origin(key)} |" for name, value, key in rows]
     return lines
 
 
@@ -747,6 +764,18 @@ def _solve(described):
     passed = not any(c["status"] == "fail" for c in checks)
     return {"passed": passed, "results": results, "checks": checks, "notes": notes,
             "report": _report(model, analysis, results, checks, notes, passed)}
+
+
+def cited_values(described):
+    """(name, value, source) of every number in a description that "sources" names a source for."""
+    found = []
+    for name, source in (described.get("sources") or {}).items():
+        for place in ("material", "parameters", "shape"):
+            value = (described.get(place) or {}).get(name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                found.append((name, float(value), str(source)))
+                break
+    return found
 
 
 def solve(problem):

@@ -261,6 +261,38 @@ def test_the_formulation_says_the_mass_is_not_degraded_and_keeps_section_11():
     assert "must not be added a second time" in FORMULATION
 
 
+@pytest.mark.parametrize(
+    "value, source",
+    [
+        (0.05585, "Lee & Basaran (2022), Table 1, p. 4"),  # printed as 55.85 g/mol
+        (210e9, "Lee & Basaran (2022), Table 2, p. 7"),  # printed as 210000 MPa
+        (7894.0, "Paper 161, Table 2"),
+        (0.1, "Lee & Basaran (2022), Section 3.6"),  # printed as 10%
+        (8.314, "Chapter 4, Section 4.4, p. 70"),
+        (55.84e-3, "Chapter 4, Table 4.1, p. 81"),
+    ],
+)
+def test_a_value_cited_to_a_document_is_found_there_whatever_its_unit(value, source):
+    assert ref.cited_value_is_printed(value, source) is True
+
+
+@pytest.mark.parametrize(
+    "value, source",
+    [
+        (0.05585, "Chapter 4, Table 4.1, p. 81"),  # the chapter prints 55.84: seen in a live answer
+        (8.3145, "Chapter 4, Section 4.4, p. 70"),  # the chapter prints 8.314: seen in the same answer
+        (123.456, "Lee & Basaran (2022), Table 2, p. 7"),
+    ],
+)
+def test_a_value_a_document_does_not_print_is_caught(value, source):
+    assert ref.cited_value_is_printed(value, source) is False
+
+
+@pytest.mark.parametrize("source", ["assumed by the user", "the request", "not from the documents", "a handbook"])
+def test_a_source_that_names_no_document_cannot_be_checked(source):
+    assert ref.cited_value_is_printed(100.0, source) is None
+
+
 def test_the_contents_cover_all_four_documents_and_how_to_cite_each():
     toc = ref.table_of_contents()
     blocks = toc.split("\n\n")
