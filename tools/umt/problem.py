@@ -1,0 +1,763 @@
+"""One finite element problem of unified mechanics theory, from description to checked report.
+
+solve() takes a description, as a dict or JSON text, and returns a report written
+here in Python, so that no model retypes a number, with every check it passed or
+failed. A description that cannot be solved comes back as {"error": sentence}.
+
+    {
+      "title":    "DP600 bar, frozen TSI",
+      "shape":    {"type": "round bar", "length": 0.025, "diameter": 0.0064},
+                  {"type": "rectangular bar", "length": L, "height": h, "width": b},
+                  {"type": "bar", "length": L, "area": A},
+      "model":    "2d" or "3d" or "1d" (optional: 2d for the first two shapes, 1d for a bar),
+      "mesh":     {"along": 48, "across": 16, "order": 2} (optional),
+      "material": {"E": 210e9, "nu": 0.3, "density": 7894} or {"name": "DP600"}; fatigue also
+                  needs hardening_modulus, specific_heat, thermal_time, micro_yield,
+                  defect_fraction and molar_mass (macro_yield is optional),
+      "supports": "simply supported" or "cantilever" or [{"on": "left end", "fix": ["x", "y"]}],
+      "loads":    [{"type": "uniform", "per_length": 98800, "direction": "-y", "from": 0, "to": L},
+                   {"type": "point", "force": F, "direction": "-y", "at": x, "over": length},
+                   {"type": "end moment", "moment": M}, {"type": "axial", "force": N},
+                   {"type": "traction", "on": "top", "traction": [tx, ty]},
+                   {"type": "body", "force_per_volume": [bx, by]}],
+      "phi_k":    0.2 or "1 - exp(-ds*ms/R)" (optional, default 0),
+      "phi_c":    the same (optional, default 0),
+      "parameters": {"ds": "ds0*sin(pi*x/L)", "ds0": 100, "ms": 0.05585, "R": 8.3145, "L": 0.025},
+      "dissipation": {"h0": 1e4} or {"H0": [[...]]} (optional, default none: sigma_v0 = 0),
+      "analysis": {"type": "static"}, {"type": "vibration", "modes": 3},
+                  {"type": "transient", "duration": T, "steps": n, "load_in_time": "sin(2*pi*30*t)"},
+                  {"type": "fatigue", "frequency": 30, "reading": "A" or "B" or "both",
+                   "seed": Phi_0, "critical": 0.995, "max_cycles": 1e9},
+      "sources":  {"E": "Lee & Basaran (2022), Table 2, p. 5"} (optional)
+    }
+
+Everything is in SI units: m, N, Pa, kg, s, K. x runs along the body from 0 to its
+length, y is up and z sideways, both from the centre line. A formula may use x, y,
+z, t, pi, the parameters and the functions in FUNCTIONS; it is parsed, never run as
+code. A round bar in two dimensions is a strip whose width at each depth is the
+chord of the circle; a distributed load acts through the section, as a force per
+unit volume, so that no local bearing stress sits on the fibre that cracks first.
+
+The loads of a fatigue analysis are the amplitudes of a fully reversed cycle.
+"""
+
+import ast
+import json
+import math
+import operator
+from dataclasses import dataclass, fields
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from tools.umt import entropy, fatigue, fem, mesh
+
+FUNCTIONS = {
+    "exp": np.exp, "ln": np.log, "log": np.log, "log10": np.log10, "sqrt": np.sqrt, "abs": np.abs,
+    "sin": np.sin, "cos": np.cos, "tan": np.tan, "asin": np.arcsin, "acos": np.arccos, "atan": np.arctan,
+    "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh, "min": np.minimum, "max": np.maximum,
+}
+_BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+           ast.Pow: operator.pow}
+_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_AXES = {"x": 0, "y": 1, "z": 2}
+MATERIALS = {"DP600": entropy.DP600}
+_MACRO_YIELD = {"DP600": fatigue.MACRO_YIELD_DP600}
+_LONG_NAMES = {"E": "elastic_modulus", "nu": "poisson_ratio"}
+
+MAX_UNKNOWNS = 60_000  # about what one CPU and 2 GB can factor in a few seconds
+MAX_STEPS = 20_000
+MAX_CHANGING_STEPS = 2_000  # steps that must factor the stiffness again each time
+FATIGUE_SECONDS = 150.0  # for one reading; the chat cannot wait much longer
+MESH_DISPLACEMENT = 0.01  # how much a finer mesh may move the result
+MESH_STRESS = 0.02  # a peak stress wanders by about 1 % as the Gauss points shift against the surface
+MESH_FATIGUE_STRESS = 0.01  # tighter, because a fatigue life answers strongly to the stress
+BALANCE = 1e-8  # of the largest force or energy in it
+
+
+class ProblemError(ValueError):
+    """A description that cannot be solved; the message says why, in a sentence."""
+
+
+def evaluate(text, names, parameters=None, _open=()):
+    """The value of a number or a formula: parsed, never run. Values may be numpy arrays."""
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
+        return float(text)
+
+    def value(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return float(node.value)
+        if isinstance(node, ast.Name):
+            if node.id in names:
+                return names[node.id]
+            if node.id == "pi":
+                return math.pi
+            if parameters and node.id in parameters:
+                if node.id in _open:
+                    raise ProblemError(f"{node.id} is defined in terms of itself")
+                return evaluate(parameters[node.id], names, parameters, _open + (node.id,))
+            raise ProblemError(f"the formula {text!r} uses {node.id}, whose value is not given")
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
+            return _UNARY[type(node.op)](value(node.operand))
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
+            return _BINARY[type(node.op)](value(node.left), value(node.right))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in FUNCTIONS and not node.keywords:
+            return FUNCTIONS[node.func.id](*[value(argument) for argument in node.args])
+        raise ProblemError(f"the formula {text!r} can use only arithmetic and {', '.join(sorted(FUNCTIONS))}")
+
+    try:
+        tree = ast.parse(str(text).strip(), mode="eval")
+    except SyntaxError as exc:
+        raise ProblemError(f"the formula {text!r} cannot be read") from exc
+    return value(tree.body)
+
+
+def _even(number):
+    return 2 * max(1, math.ceil(number / 2))
+
+
+def _number(mapping, key, where):
+    if key not in mapping:
+        raise ProblemError(f"{where} needs its {key}")
+    try:
+        return float(mapping[key])
+    except (TypeError, ValueError) as exc:
+        raise ProblemError(f"the {key} of {where} must be a number, got {mapping[key]!r}") from exc
+
+
+@dataclass(frozen=True)
+class Shape:
+    kind: str  # "round bar", "rectangular bar" or "bar"
+    length: float
+    height: float  # across y; the diameter of a round bar
+    width: float
+    area: float
+
+    @staticmethod
+    def read(described):
+        if not isinstance(described, dict):
+            raise ProblemError('the shape must say its type and size, for example {"type": "round bar", ...}')
+        kind = described.get("type")
+        where = f"a {kind}"
+        if kind == "round bar":
+            length, diameter = _number(described, "length", where), _number(described, "diameter", where)
+            return Shape(kind, length, diameter, diameter, math.pi * diameter**2 / 4)
+        if kind == "rectangular bar":
+            length, height = _number(described, "length", where), _number(described, "height", where)
+            width = _number(described, "width", where)
+            return Shape(kind, length, height, width, height * width)
+        if kind == "bar":
+            length, area = _number(described, "length", where), _number(described, "area", where)
+            return Shape(kind, length, math.sqrt(area), math.sqrt(area), area)
+        raise ProblemError(f"unknown shape {kind!r}: use round bar, rectangular bar or bar")
+
+    def default_model(self):
+        return "1d" if self.kind == "bar" else "2d"
+
+    def chord(self, X):
+        radius = 0.5 * self.height
+        return 2 * np.sqrt(np.maximum(radius**2 - X[:, 1] ** 2, 0.0))
+
+
+@dataclass(frozen=True)
+class Division:
+    model: str
+    along: int
+    across: int
+    order: int
+
+    @staticmethod
+    def read(shape, model, described):
+        if model not in ("1d", "2d", "3d"):
+            raise ProblemError(f"unknown model {model!r}: use 1d, 2d or 3d")
+        if shape.kind == "bar" and model != "1d":
+            raise ProblemError("a bar given by its area can only be modelled in 1d")
+        described = described or {}
+        slender = shape.length / shape.height
+        along = {"1d": 40, "2d": _even(min(200, max(24, 4 * slender))), "3d": _even(min(60, max(12, 3 * slender)))}[model]
+        across = {"1d": 1, "2d": 16, "3d": 12}[model]
+        return Division(model, int(described.get("along", along)), int(described.get("across", across)),
+                        int(described.get("order", 2)))
+
+    def finer(self):
+        across = self.across if self.model == "1d" else self.across + (8 if self.model == "2d" else 6)
+        return Division(self.model, _even(1.5 * self.along), _even(across), self.order)
+
+    def unknowns(self):
+        """About how many nodal displacements this division gives, before building it."""
+        a, b, quadratic = self.along, self.across, self.order == 2
+        if self.model == "1d":
+            return (2 * a + 1) if quadratic else (a + 1)
+        if self.model == "2d":
+            return 2 * ((3 * a * b + 2 * (a + b) + 1) if quadratic else (a + 1) * (b + 1))
+        section = b * b
+        return 3 * ((4 * a * section + 3 * section + 2 * b * (a + 1)) if quadratic else (a + 1) * (b + 1) ** 2)
+
+    def build(self, shape):
+        if self.unknowns() > MAX_UNKNOWNS:
+            raise ProblemError(
+                f"a mesh of {self.along} by {self.across} has about {self.unknowns():,} unknowns, "
+                f"more than the {MAX_UNKNOWNS:,} this machine can solve: use a coarser mesh or a 2d model"
+            )
+        if self.along < 1 or self.across < 1:
+            raise ProblemError("the mesh needs at least one element each way")
+        if self.model == "1d":
+            return mesh.bar(shape.length, self.along, self.order)
+        if self.model == "2d":
+            return mesh.rectangle(shape.length, shape.height, _even(self.along), _even(self.across), self.order)
+        if shape.kind == "round bar":
+            core, rings = _even(self.across / 3), max(2, self.across // 4)
+            return mesh.round_bar(shape.length, shape.height, _even(self.along), core, rings, self.order)
+        return mesh.box(shape.length, shape.height, shape.width, _even(self.along), _even(self.across),
+                        _even(self.across), self.order)
+
+    def describe(self):
+        words = {"1d": "one-dimensional bar", "2d": "two-dimensional continuum (plane stress)",
+                 "3d": "three-dimensional continuum"}[self.model]
+        return f"{words}, {self.along} elements along, {self.across} across, order {self.order}"
+
+
+def _material(described):
+    if not isinstance(described, dict):
+        raise ProblemError('the material must give its values, for example {"E": 210e9, "nu": 0.3, "density": 7894}')
+    values, macro_yield = {}, None
+    name = described.get("name")
+    if name is not None:
+        if name not in MATERIALS:
+            raise ProblemError(f"no values are held for {name!r}: give them one by one (known: {', '.join(MATERIALS)})")
+        chosen = MATERIALS[name]
+        values = {field.name: getattr(chosen, field.name) for field in fields(chosen)}
+        macro_yield = _MACRO_YIELD.get(name)
+    for key, value in described.items():
+        if key not in ("name", "plane", "macro_yield"):
+            values[_LONG_NAMES.get(key, key)] = float(value)
+    if described.get("macro_yield") is not None:
+        macro_yield = float(described["macro_yield"])
+    for needed, word in (("elastic_modulus", "E"), ("density", "density")):
+        if needed not in values:
+            raise ProblemError(f"the material needs its {word}")
+    return values, macro_yield, described.get("plane", "stress")
+
+
+def _direction(text):
+    text = str(text).strip().lower()
+    sign = -1.0 if text.startswith("-") else 1.0
+    axis = _AXES.get(text.lstrip("+-"))
+    if axis is None:
+        raise ProblemError(f'unknown direction {text!r}: use "x", "-y" and so on')
+    return axis, sign
+
+
+class Model:
+    """One description at one mesh division: the body, its supports and its load vector."""
+
+    def __init__(self, described, division):
+        self.described, self.division = described, division
+        self.shape = Shape.read(described.get("shape"))
+        self.values, self.macro_yield, plane = _material(described.get("material"))
+        self.parameters = described.get("parameters") or {}
+        grid = division.build(self.shape)
+        self.dim = grid.dim
+        if self.dim > 1 and "poisson_ratio" not in self.values:
+            raise ProblemError("the material needs its nu for a 2d or 3d model")
+        elastic = fem.Elastic(self.values["elastic_modulus"], self.values.get("poisson_ratio", 0.0),
+                              self.values["density"], plane)
+        section = {"1d": self.shape.area, "3d": 1.0}.get(
+            division.model, self.shape.chord if self.shape.kind == "round bar" else self.shape.width
+        )
+        self.body = fem.Body(grid, elastic, section)
+        self.supports = self._supports(described.get("supports"))
+        self.time_function = None
+
+    def _supports(self, described):
+        body, sets = self.body, self.body.mesh.sets
+        if described == "simply supported":
+            return fem.simply_supported(body)
+        if described == "cantilever":
+            supports = fem.Supports(body)
+            for direction in range(self.dim):
+                supports.fix(sets["left end"], direction)
+            return supports
+        if isinstance(described, str):
+            raise ProblemError(f"unknown supports {described!r}: use simply supported, cantilever or a list")
+        if not described:
+            raise ProblemError("the description needs its supports")
+        supports = fem.Supports(body)
+        for item in described:
+            where = item.get("on")
+            if where not in sets:
+                raise ProblemError(f"there is no {where!r} to support: this body has {', '.join(sets)}")
+            for axis in item.get("fix", []):
+                direction = _AXES.get(str(axis).lower())
+                if direction is None or direction >= self.dim:
+                    raise ProblemError(f"cannot hold direction {axis!r} in a {self.division.model} model")
+                supports.fix(sets[where], direction, float(item.get("value", 0.0)))
+        return supports
+
+    def phi(self, formula):
+        """A TSI as Body.tsi takes it: a number stays a number, a formula becomes a function of (X, t)."""
+        if isinstance(formula, (int, float)) and not isinstance(formula, bool):
+            return float(formula)
+        if formula is None:
+            return 0.0
+
+        def field(X, t=0.0):
+            zero = np.zeros(len(X))
+            names = {"x": X[:, 0], "y": X[:, 1] if self.dim > 1 else zero, "z": X[:, 2] if self.dim > 2 else zero, "t": t}
+            return evaluate(formula, names, self.parameters) + zero
+
+        return field
+
+    def changes_in_time(self, formula):
+        if not isinstance(formula, str):
+            return False
+        return any(isinstance(n, ast.Name) and n.id == "t" for n in ast.walk(ast.parse(formula, mode="eval")))
+
+    def _on_stretch(self, start, end, total, axis, sign):
+        """A total force shared over the section between two stations, as a force per unit volume."""
+        body = self.body
+        on = (body.points[:, 0] >= start) & (body.points[:, 0] <= end)
+        if not on.any():
+            raise ProblemError(f"no part of the body lies between x = {start} and x = {end}")
+        density = np.zeros((len(on), self.dim))
+        density[on, axis] = sign * total / body.volume[on].sum()
+        return body.body_force(density)
+
+    def force(self):
+        """f_ext, Eq. (13), from the loads described."""
+        loads = self.described.get("loads")
+        if not loads:
+            raise ProblemError("the description needs at least one load")
+        body, shape = self.body, self.shape
+        total = np.zeros(body.ndof)
+        for load in loads:
+            kind = load.get("type") if isinstance(load, dict) else load
+            if kind == "uniform":
+                axis, sign = _direction(load.get("direction", "-y"))
+                start, end = float(load.get("from", 0.0)), float(load.get("to", shape.length))
+                amount = _number(load, "per_length", "a uniform load") * (end - start)
+                total += self._on_stretch(start, end, amount, axis, sign)
+            elif kind == "point":
+                axis, sign = _direction(load.get("direction", "-y"))
+                at = _number(load, "at", "a point load")
+                reach = float(load.get("over", shape.length / 12))
+                if reach < 2 * shape.length / self.division.along:
+                    raise ProblemError(f"a point load over {reach} m is shorter than two elements of this mesh: "
+                                       "use more elements along the body")
+                total += self._on_stretch(at - reach / 2, at + reach / 2, _number(load, "force", "a point load"), axis, sign)
+            elif kind == "end moment":
+                if self.dim == 1:
+                    raise ProblemError("a one-dimensional bar has no bending: use a 2d or 3d model")
+                moment = _number(load, "moment", "an end moment")
+                inertia = float((body.points[:, 1] ** 2 * body.volume).sum()) / shape.length
+
+                def pull(sign):
+                    def traction(X):
+                        out = np.zeros((len(X), self.dim))
+                        out[:, 0] = sign * moment * X[:, 1] / inertia
+                        return out
+                    return traction
+
+                total += body.traction(body.mesh.sets["left end"], pull(1.0))
+                total += body.traction(body.mesh.sets["right end"], pull(-1.0))
+            elif kind == "axial":
+                t = np.zeros(self.dim)
+                t[0] = _number(load, "force", "an axial load") / self._end_area()
+                total += body.traction(body.mesh.sets["right end"], t)
+            elif kind == "traction":
+                where = load.get("on")
+                if where not in body.mesh.sets:
+                    raise ProblemError(f"there is no {where!r} to load: this body has {', '.join(body.mesh.sets)}")
+                t = np.zeros(self.dim)
+                given = load.get("traction", [])
+                t[: len(given)] = given
+                part = body.traction(body.mesh.sets[where], t)
+                if not np.abs(part).max() > 0:
+                    raise ProblemError(f"the {where} of this model has no width to take a traction: use a uniform load")
+                total += part
+            elif kind == "body":
+                total += body.body_force(np.resize(np.asarray(load.get("force_per_volume"), dtype=float), self.dim))
+            else:
+                raise ProblemError(f"unknown load {kind!r}: use uniform, point, end moment, axial, traction or body")
+        return total
+
+    def _end_area(self):
+        return float(self.body.traction(self.body.mesh.sets["right end"], np.eye(self.dim)[0]).sum())
+
+    def rate_response(self):
+        """H0 of Eq. (15) from the description, or None for sigma_v0 = 0."""
+        described = self.described.get("dissipation")
+        if not described:
+            return None
+        if "H0" in described:
+            H = np.asarray(described["H0"], dtype=float)
+        elif "h0" in described:
+            shear = {1: [], 2: [0.5], 3: [0.5, 0.5, 0.5]}[self.dim]  # a shear strain rate is twice its tensor part
+            H = float(described["h0"]) * np.diag([1.0] * self.dim + shear)
+        else:
+            raise ProblemError('dissipation needs "h0" or "H0"')
+        if H.shape != (self.body.ncomp, self.body.ncomp):
+            raise ProblemError(f"H0 must be {self.body.ncomp} by {self.body.ncomp} for this model")
+        if np.linalg.eigvalsh(0.5 * (H + H.T)).min() < 0:
+            raise ProblemError("this H0 would supply energy: Eq. (4) needs a positive response")
+        return H
+
+    def entropy_material(self):
+        wanted = [f.name for f in fields(entropy.FatigueMaterial)]
+        missing = [name for name in wanted if name not in self.values]
+        if missing:
+            raise ProblemError(f"fatigue needs these values of the material as well: {', '.join(missing)}")
+        return entropy.FatigueMaterial(**{name: self.values[name] for name in wanted})
+
+    def away_from_supports(self):
+        """Which Gauss points lie more than half the depth from every support."""
+        nodes = self.body.mesh.nodes[np.unique(self.supports.dofs // self.dim)]
+        distance, _ = cKDTree(nodes).query(self.body.points)
+        return distance > 0.5 * self.shape.height
+
+    def station(self, x):
+        """The node on the centre line nearest a station along the body."""
+        nodes = self.body.mesh.nodes
+        off = np.abs(nodes[:, 1:]).sum(axis=1) if self.dim > 1 else np.zeros(len(nodes))
+        return int(np.argmin(np.abs(nodes[:, 0] - x) + off * 1e3))
+
+
+def _result(results, name, value, shown):
+    results.append({"name": name, "value": value, "shown": shown})
+
+
+def _mm(value):
+    return f"{value * 1e3:.4g} mm"
+
+
+def _mpa(value):
+    return f"{value / 1e6:.4g} MPa"
+
+
+def _newtons(value):
+    return f"{value / 1e3:.4g} kN" if abs(value) >= 1e3 else f"{value:.4g} N"
+
+
+def _status(ok):
+    return "pass" if ok else "fail"
+
+
+def _rigid_checks(model, checks, H=None, phi_c=0.0, phi_k=0.0):
+    """What Section 8 of the formulation calls an especially useful implementation check, and the mass."""
+    body = model.body
+    K = body.stiffness(phi_k)
+    worst = max(float(np.abs(K @ body.translation(a)).max()) for a in range(body.dim)) / float(abs(K).max())
+    ok = worst < BALANCE
+    if H is not None:
+        C = body.damping(H, phi_c)
+        scale = float(abs(C).max()) or 1.0
+        ok = ok and max(float(np.abs(C @ body.translation(a)).max()) for a in range(body.dim)) / scale < BALANCE
+    checks.append({"name": "internal forces resist no rigid translation", "status": _status(ok),
+                   "detail": "Kk r = 0" + (" and Cc r = 0" if H is not None else "") + " (formulation, Section 8)"})
+    r = body.translation(0)
+    mass = r @ body.mass() @ r
+    expected = body.material.density * body.volume.sum()
+    checks.append({"name": "the mass matrix is the physical mass", "status": _status(abs(mass / expected - 1) < BALANCE),
+                   "detail": f"{mass:.5g} kg, with no TSI in it (Eq. 9)"})
+
+
+def _equilibrium_check(model, force, solved, checks):
+    body = model.body
+    free = model.supports.free
+    # measured against the internal forces being added up: a small load on a stiff body cancels
+    # forces far larger than itself, so the load alone would hold it to better than rounding allows
+    scale = float((abs(body.stiffness(solved.phi_k)) @ np.abs(solved.d)).max()) + float(np.abs(force).max())
+    imbalance = float(np.abs(solved.reactions[free]).max()) / scale
+    overall = max(abs(float(body.translation(a) @ (solved.reactions + force))) for a in range(body.dim)) / scale
+    checks.append({"name": "equilibrium", "status": _status(max(imbalance, overall) < BALANCE),
+                   "detail": "the reactions balance the applied load, and every free node is in balance"})
+
+
+def _peaks(model, d, phi_k):
+    body = model.body
+    pristine = body.equivalent_stress(body.pristine_stress(d))
+    carried = body.equivalent_stress(body.carried_stress(d, phi_k))
+    return pristine, carried
+
+
+def _reaction_results(model, solved, results):
+    sets = model.body.mesh.sets
+    axis = 1 if model.dim > 1 else 0
+    for name, end in (("left reaction", "left end"), ("right reaction", "right end")):
+        value = float(solved.reactions[sets[end] * model.dim + axis].sum())
+        if name == "right reaction" and model.dim == 1 and not value:
+            continue
+        _result(results, name, value, _newtons(value))
+
+
+def _displacement_results(model, d, results):
+    u = d.reshape(-1, model.dim)
+    _result(results, "largest displacement", float(np.linalg.norm(u, axis=1).max()),
+            _mm(float(np.linalg.norm(u, axis=1).max())))
+    if model.dim > 1:
+        middle = model.station(model.shape.length / 2)
+        value = abs(float(u[middle, 1]))
+        _result(results, "midspan displacement", value, _mm(value))
+
+
+def _static(model, checks, results, notes):
+    described = model.described
+    phi_k = model.phi(described.get("phi_k"))
+    force = model.force()
+    solved = fem.static(model.body, force, model.supports, phi_k)
+    _displacement_results(model, solved.d, results)
+    pristine, carried = _peaks(model, solved.d, phi_k)
+    _result(results, "largest pristine stress", float(pristine.max()), _mpa(float(pristine.max())))
+    _result(results, "largest carried stress", float(carried.max()), _mpa(float(carried.max())))
+    _result(results, "largest structural TSI", float(solved.phi_k.max()), f"{solved.phi_k.max():.4g}")
+    _reaction_results(model, solved, results)
+    _rigid_checks(model, checks, phi_k=phi_k)
+    _equilibrium_check(model, force, solved, checks)
+    if model.macro_yield and carried.max() > model.macro_yield:
+        notes.append(f"The carried stress passes the macroscopic yield stress of {_mpa(model.macro_yield)}, "
+                     "beyond the small-strain elastic scope of the formulation.")
+    away = model.away_from_supports()
+    if model.dim > 1 and away.any() and pristine.max() > 1.05 * pristine[away].max():
+        _result(results, "largest pristine stress away from the supports", float(pristine[away].max()),
+                _mpa(float(pristine[away].max())))
+        notes.append("The largest stress is at a support, where the stress of a continuum is singular and keeps "
+                     "rising as the mesh is refined. Read the stress away from the supports instead.")
+    return {"displacement": float(np.abs(solved.d).max()), "stress": float(pristine[away].max() if away.any() else pristine.max())}
+
+
+def _vibration(model, checks, results, notes):
+    analysis = model.described["analysis"]
+    phi_k = model.phi(model.described.get("phi_k"))
+    count = int(analysis.get("modes", 3))
+    found = fem.vibration(model.body, model.supports, phi_k, count)
+    for k, frequency in enumerate(found.frequencies, 1):
+        _result(results, f"frequency {k}", float(frequency), f"{frequency:,.5g} Hz")
+    _rigid_checks(model, checks, phi_k=phi_k)
+    return {"frequency": float(found.frequencies[0])}
+
+
+def _transient(model, checks, results, notes):
+    described, analysis = model.described, model.described["analysis"]
+    duration = _number(analysis, "duration", "a time history")
+    steps = int(analysis.get("steps", 200))
+    phi_k, phi_c = model.phi(described.get("phi_k")), model.phi(described.get("phi_c"))
+    changing = model.changes_in_time(described.get("phi_k")) or model.changes_in_time(described.get("phi_c"))
+    limit = MAX_CHANGING_STEPS if changing else MAX_STEPS
+    if not 1 <= steps <= limit:
+        raise ProblemError(f"a time history here can take at most {limit:,} steps, got {steps:,}")
+    pattern = model.force()
+    time_law = analysis.get("load_in_time", 1.0)
+    force = lambda t: pattern * float(evaluate(time_law, {"t": t}, model.parameters))
+    H = model.rate_response()
+    middle = model.station(model.shape.length / 2) * model.dim + (1 if model.dim > 1 else 0)
+    out = fem.transient(model.body, force, model.supports, duration / steps, steps, phi_k=phi_k, phi_c=phi_c,
+                        dissipation=H, probes=[middle])
+    trace = out.probes[:, 0]
+    _result(results, "largest displacement in time", float(np.abs(trace).max()), _mm(float(np.abs(trace).max())))
+    _result(results, "displacement at the end", float(trace[-1]), _mm(float(trace[-1])))
+    energy = out.energy
+    _result(results, "external work", float(energy["external_work"][-1]), f"{energy['external_work'][-1]:.4g} J")
+    _result(results, "energy dissipated", float(energy["dissipated"][-1]), f"{energy['dissipated'][-1]:.4g} J")
+    _result(results, "energy released by the TSI", float(energy["released"][-1]), f"{energy['released'][-1]:.4g} J")
+    leftover = energy["mechanical"] - energy["mechanical"][0] - energy["external_work"] + energy["dissipated"] + energy["released"]
+    scale = max(float(np.abs(energy["mechanical"]).max()), float(np.abs(energy["external_work"]).max()), 1e-300)
+    checks.append({"name": "energy balance, Eq. (18)", "status": _status(float(np.abs(leftover).max()) <= BALANCE * scale),
+                   "detail": "mechanical energy = external work - dissipated - released, step by step"})
+    _rigid_checks(model, checks, H=H, phi_c=phi_c if not callable(phi_c) else 0.0, phi_k=phi_k if not callable(phi_k) else 0.0)
+    return {"displacement": float(np.abs(trace).max())}
+
+
+READING_WORDS = {
+    "A": "A: the stress the point carries, (1 − Φk)σ₀",
+    "B": "B: the pristine stress at its strain, σ₀",
+}
+
+
+def _fatigue(model, checks, results, notes):
+    described, analysis = model.described, model.described["analysis"]
+    if described.get("dissipation"):
+        raise ProblemError("fatigue here is for sigma_v0 = 0: the dissipation would need a time history of every cycle")
+    if described.get("phi_k") not in (None, 0, 0.0):
+        raise ProblemError("fatigue starts from its starting TSI and builds Phi_k itself: leave phi_k out")
+    material = model.entropy_material()
+    frequency = _number(analysis, "frequency", "a fatigue analysis")
+    wanted = analysis.get("reading", "both")
+    readings = {"both": ("A", "B"), "A": ("A",), "B": ("B",)}.get(wanted)
+    if readings is None:
+        raise ProblemError(f'unknown reading {wanted!r}: use "A", "B" or "both"')
+    force = model.force()
+    options = dict(max_cycles=float(analysis.get("max_cycles", 1e9)), max_seconds=FATIGUE_SECONDS)
+    runs = {}
+    for reading in readings:
+        source = fatigue.MicroPlasticSource(
+            material, reading, seed=analysis.get("seed"), critical=float(analysis.get("critical", entropy.PAPER_CRITICAL)),
+            macro_yield=model.macro_yield or math.inf,
+        )
+        run = fatigue.fatigue(model.body, force, model.supports, source, frequency, **options)
+        runs[reading] = run
+        last = run["history"][-1]
+        life = run["cycles_to_failure"]
+        shown = f"{life:,.0f} cycles" if life is not None else f"no crack ({run['run_out_reason']})"
+        _result(results, f"cycles to crack initiation, reading {reading}", life, shown)
+        where = run["failed_at"]
+        if where is not None:
+            _result(results, f"where the crack starts, reading {reading}", [float(c) for c in where],
+                    f"x = {where[0] * 1e3:.3g} mm, y = {where[1] * 1e3:.3g} mm")
+        _result(results, f"largest TSI, reading {reading}", last["max_index"], f"{last['max_index']:.3g}")
+        _result(results, f"largest carried stress at the end, reading {reading}", last["max_carried"], _mpa(last["max_carried"]))
+        _result(results, f"temperature at the end, reading {reading}", last["temperature"], f"{last['temperature']:.1f} K")
+        if life is not None:
+            start = run["history"][0]["max_carried" if reading == "A" else "max_pristine"]
+            notes.append(f"Under reading {reading} the life answers strongly to the stress: at {_mpa(start)}, "
+                         f"1% more stress takes about {start / (start - material.micro_yield):.1f}% off the life.")
+        if run["beyond_yield"]:
+            notes.append(f"Under reading {reading} the driving stress passes the macroscopic yield stress, "
+                         "where the paper's elastic assumption ends.")
+    if any(isinstance(load, dict) and load.get("type") == "end moment" for load in described.get("loads", [])):
+        notes.append("End moments are held as a fixed pattern of stress on the end sections, which cannot shed load "
+                     "as the TSI rises, so the TSI right at the ends depends on the mesh; trust the span, not the ends.")
+    if analysis.get("seed") is None:
+        notes.append("The starting TSI is fitted so that 300 MPa axially gives the paper's 1.4×10⁵ cycles: "
+                     f"{fatigue.SEEDS['A']:.4g} for reading A and {fatigue.SEEDS['B']:.4g} for reading B.")
+    notes.append("The steady response to the load keeps inertia exactly, (Kk − ω²M)D = F, and the TSI is taken "
+                 "forward in blocks of cycles.")
+    solved = fem.static(model.body, force, model.supports, phi_k=0.0)
+    _equilibrium_check(model, force, solved, checks)
+    _rigid_checks(model, checks)
+    return {"stress": float(_peaks(model, solved.d, 0.0)[0].max())}
+
+
+_ANALYSES = {"static": _static, "vibration": _vibration, "transient": _transient, "fatigue": _fatigue}
+
+
+def _mesh_check(described, division, first, solver, checks):
+    """The same problem on a finer mesh. A check not run is reported as skipped, never as a pass."""
+    finer = division.finer()
+    if finer.unknowns() > MAX_UNKNOWNS:
+        checks.append({"name": "finer mesh", "status": "skipped", "detail": "a finer mesh would not fit on this machine"})
+        return
+    if solver is _fatigue:
+        model = Model(described, finer)
+        force = model.force()
+        solved = fem.static(model.body, force, model.supports, phi_k=0.0)
+        second = {"stress": float(_peaks(model, solved.d, 0.0)[0].max())}
+    else:
+        second = solver(Model(described, finer), [], [], [])
+    changes = {name: abs(second[name] / first[name] - 1) for name in first if first[name]}
+    limits = {"displacement": MESH_DISPLACEMENT, "frequency": MESH_DISPLACEMENT,
+              "stress": MESH_FATIGUE_STRESS if solver is _fatigue else MESH_STRESS}
+    ok = all(change <= limits[name] for name, change in changes.items())
+    detail = ", ".join(f"{name} moves {100 * change:.2f}%" for name, change in changes.items())
+    checks.append({"name": "finer mesh", "status": _status(ok), "detail": f"on {finer.along} by {finer.across}: {detail}"})
+
+
+def _solved_equation(model, analysis):
+    kinds = {
+        "static": "with no motion, Kk d = fext",
+        "vibration": "without load, Kk φ = ω²M φ",
+        "transient": "through time",
+        "fatigue": "under a fully reversed load, with Φk built up by the entropy of Lee & Basaran (2022)",
+    }
+    linear = bool(model.described.get("dissipation"))
+    number = "Formulation, Eq. (17)" if linear else "Formulation, Eq. (14)"
+    words = f"{number}, {kinds[analysis]}."
+    if not linear:
+        words += " Φc = 0 and σv,0 = 0: no dissipative stress."
+    return words
+
+
+def _plain(text):
+    """A formula as text a chat can show: a star would start emphasis."""
+    return str(text).replace("**", "^").replace("*", "·")
+
+
+def _values_table(model):
+    described, shape = model.described, model.shape
+    sources = described.get("sources") or {}
+    rows = [("Length", _mm(shape.length), "length")]
+    if shape.kind == "round bar":
+        rows.append(("Diameter", _mm(shape.height), "diameter"))
+    elif shape.kind == "rectangular bar":
+        rows += [("Height", _mm(shape.height), "height"), ("Width", _mm(shape.width), "width")]
+    else:
+        rows.append(("Area", f"{shape.area:.4g} m²", "area"))
+    rows.append(("Elastic modulus E", f"{model.values['elastic_modulus'] / 1e9:.4g} GPa", "E"))
+    if "poisson_ratio" in model.values:
+        rows.append(("Poisson's ratio ν", f"{model.values['poisson_ratio']:.3g}", "nu"))
+    rows.append(("Density ρ₀", f"{model.values['density']:.5g} kg/m³", "density"))
+    for key, word in (("phi_k", "Φk"), ("phi_c", "Φc")):
+        if described.get(key) not in (None, 0, 0.0):
+            rows.append((word, _plain(described[key]), key))
+    for name, value in (described.get("parameters") or {}).items():
+        rows.append((name, _plain(value), name))
+    if (described.get("analysis") or {}).get("type") == "fatigue":
+        v = model.values
+        rows += [
+            ("Micro yield stress", _mpa(v["micro_yield"]), "micro_yield"),
+            ("Hardening modulus", _mpa(v["hardening_modulus"]), "hardening_modulus"),
+            ("Defect fraction fv", f"{v['defect_fraction']:.3g}", "defect_fraction"),
+            ("Specific heat", f"{v['specific_heat']:.4g} J/(kg K)", "specific_heat"),
+            ("Thermal time", f"{v['thermal_time']:.4g} s", "thermal_time"),
+            ("Molar mass", f"{v['molar_mass']:.5g} kg/mol", "molar_mass"),
+        ]
+    for load in described.get("loads") or []:
+        words = ", ".join(f"{k} {v}" for k, v in load.items() if k != "type")
+        rows.append((f"Load: {load.get('type')}", words, str(load.get("type"))))
+    lines = ["| Quantity | Value | From |", "|---|---|---|"]
+    lines += [f"| {name} | {value} | {sources.get(key, 'as given')} |" for name, value, key in rows]
+    return lines
+
+
+def _report(model, analysis, results, checks, notes, passed):
+    title = model.described.get("title") or "UMT finite element solution"
+    lines = [f"**{title}**", ""]
+    if passed:
+        lines.append("**Checked: every check below that ran has passed.**")
+    else:
+        failed = ", ".join(c["name"] for c in checks if c["status"] == "fail")
+        lines.append(f"**NOT VERIFIED: {failed} failed. Do not rely on these numbers.**")
+    lines += ["", f"**Solved:** {_solved_equation(model, analysis)}",
+              f"**Supports:** {model.described.get('supports') if isinstance(model.described.get('supports'), str) else 'as listed'}.",
+              f"**Mesh:** {model.division.describe()}; {model.body.ndof:,} unknowns.", ""]
+    if analysis == "fatigue":
+        lines += ["**Driving stress of each reading.** " + "; ".join(READING_WORDS.values()) + ".", ""]
+    lines += ["**Results**", "", "| Quantity | Value |", "|---|---|"]
+    lines += [f"| {r['name'][0].upper() + r['name'][1:]} | {r['shown']} |" for r in results]
+    lines += ["", "**Values used**", ""] + _values_table(model)
+    lines += ["", "**Checks**", "", "| Check | Status | Detail |", "|---|---|---|"]
+    lines += [f"| {c['name'][0].upper() + c['name'][1:]} | {c['status'].upper()} | {c['detail']} |" for c in checks]
+    if notes:
+        lines += ["", "**Notes**", ""] + [f"- {note}" for note in notes]
+    return "\n".join(lines)
+
+
+def _solve(described):
+    analysis = (described.get("analysis") or {}).get("type", "static")
+    solver = _ANALYSES.get(analysis)
+    if solver is None:
+        raise ProblemError(f"unknown analysis {analysis!r}: use {', '.join(_ANALYSES)}")
+    shape = Shape.read(described.get("shape"))
+    division = Division.read(shape, described.get("model", shape.default_model()), described.get("mesh"))
+    model = Model(described, division)
+    checks, results, notes = [], [], []
+    first = solver(model, checks, results, notes)
+    _mesh_check(described, division, first, solver, checks)
+    checks.append({"name": "independent review by a second model", "status": "skipped",
+                   "detail": "SKIPPED: this result has not been reviewed by a second model"})
+    passed = not any(c["status"] == "fail" for c in checks)
+    return {"passed": passed, "results": results, "checks": checks, "notes": notes,
+            "report": _report(model, analysis, results, checks, notes, passed)}
+
+
+def solve(problem):
+    """Solve a description, a dict or JSON text. Returns the report and its checks, or {"error": sentence}."""
+    try:
+        described = json.loads(problem) if isinstance(problem, str) else problem
+    except json.JSONDecodeError as exc:
+        return {"error": f"the description could not be read: {exc}"}
+    if not isinstance(described, dict):
+        return {"error": "the description must be a set of named values"}
+    try:
+        return _solve(described)
+    except (ProblemError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RuntimeError) as exc:
+        return {"error": str(exc)}
