@@ -18,18 +18,34 @@ It signs in as whichever account gcloud has active, with a short-lived token
 rather than application default credentials, so the machine's own default login
 is never touched. Everything that costs money is set in
 beam_agent/.agent_engine_config.json, and is checked here before anything is sent.
+
+Only the files in SHIPPED go to the server: the older beam pipeline in agent/ and
+tools/ stays on this machine, so the deployed agent could not reach it even by mistake.
 """
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 AGENT_DIR = REPO / "beam_agent"
 CONFIG = AGENT_DIR / ".agent_engine_config.json"
 ADK_VERSION = "2.8.0"
+# Everything the deployed agent is made of, besides beam_agent/ itself.
+SHIPPED = (
+    "agent/__init__.py",
+    "agent/calculator.py",
+    "agent/config.py",
+    "agent/plain_math.py",
+    "agent/umt_reference.py",
+    "agent/reference",
+    "tools/__init__.py",
+    "tools/umt",
+)
 
 # The deploy builds its container from ADK's template, which starts from Python
 # 3.11; the pinned numpy and scipy need 3.12, the version the tests run on.
@@ -38,6 +54,19 @@ BASE_IMAGE = ("FROM python:3.11-slim", "FROM python:3.12-slim")
 
 def gcloud(*args) -> str:
     return subprocess.run(["gcloud", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def stage(folder) -> list:
+    """Copy SHIPPED into `folder`, keeping its paths; returns the packages to send."""
+    folder = Path(folder)
+    for item in SHIPPED:
+        source, target = REPO / item, folder / item
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy2(source, target)
+    return [str(folder / "agent"), str(folder / "tools")]
 
 
 def cheap_settings_problems(config: dict) -> list:
@@ -91,16 +120,18 @@ def main(argv=None) -> int:
         return 1
     cli_deploy._DOCKERFILE_TEMPLATE = cli_deploy._DOCKERFILE_TEMPLATE.replace(old, new)
 
-    cli_deploy.to_agent_engine(
-        agent_folder=str(AGENT_DIR),
-        project=args.project,
-        region=args.region,
-        agent_engine_id=args.update,
-        adk_version=ADK_VERSION,
-        # passed explicitly: left unset, ADK names the agent after its folder
-        display_name=config["display_name"],
-        description=config["description"],
-    )
+    with tempfile.TemporaryDirectory() as staged:
+        cli_deploy.to_agent_engine(
+            agent_folder=str(AGENT_DIR),
+            project=args.project,
+            region=args.region,
+            agent_engine_id=args.update,
+            adk_version=ADK_VERSION,
+            # passed explicitly: left unset, ADK names the agent after its folder
+            display_name=config["display_name"],
+            description=config["description"],
+            extra_packages=stage(staged),
+        )
     return 0
 
 

@@ -1,13 +1,17 @@
 """Offline tests for the agent deployed on Agent Platform (beam_agent/).
 
-The pipeline is faked, so these test the wiring around it: the brief reaches
-the pipeline untouched, the report reaches the user word for word without a
-model call, two analyses never overlap, and the deployment stays on the cheap
-settings. No API calls.
+The solver has its own tests (evals/test_umt_*.py), so these test the wiring
+around it: the agent has no tool but the UMT solver, the documents and the
+calculator; the solver's report reaches the user word for word without a model
+call; a description the solver cannot read goes back to the model; two solutions
+never overlap; and the deployment ships nothing of the old beam pipeline and
+stays on the cheap settings. No API calls.
 """
 
 import asyncio
+import importlib.util
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -22,24 +26,20 @@ from google.genai import types
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from agent.run_phase1 import RunOutcome  # noqa: E402
 from beam_agent import agent as beam  # noqa: E402
 
 AGENT_DIR = REPO_ROOT / "beam_agent"
-REPORT = (REPO_ROOT / "evals" / "fixtures" / "report_soil_pass.md").read_text()
-GATE = {"passed": True, "checks": [{"name": "equation_equilibrium", "status": "pass", "passed": True, "detail": ""}]}
-VERDICT = {"refuted": False, "checks": [], "reasoning": "", "model": "m"}
-
-
-def fake_pipeline(seen=None):
-    def run_pipeline(brief, out_dir):
-        if seen is not None:
-            seen.append(brief)
-        report = Path(out_dir) / "report.md"
-        report.write_text(REPORT)
-        return RunOutcome(code=0, passed=True, lines=[], report_path=report, gate=GATE, verdict=VERDICT)
-
-    return run_pipeline
+SPEC = importlib.util.spec_from_file_location("agent_platform_deploy", REPO_ROOT / "deploy" / "agent_platform.py")
+deploy = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(deploy)
+BEAM = {
+    "title": "DP600 bar",
+    "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064},
+    "material": {"E": 210e9, "nu": 0.3, "density": 7894},
+    "supports": "simply supported",
+    "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}],
+    "analysis": {"type": "static"},
+}
 
 
 def context(**state):
@@ -53,11 +53,55 @@ def run(coro):
 # ------------------------------------------------------------- the agent
 
 
-def test_the_agent_has_its_report_and_reading_tools_and_the_hand_over():
+def test_the_agent_has_only_the_umt_solver_the_documents_and_the_calculator():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["analyze_brief", "calculate", "read_umt_reference", "search_umt_reference", "show_full_report"]
+    assert names == ["calculate", "read_umt_reference", "search_umt_reference", "solve_umt"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
+
+
+def test_the_old_beam_pipeline_is_gone_from_the_agent():
+    source = (AGENT_DIR / "agent.py").read_text()
+    for gone in ("run_pipeline", "analyze_brief", "show_full_report", "chat_report", "tools.fem", "Galerkin"):
+        assert gone not in source, gone
+
+
+@pytest.mark.parametrize("word", ["Euler", "Bernoulli", "Timoshenko", "ACI", "reinforc", "concrete", "cost analysis"])
+def test_the_instruction_offers_no_other_mechanics(word):
+    rules = beam.INSTRUCTION.split("Contents of the four documents")[0]
+    assert word not in rules
+
+
+def test_the_instruction_forbids_other_mechanics_and_keeps_what_the_documents_say():
+    rules = beam.INSTRUCTION
+    assert "ALL MECHANICS HERE IS UNIFIED MECHANICS THEORY" in rules
+    assert "Do not use, write out or offer Newtonian mechanics" in rules
+    assert "report what the document says" in rules
+
+
+def test_the_instruction_has_the_professors_standing_choices():
+    assert "Phi_c = 0 and sigma_v0 = 0" in beam.INSTRUCTION
+    assert "simply supported" in beam.INSTRUCTION
+
+
+def test_the_instruction_says_to_read_the_values_before_solving():
+    # the gap that had an analysis refuse "take the values from Paper 161"
+    assert "Read the values from the documents first" in beam.INSTRUCTION
+    assert "Do not ask for a value a document gives" in beam.INSTRUCTION
+    assert '"sources"' in beam.INSTRUCTION
+
+
+def test_the_worked_examples_in_the_instruction_solve():
+    # a broken example would teach the model the wrong form
+    examples = [json.loads(line) for line in beam.INSTRUCTION.splitlines() if line.startswith('{"title"')]
+    assert len(examples) == 2
+    for example in examples:
+        assert beam.problem.solve(example)["passed"] is True
+
+
+def test_the_instruction_shows_how_to_describe_a_problem():
+    for words in ('"shape"', '"round bar"', '"analysis"', '"fatigue"', '"parameters"'):
+        assert words in beam.INSTRUCTION, words
 
 
 def test_the_instruction_is_handed_over_as_written():
@@ -68,12 +112,13 @@ def test_the_instruction_is_handed_over_as_written():
     assert r"$\left( \mathbf{\Phi} \right)$" in beam.INSTRUCTION
 
 
-def test_the_instruction_carries_the_contents_of_all_three_documents_and_the_rule_on_memory():
+def test_the_instruction_carries_the_contents_of_all_four_documents_and_the_rule_on_memory():
     assert "Never answer a question about UMT from memory" in beam.INSTRUCTION
     assert "4.2.1 Second Law of Unified Mechanics Theory (" in beam.INSTRUCTION
     assert "4.7.8 Multi-Scale Matching and TSI Evolution (" in beam.INSTRUCTION
     assert "paper-3.7 Comparison between different entropy generation mechanisms (p. 8, " in beam.INSTRUCTION
     assert "note-4 Finite Element Discretization (" in beam.INSTRUCTION
+    assert "fem-6 Finite-element discretization (pp. 4-5, " in beam.INSTRUCTION
 
 
 def test_the_instruction_carries_the_rules_for_answering_from_the_documents():
@@ -88,11 +133,13 @@ def test_the_instruction_carries_the_rules_for_answering_from_the_documents():
         "check that every term has the same units",
         "Where a document's notation departs from standard usage",
         "Section 4.7 of the chapter is a shorter, later version of the FEA note's derivation",
+        "the formulation (sections fem-N) gives the same derivation with numbered equations",
     ):
         assert rule in rules, rule
     # the contents carry the parts of long sections, the printed pages and how to cite each document
     assert "4.3.1-p1 (pp. 21-22)" in rules and "Section 4.2.1, p. 16" in rules
     assert '"Lee & Basaran (2022), Eq. (30), Section 3.7, p. 8"' in rules
+    assert '"Formulation, Eq. (14), Section 6, p. 5"' in rules
 
 
 def test_the_reading_tools_give_the_chapters_second_law_and_the_papers_tsi():
@@ -103,9 +150,8 @@ def test_the_reading_tools_give_the_chapters_second_law_and_the_papers_tsi():
 
 
 def test_the_instruction_allows_only_numbers_from_a_result_a_document_or_the_calculator():
-    assert "Never state a number that did not come from an analysis result" in beam.INSTRUCTION
+    assert "Never state a number that did not come from a solution" in beam.INSTRUCTION
     assert "Do not compute, estimate, convert or round anything in your head" in beam.INSTRUCTION
-    assert "EXACTLY as the user wrote it" in beam.INSTRUCTION
 
 
 def test_the_calculator_tool_does_the_arithmetic():
@@ -114,99 +160,85 @@ def test_the_calculator_tool_does_the_arithmetic():
     assert "error" in beam.calculate("__import__('os')")
 
 
-# --------------------------------------------------------- analyze_brief
+# ------------------------------------------------------------- the solver
 
 
-def test_the_brief_reaches_the_pipeline_untouched(monkeypatch):
-    seen = []
-    monkeypatch.setattr(beam, "run_pipeline", fake_pipeline(seen))
-    brief = "# 25 m beam on soil\n\nE = 30 GPa, k = 1.0e7 N/m^2 ...\n"
-    out = run(beam.analyze_brief(brief, context()))
-    assert seen == [brief]
-    assert out["verified"] is True
+def test_a_description_reaches_the_solver_and_its_report_comes_back():
+    out = run(beam.solve_umt(json.dumps(BEAM)))
+    assert out["passed"] is True
+    assert "Formulation, Eq. (14)" in out["report"] and "0.03" in out["report"]
 
 
-def test_the_summary_and_the_full_report_are_kept_for_the_hand_over(monkeypatch):
-    monkeypatch.setattr(beam, "run_pipeline", fake_pipeline())
-    ctx = context()
-    out = run(beam.analyze_brief("brief", ctx))
-    assert ctx.state[beam.SUMMARY_KEY] == out["summary"]
-    assert out["summary"].startswith("**Verified.**")
-    assert "| Midspan deflection | 3.015 mm downward | x = 12.5 m |" in out["summary"]
-    assert ctx.state[beam.REPORT_KEY] == REPORT
+def test_a_description_the_solver_cannot_read_comes_back_for_the_model_to_correct():
+    out = run(beam.solve_umt(json.dumps({**BEAM, "supports": "welded"})))
+    assert "welded" in out["error"] and "report" not in out
 
 
-def test_a_pipeline_that_raises_gives_a_sentence_not_a_crash(monkeypatch):
-    def broken(brief, out_dir):
-        raise RuntimeError("all orchestrator models failed: 503 UNAVAILABLE")
+def test_a_solver_that_raises_gives_a_sentence_not_a_crash(monkeypatch):
+    def broken(problem):
+        raise MemoryError("out of memory")
 
-    monkeypatch.setattr(beam, "run_pipeline", broken)
-    ctx = context()
-    out = run(beam.analyze_brief("brief", ctx))
-    assert out["verified"] is False
-    assert out["summary"].startswith("**The analysis stopped before it finished.**")
-    assert "503 UNAVAILABLE" in out["summary"]
-    assert ctx.state[beam.SUMMARY_KEY] == out["summary"]
+    monkeypatch.setattr(beam.problem, "solve", broken)
+    out = run(beam.solve_umt("{}"))
+    assert "out of memory" in out["error"]
 
 
-def test_two_analyses_never_overlap(monkeypatch):
+def test_two_solutions_never_overlap(monkeypatch):
     lock = threading.Lock()
     running, most = [0], [0]
 
-    def slow(brief, out_dir):
+    def slow(problem):
         with lock:
             running[0] += 1
             most[0] = max(most[0], running[0])
         time.sleep(0.2)
         with lock:
             running[0] -= 1
-        return fake_pipeline()(brief, out_dir)
+        return {"passed": True, "report": "R"}
 
-    monkeypatch.setattr(beam, "run_pipeline", slow)
+    monkeypatch.setattr(beam.problem, "solve", slow)
 
     async def both():
-        return await asyncio.gather(
-            beam.analyze_brief("a", context()), beam.analyze_brief("b", context())
-        )
+        return await asyncio.gather(beam.solve_umt("a"), beam.solve_umt("b"))
 
-    outs = run(both())
-    assert [o["verified"] for o in outs] == [True, True]
+    assert [o["passed"] for o in run(both())] == [True, True]
     assert most[0] == 1
-
-
-def test_show_full_report_says_whether_there_is_one():
-    assert beam.show_full_report(context()) == {"available": False}
-    assert beam.show_full_report(context(**{beam.REPORT_KEY: "R"})) == {"available": True}
 
 
 # ------------------------------------------------------------- hand over
 
 
-def request_after(name):
-    response = types.FunctionResponse(name=name, response={"ok": True})
-    return LlmRequest(contents=[types.Content(role="user", parts=[types.Part(function_response=response)])])
+def request_after(name, response):
+    part = types.FunctionResponse(name=name, response=response)
+    return LlmRequest(contents=[types.Content(role="user", parts=[types.Part(function_response=part)])])
 
 
-@pytest.mark.parametrize(
-    "tool, key", [("analyze_brief", "beam_summary"), ("show_full_report", "beam_report")]
-)
-def test_after_a_report_tool_the_text_is_handed_over_without_a_model_call(tool, key):
-    ctx = context(beam_summary="SUMMARY 3.015 mm", beam_report="FULL REPORT")
-    response = beam.hand_over_report(callback_context=ctx, llm_request=request_after(tool))
-    assert response is not None
-    assert response.content.parts[0].text == ctx.state[key]
+def test_after_a_solution_the_report_is_handed_over_without_a_model_call():
+    request = request_after("solve_umt", {"passed": True, "report": "**Checked.** 0.0324 mm"})
+    response = beam.hand_over_report(callback_context=context(), llm_request=request)
+    assert response.content.parts[0].text == "**Checked.** 0.0324 mm"
+
+
+def test_a_failed_solution_goes_to_the_professor_too_with_its_warning():
+    request = request_after("solve_umt", {"passed": False, "report": "**NOT VERIFIED: finer mesh failed.**"})
+    response = beam.hand_over_report(callback_context=context(), llm_request=request)
+    assert "NOT VERIFIED" in response.content.parts[0].text
+
+
+def test_an_unreadable_description_goes_back_to_the_model():
+    request = request_after("solve_umt", {"error": "the description needs its supports"})
+    assert beam.hand_over_report(callback_context=context(), llm_request=request) is None
 
 
 def test_an_ordinary_turn_goes_to_the_model():
-    ctx = context(beam_summary="S", beam_report="R")
-    question = LlmRequest(contents=[types.Content(role="user", parts=[types.Part(text="Why is the shear so high?")])])
-    assert beam.hand_over_report(callback_context=ctx, llm_request=question) is None
-    assert beam.hand_over_report(callback_context=ctx, llm_request=LlmRequest(contents=[])) is None
+    question = LlmRequest(contents=[types.Content(role="user", parts=[types.Part(text="Why is the TSI so high?")])])
+    assert beam.hand_over_report(callback_context=context(), llm_request=question) is None
+    assert beam.hand_over_report(callback_context=context(), llm_request=LlmRequest(contents=[])) is None
 
 
-def test_with_no_report_yet_the_model_answers():
-    ctx = context()
-    assert beam.hand_over_report(callback_context=ctx, llm_request=request_after("show_full_report")) is None
+def test_after_any_other_tool_the_model_answers():
+    request = request_after("calculate", {"value": 1.5})
+    assert beam.hand_over_report(callback_context=context(), llm_request=request) is None
 
 
 # ------------------------------------------------------------ deployment
@@ -218,7 +250,43 @@ def test_the_deployment_stays_on_the_cheap_settings():
     assert config["min_instances"] == 0
     assert config["max_instances"] == 1
     assert config["resource_limits"] == {"cpu": "1", "memory": "2Gi"}
-    assert config["extra_packages"] == ["../agent", "../tools"]
+    assert "extra_packages" not in config  # the deploy script stages what ships: see below
+
+
+def test_the_description_of_the_agent_is_not_the_old_one():
+    config = json.loads((AGENT_DIR / ".agent_engine_config.json").read_text())
+    assert "unified mechanics theory" in config["description"].lower()
+    assert "beam analyses" not in config["description"]
+
+
+def test_only_the_umt_code_ships(tmp_path):
+    packages = deploy.stage(tmp_path)
+    assert sorted(Path(p).name for p in packages) == ["agent", "tools"]
+    shipped = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()}
+    for gone in ("tools/fem", "tools/rc_design", "tools/cost", "tools/drawings", "agent/run_phase1.py",
+                 "agent/orchestrator.py", "agent/verifier.py", "agent/gates.py", "agent/chat_report.py"):
+        assert not any(name.startswith(gone) for name in shipped), gone
+    assert not any("__pycache__" in name for name in shipped)
+    assert "tools/umt/problem.py" in shipped and "agent/reference/fem_formulation.md" in shipped
+
+
+def test_the_agent_runs_from_what_ships_alone(tmp_path):
+    # imported outside the repository, so anything left out, or anything of the old code, would show
+    deploy.stage(tmp_path)
+    (tmp_path / "beam_agent").mkdir()
+    (tmp_path / "beam_agent" / "__init__.py").write_text((AGENT_DIR / "__init__.py").read_text())
+    (tmp_path / "beam_agent" / "agent.py").write_text((AGENT_DIR / "agent.py").read_text())
+    probe = (
+        "import sys, json\n"
+        "from beam_agent import agent as a\n"
+        "out = a.problem.solve(%r)\n"
+        "print(json.dumps({'passed': out.get('passed'), 'old': sorted(m for m in sys.modules if m.split('.')[0] in "
+        "('sympy', 'mpmath', 'PyNite') or m.startswith(('tools.fem', 'tools.cost', 'tools.drawings', 'tools.rc_design')))}))\n"
+    ) % json.dumps(BEAM)
+    done = subprocess.run([sys.executable, "-c", probe], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+                          env={"PYTHONPATH": str(tmp_path), "HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == {"passed": True, "old": []}
 
 
 def test_the_deployed_solver_is_the_tested_solver():
@@ -228,8 +296,10 @@ def test_the_deployed_solver_is_the_tested_solver():
         if "==" in line:
             name, pinned = line.split("==")
             pins[name.split("[")[0].lower()] = pinned
-    for package in ("numpy", "scipy", "sympy", "mpmath", "PyNiteFEA", "google-genai", "google-api-core"):
+    for package in ("numpy", "scipy", "google-genai", "google-api-core"):
         assert pins[package.lower()] == version(package), package
+    for gone in ("sympy", "mpmath", "pynitefea", "rich"):  # the old solver's; they would only slow the boot
+        assert gone not in pins, gone
 
 
 # ------------------------------------------------------------- LaTeX repair
@@ -273,6 +343,6 @@ def test_a_reply_reaches_the_playground_with_its_equations_as_text():
 
 
 def test_a_handed_over_report_has_its_equations_as_text():
-    ctx = context(beam_report="Governing equation:\n\n$$E I \\, v'''' + k \\, v = q$$\n\n| Midspan | 3.015 mm |")
-    response = beam.hand_over_report(callback_context=ctx, llm_request=request_after("show_full_report"))
-    assert response.content.parts[0].text == "Governing equation:\n\nE I v′′′′ + k v = q\n\n| Midspan | 3.015 mm |"
+    report = "Solved:\n\n$$K_k d = f$$\n\n| Midspan | 0.0324 mm |"
+    response = beam.hand_over_report(callback_context=context(), llm_request=request_after("solve_umt", {"report": report}))
+    assert response.content.parts[0].text == "Solved:\n\nKₖ d = f\n\n| Midspan | 0.0324 mm |"

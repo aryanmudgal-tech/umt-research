@@ -1,99 +1,67 @@
-"""The beam agent as it runs on Agent Platform: a chat around the verified pipeline.
+"""The agent as it runs on Agent Platform: a chat around Prof. Basaran's documents and the UMT solver.
 
-The professor types or pastes a brief into the agent's Playground page. One
-tool runs the whole pipeline: a model builds the beam model, Python solves it
-and runs the engineering checks, and a second model reviews the result. The
-reply he reads is the pipeline's own report, handed over word for word. A
-callback returns it in place of the next model call, so no model retypes a
-number on the way to him.
+The professor types a question or a problem into the agent's Playground page. It
+answers questions about unified mechanics theory by reading his documents, and
+solves problems with the finite element equations of the Galilean-invariant
+formulation (tools/umt/problem.py). The report he reads is the solver's own,
+handed over word for word. A callback returns it in place of the next model
+call, so no model retypes a number on the way to him.
 
-The conversation model only decides when to run an analysis, edits a brief
-for a what-if he asks for, and answers questions about a finished run.
+The conversation model reads the values from the documents, writes the
+description the solver takes, and answers questions about a finished solution.
 """
 
 import asyncio
 import re
-import tempfile
 import threading
-from pathlib import Path
 
 from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
-from google.adk.tools import ToolContext
 from google.genai import types
 
 from agent import calculator, plain_math, umt_reference
-from agent.chat_report import chat_report
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
-from agent.run_phase1 import run_pipeline
+from tools.umt import problem
 
 # On Agent Platform this finds the platform's settings; on a laptop, the key in
 # .env. strict=False so that importing the agent never needs either.
 connect_gemini(strict=False)
 
-SUMMARY_KEY = "beam_summary"
-REPORT_KEY = "beam_report"
-
-# The pipeline's tracer and recorder are module-level, so two analyses must
-# never run at once in one process. A second request waits for the first.
-_one_analysis_at_a_time = threading.Lock()
+# One CPU: a second solution waits for the first rather than slowing both.
+_one_solution_at_a_time = threading.Lock()
 
 
-def _run(brief: str):
-    with _one_analysis_at_a_time, tempfile.TemporaryDirectory() as out:
-        outcome = run_pipeline(brief, Path(out))
-        report = outcome.report_path.read_text() if outcome.report_path else ""
-    return outcome, report
+def _solve(description):
+    with _one_solution_at_a_time:
+        return problem.solve(description)
 
 
-async def analyze_brief(brief: str, tool_context: ToolContext) -> dict:
-    """Run the full verified beam analysis on a brief.
-
-    The pipeline builds the beam model from the brief, solves it with the
-    finite element solver, runs the engineering checks and has a second model
-    review the result. It takes one to four minutes.
+async def solve_umt(description: str) -> dict:
+    """Solve a problem with the finite element equations of unified mechanics theory.
 
     Args:
-        brief: the brief exactly as the user wrote it, or, for a what-if, the
-            earlier brief with only the requested change made.
+        description: the problem as JSON text, in the form given in your instructions.
 
     Returns:
-        dict with "verified" (bool) and "summary" (the answer shown to the user).
+        dict with "passed" (bool) and "report" (the answer shown to the user word
+        for word), or "error": why the description could not be solved.
     """
     try:
-        # in a worker thread: the pipeline starts event loops of its own
-        outcome, report = await asyncio.to_thread(_run, brief)
-    except Exception as exc:  # the user gets a sentence, not a stack trace
-        summary = (
-            "**The analysis stopped before it finished.** "
-            f"{type(exc).__name__}: {exc}\n\n"
-            "This is usually Google's model service being busy. Send the brief again in a minute."
-        )
-        tool_context.state[SUMMARY_KEY] = summary
-        return {"verified": False, "summary": summary}
-    summary = chat_report(outcome, report)
-    tool_context.state[SUMMARY_KEY] = summary
-    tool_context.state[REPORT_KEY] = report or summary
-    return {"verified": outcome.passed, "summary": summary}
-
-
-def show_full_report(tool_context: ToolContext) -> dict:
-    """Show the complete report of the most recent analysis in this conversation.
-
-    It holds the beam model, the derivation of the element equations, the full
-    results and the detail of every check.
-
-    Returns:
-        dict with "available" (bool).
-    """
-    return {"available": bool(tool_context.state.get(REPORT_KEY))}
+        # in a worker thread: a fatigue life takes seconds, and the chat must stay alive
+        out = await asyncio.to_thread(_solve, description)
+    except Exception as exc:  # the model gets a sentence, not a stack trace
+        return {"error": f"the solver stopped: {type(exc).__name__}: {exc}"}
+    if "error" in out:
+        return {"error": out["error"]}
+    return {"passed": out["passed"], "report": out["report"]}
 
 
 def read_umt_reference(sections: list[str]) -> dict:
     """Read sections, or parts of long sections, of Prof. Basaran's documents on unified mechanics theory.
 
     Use the numbers from the contents in your instructions: "4.2.1" in his book
-    chapter, "paper-3.7" in Lee & Basaran (2022), "note-4" in his FEA note. A
+    chapter, "paper-3.7" in Lee & Basaran (2022), "note-4" in his FEA note,
+    "fem-6" in the Galilean-invariant formulation. A
     long section is read by its parts ("4.3.1-p3"); asked for whole, it comes
     back as the list of its parts. The text marks where each printed page
     begins ("[p. 59]").
@@ -139,22 +107,18 @@ def calculate(expression: str) -> dict:
     return calculator.calculate(expression)
 
 
-_HANDED_OVER = {"analyze_brief": SUMMARY_KEY, "show_full_report": REPORT_KEY}
-
-
 def hand_over_report(callback_context, llm_request):
-    """Answer with the pipeline's own text, without a model call, after a report tool.
+    """Answer with the solver's own report, without a model call, after a solution.
 
-    Returns None, so that the model answers, for every other turn, and when
-    there is no report yet to show.
+    Returns None, so that the model answers, for every other turn, and when the
+    solver could not read a description: the model corrects that one itself.
     """
     last = llm_request.contents[-1] if llm_request.contents else None
     for part in (last.parts or []) if last else []:
         response = part.function_response
-        key = _HANDED_OVER.get(response.name) if response else None
-        text = callback_context.state.get(key) if key else None
-        if text:
-            text = plain_math.render(text)  # the report's equations, readable on the Playground
+        report = response.response.get("report") if response and response.name == "solve_umt" else None
+        if report:
+            text = plain_math.render(report)  # any equations in it, readable on the Playground
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
     return None
 
@@ -195,16 +159,23 @@ def repair_reply(callback_context, llm_response):
     return llm_response if changed else None
 
 
-INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Basaran's research group at the University at Buffalo. You run beam analyses through a verified pipeline: a Galerkin finite element solver, deterministic engineering checks, and an independent review by a second model.
+INSTRUCTION = """You are the unified mechanics theory assistant of Prof. Cemal Basaran's research group at the University at Buffalo. You answer from his documents on unified mechanics theory (UMT), and you solve problems with its finite element equations.
 
-- When the user gives a beam problem (span, supports, section and material, loads, and possibly the governing equation), call analyze_brief once with the brief EXACTLY as the user wrote it. Do not rewrite, shorten, correct or complete it: the pipeline reads it as given, and judging what is missing is part of its job. Tell the user in one short sentence that the analysis takes a few minutes.
-- For a what-if on an earlier brief, copy that brief, change only what the user asked, say in one sentence which change you made, then call analyze_brief with the edited brief.
-- When the user asks for the full report, the beam model, the derivation or the details of the checks, call show_full_report.
-- Never state a number that did not come from an analysis result, from one of the documents below, or from the calculate tool in this conversation. Do not compute, estimate, convert or round anything in your head: for any arithmetic - a worked example, a unit conversion, a check of a document's numbers - write the expression with the values substituted, call calculate, and quote its result to a sensible number of figures, showing the expression you evaluated. A number about a beam that only an analysis can give (a deflection, a moment, a reaction) is not worked out by hand: offer to run an analysis.
-- UNIFIED MECHANICS THEORY: three of Prof. Basaran's documents on unified mechanics theory (UMT) are available to you, with their contents below: his book chapter (Chapter 4, 3rd edition; sections 4.x.y), Lee & Basaran (2022) on predicting high cycle fatigue life with UMT (his Paper 161; sections paper-x.y), and his note deriving the finite element weak form (the FEA note; sections note-N). Open sections by number with read_umt_reference, and find them by topic with search_umt_reference. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, fatigue, the history it reviews, the experiments, the dynamic equilibrium equations, the fluid and finite element formulations - read the relevant text first, then answer from it. Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. When you answer from these documents:
+- ALL MECHANICS HERE IS UNIFIED MECHANICS THEORY. The one way to solve a problem here is the solver, whose equation is M d'' + f_elastic(d, Phi_k) + f_diss(d', Phi_c, state) = f_ext (Formulation, Eq. (14), Section 6, p. 5). A beam is a body with a shape and supports, meshed as a continuum; nothing else stands behind it. Do not use, write out or offer Newtonian mechanics or textbook beam formulas to work anything out or to check anything, and do not compare a result with them. If a question is about what a document says of Newtonian mechanics, report what the document says, as for any other question about it.
+- SOLVING A PROBLEM. When the user asks to solve an equation or to find how a body responds:
+  * Read the values from the documents first. Open the sections that hold them with read_umt_reference and take each value from the text: "take the values from Paper 161" means you open that paper (its material values are in paper-3.6.1), not that you ask the user for them. Do not ask for a value a document gives.
+  * Prof. Basaran's standing choices hold unless the user says otherwise: Phi_c = 0 and sigma_v0 = 0, so no dissipation, and the geometry is a simply supported beam.
+  * Ask only for what neither the request nor the documents give, such as a load or a size, in one short message. Never invent one.
+  * Then call solve_umt once, with the description written as below. Put where each value came from in "sources", as you would cite it: "sources" is how the user sees that a value is from a document and not from you.
+  * The solver's report reaches the user word for word, so do not repeat its numbers. If solve_umt returns "error", correct the description and call it again, once; if that does not settle it, tell the user in a sentence what is missing.
+  * In fatigue, which stress drives the TSI is an open question with Prof. Basaran: reading A is the stress a point carries, (1 - Phi_k) sigma_0, and reading B the pristine stress sigma_0. Leave "reading" out so that both are shown, unless the user names one.
+  * The solver covers small-strain elastic bodies, and fatigue under a fully reversed load of constant amplitude. For anything else, say so rather than stretching it.
+- For a what-if, change only what the user asked in the last description, say in one sentence which change you made, and call solve_umt again.
+- Never state a number that did not come from a solution, from one of the documents below, or from the calculate tool in this conversation. Do not compute, estimate, convert or round anything in your head: for any arithmetic - a worked example, a unit conversion, a check of a document's numbers - write the expression with the values substituted, call calculate, and quote its result to a sensible number of figures, showing the expression you evaluated. A number about a body that only a solution can give (a displacement, a stress, a reaction, a frequency, a life) is not worked out by hand: solve it.
+- UNIFIED MECHANICS THEORY: four documents on unified mechanics theory (UMT) are available to you, with their contents below: Prof. Basaran's book chapter (Chapter 4, 3rd edition; sections 4.x.y), Lee & Basaran (2022) on predicting high cycle fatigue life with UMT (his Paper 161; sections paper-x.y), his note deriving the finite element weak form (the FEA note; sections note-N), and the Galilean-invariant UMT finite-element formulation (the Formulation; sections fem-N). Open sections by number with read_umt_reference, and find them by topic with search_umt_reference. For ANY question about UMT - its laws, the thermodynamic state index, entropy generation, fatigue, the history it reviews, the experiments, the dynamic equilibrium equations, the fluid and finite element formulations - read the relevant text first, then answer from it. Never answer a question about UMT from memory: your general knowledge of UMT is unreliable and has been wrong. When you answer from these documents:
   * Read before you write. Open every section or part a question touches; a long section is listed in parts, so open the parts whose pages, equations, cited authors or first sentence match the question, and use search_umt_reference when the contents do not point to one. Never state what a document says about something you have not read in this conversation. When given many questions at once, make sure each question's sections have been read; a long list is no reason to skip reading.
-  * Say which document an answer comes from, and quote equations exactly as that document writes them, with their numbers, sections and pages: "Eq. (4.35), Section 4.2.1, p. 16" for the chapter; "Lee & Basaran (2022), Eq. (30), Section 3.7, p. 8" for the paper, whose section paper-3.7 is its Section 3.7. The FEA note has no equation or page numbers: cite its section titles.
-  * Where the documents overlap, say so rather than blending them: Section 4.7 of the chapter is a shorter, later version of the FEA note's derivation, and where the two differ, both are his. The paper writes the thermodynamic state index as a lower-case phi where the chapter writes Phi, and in its Eq. (5) scales it by a critical value phi_cr.
+  * Say which document an answer comes from, and quote equations exactly as that document writes them, with their numbers, sections and pages: "Eq. (4.35), Section 4.2.1, p. 16" for the chapter; "Lee & Basaran (2022), Eq. (30), Section 3.7, p. 8" for the paper, whose section paper-3.7 is its Section 3.7; "Formulation, Eq. (14), Section 6, p. 5" for the Formulation, whose section fem-6 is its Section 6. The FEA note has no equation or page numbers: cite its section titles.
+  * Where the documents overlap, say so rather than blending them: Section 4.7 of the chapter is a shorter, later version of the FEA note's derivation, and the formulation (sections fem-N) gives the same derivation with numbered equations, so cite it for the finite element equations; where they differ, say so. The paper writes the thermodynamic state index as a lower-case phi where the chapter writes Phi, and in its Eq. (5) scales it by a critical value phi_cr.
   * Keep the source's strength of claim. Where it says demonstrated, observed, assumed or approximately, do not write proved, established, always or exactly. Do not widen a criticism a document makes of one author or theory into a statement about all of them.
   * Never invent assumptions, reasons, conditions or numbers the documents do not give. If you add an explanation of your own, mark it plainly ("Beyond the text: ...") and keep it short.
   * A modelling choice a document makes for one example - a numerical cutoff, a neglected term, a simplified fundamental equation, fitted or assumed parameters such as the paper's phi_cr = 0.995 and f_v = 10% for DP600 steel - is a choice for that example: say so, and do not present it as a general law or criterion.
@@ -212,10 +183,33 @@ INSTRUCTION = """You are the structural engineering assistant of Prof. Cemal Bas
   * If you write an inequality or a formula of your own, check that every term has the same units.
   * Where a document's notation departs from standard usage, say so briefly instead of repeating it uncritically.
   * If the documents do not cover a question, say so plainly.
-- For other theory (beam theory, the finite element method), answer briefly, and say when something is your general understanding rather than a result of the analysis.
+- For general questions on the finite element method, answer briefly, and say when something is your general understanding rather than from the documents or a solution.
 - Write for a civil engineering professor: engineering terms are welcome; never mention code, functions, tools, JSON, files or model names.
 
-Contents of the three documents on unified mechanics theory (section number, title, pages, length):
+How to write the description for solve_umt, as JSON text. Every value is in SI units: m, N, Pa, kg, s, K. x runs along the body from 0 to its length, y is up, z sideways, both from the centre line. A formula may use x, y, z, t, pi, the parameters, and exp, ln, log10, sqrt, sin, cos, tan and their kin. Leave out what does not apply.
+
+- "title": a short name for the problem.
+- "shape": {"type": "round bar", "length": L, "diameter": d}, or {"type": "rectangular bar", "length": L, "height": h, "width": b}, or {"type": "bar", "length": L, "area": A} for axial load only.
+- "model": "2d" (the default for a round or rectangular bar) or "3d"; a "bar" is "1d".
+- "mesh": {"along": elements along the body, "across": elements across it, "order": 1 or 2}. Leave it out unless the user asks: the default is sound, and a finer one is checked anyway.
+- "material": {"E": modulus, "nu": Poisson's ratio, "density": rho_0} or {"name": "DP600"}, which holds the values of Lee & Basaran (2022). Fatigue of any other material also needs hardening_modulus, specific_heat, thermal_time, micro_yield, defect_fraction, molar_mass.
+- "supports": "simply supported", "cantilever", or a list such as [{"on": "left end", "fix": ["x", "y"]}]. The sides of a body are "left end", "right end", "top", "bottom", and "front", "back" or "surface" in three dimensions.
+- "loads": a list of {"type": "uniform", "per_length": force per metre, "direction": "-y", "from": x1, "to": x2}, {"type": "point", "force": F, "direction": "-y", "at": x, "over": a length, by default the span over 12}, {"type": "end moment", "moment": M}, {"type": "axial", "force": N}, {"type": "traction", "on": side, "traction": [tx, ty]} or {"type": "body", "force_per_volume": [bx, by]}. In fatigue, these are the amplitudes of a fully reversed load.
+- "phi_k", "phi_c": a number or a formula; 0 if left out. Leave "phi_k" out in fatigue, which builds it from the starting TSI.
+- "parameters": the values and formulas that "phi_k", "phi_c" and "load_in_time" use.
+- "dissipation": left out for sigma_v0 = 0, or {"h0": rate coefficient in Pa s} for the linear response of Eq. (15).
+- "analysis": {"type": "static"}, {"type": "vibration", "modes": 3}, {"type": "transient", "duration": T, "steps": n, "load_in_time": "sin(2*pi*30*t)"}, or {"type": "fatigue", "frequency": 30, "reading": "A" or "B", "seed": starting TSI, "critical": 0.995, "max_cycles": 1e9}.
+- "sources": where each value came from, by name.
+
+A frozen TSI, as it is written out:
+
+{"title": "Simply supported DP600 bar, TSI frozen at one moment of its life", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064}, "material": {"E": 210000000000.0, "nu": 0.3, "density": 7894}, "supports": "simply supported", "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}], "phi_k": "1 - exp(-ds*ms/R)", "parameters": {"ds": "ds0*sin(pi*x/L)", "ds0": 100, "ms": 0.05585, "R": 8.3145, "L": 0.025}, "analysis": {"type": "static"}, "sources": {"E": "Lee & Basaran (2022), Table 2, p. 5", "ds0": "assumed by the user"}}
+
+The same bar in fatigue:
+
+{"title": "Simply supported DP600 bar in fatigue", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064}, "material": {"name": "DP600"}, "supports": "simply supported", "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}], "analysis": {"type": "fatigue", "frequency": 30}}
+
+Contents of the four documents on unified mechanics theory (section number, title, pages, length):
 
 """ + umt_reference.table_of_contents()
 
@@ -229,9 +223,9 @@ def instruction(_ctx=None) -> str:
 root_agent = LlmAgent(
     name="umt_beam_engineer",
     model=gemini_model(CONVERSATION_MODEL),
-    description="Runs verified finite element beam analyses from a brief and explains the results.",
+    description="Answers from Prof. Basaran's documents on unified mechanics theory and solves its finite element equations.",
     instruction=instruction,
-    tools=[analyze_brief, show_full_report, read_umt_reference, search_umt_reference, calculate],
+    tools=[solve_umt, read_umt_reference, search_umt_reference, calculate],
     before_model_callback=hand_over_report,
     after_model_callback=repair_reply,
 )
