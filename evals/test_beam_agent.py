@@ -53,10 +53,10 @@ def run(coro):
 # ------------------------------------------------------------- the agent
 
 
-def test_the_agent_has_only_the_umt_solver_the_documents_and_the_calculator():
+def test_the_agent_has_only_the_umt_solver_its_code_the_documents_and_the_calculator():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["calculate", "read_umt_reference", "search_umt_reference", "solve_umt"]
+    assert names == ["calculate", "read_umt_reference", "search_umt_reference", "show_code", "solve_umt"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
@@ -224,6 +224,35 @@ def test_two_solutions_never_overlap(monkeypatch):
     assert most[0] == 1
 
 
+# ------------------------------------------------------------- the code
+
+
+def test_the_model_is_told_what_code_was_shown_but_never_given_it():
+    out = beam.show_code("all")
+    assert out["asked"] == "all" and "tools/umt/fem.py" in out["files"]
+    assert "def stiffness" not in json.dumps(out)
+
+
+def test_a_part_of_the_code_that_does_not_exist_goes_back_to_the_model():
+    out = beam.show_code("the meaning of life")
+    assert "error" in out
+    assert beam.hand_over_report(callback_context=context(), llm_request=request_after("show_code", out)) is None
+
+
+@pytest.mark.parametrize("asked", ["all", "contents", "fem.py", "Eq. (11)", "Body.stiffness"])
+def test_the_code_reaches_the_professor_character_for_character(asked):
+    request = request_after("show_code", beam.show_code(asked))
+    response = beam.hand_over_report(callback_context=context(), llm_request=request)
+    assert response.content.parts[0].text == beam.source_code.show(asked)["text"]
+
+
+def test_the_instruction_hands_over_the_code_and_never_writes_any():
+    rules = beam.INSTRUCTION
+    assert "call show_code" in rules
+    assert 'show_code with "all"' in rules
+    assert "Never write, retype or change code yourself" in rules
+
+
 # ------------------------------------------------------------- hand over
 
 
@@ -280,13 +309,17 @@ def test_the_description_of_the_agent_is_not_the_old_one():
 
 def test_only_the_umt_code_ships(tmp_path):
     packages = deploy.stage(tmp_path)
-    assert sorted(Path(p).name for p in packages) == ["agent", "tools"]
+    assert sorted(Path(p).name for p in packages) == ["agent", "scripts", "tools"]
     shipped = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()}
     for gone in ("tools/fem", "tools/rc_design", "tools/cost", "tools/drawings", "agent/run_phase1.py",
                  "agent/orchestrator.py", "agent/verifier.py", "agent/gates.py", "agent/chat_report.py"):
         assert not any(name.startswith(gone) for name in shipped), gone
     assert not any("__pycache__" in name for name in shipped)
     assert "tools/umt/problem.py" in shipped and "agent/reference/fem_formulation.md" in shipped
+    # the code the professor can ask for is all on the server
+    assert {path for path, _ in beam.source_code.FILES} <= shipped
+    assert "agent/source_code.py" in shipped and not any(name.startswith("scripts/") and name != "scripts/solve_umt.py"
+                                                         for name in shipped)
 
 
 def test_the_agent_runs_from_what_ships_alone(tmp_path):
@@ -299,13 +332,14 @@ def test_the_agent_runs_from_what_ships_alone(tmp_path):
         "import sys, json\n"
         "from beam_agent import agent as a\n"
         "out = a.problem.solve(%r)\n"
-        "print(json.dumps({'passed': out.get('passed'), 'old': sorted(m for m in sys.modules if m.split('.')[0] in "
+        "code = a.source_code.show('all')\n"
+        "print(json.dumps({'passed': out.get('passed'), 'files': len(code['files']), 'old': sorted(m for m in sys.modules if m.split('.')[0] in "
         "('sympy', 'mpmath', 'PyNite') or m.startswith(('tools.fem', 'tools.cost', 'tools.drawings', 'tools.rc_design')))}))\n"
     ) % json.dumps(BEAM)
     done = subprocess.run([sys.executable, "-c", probe], cwd=tmp_path, capture_output=True, text=True, timeout=120,
                           env={"PYTHONPATH": str(tmp_path), "HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
     assert done.returncode == 0, done.stderr[-2000:]
-    assert json.loads(done.stdout.strip().splitlines()[-1]) == {"passed": True, "old": []}
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == {"passed": True, "files": len(beam.source_code.FILES), "old": []}
 
 
 def test_the_deployed_solver_is_the_tested_solver():

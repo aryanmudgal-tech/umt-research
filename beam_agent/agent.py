@@ -20,7 +20,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from agent import calculator, plain_math, umt_reference
+from agent import calculator, plain_math, source_code, umt_reference
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from tools.umt import problem
 
@@ -78,6 +78,24 @@ async def solve_umt(description: str) -> dict:
     return {"passed": out["passed"], "report": out["report"]}
 
 
+def show_code(part: str) -> dict:
+    """Show the user the solver's own code, exactly as it runs: the whole program or a part of it.
+
+    The user sees the code itself, character for character; you are told only what
+    was shown, so do not retype or summarise it.
+
+    Args:
+        part: "all" for the full code of the program; "contents" for its files and
+            where each equation is computed; a file ("fem.py"); an equation of the
+            formulation ("Eq. (11)"); or a function or class by name ("Body.stiffness").
+
+    Returns:
+        dict with "asked", "shown", "files" and "lines", or "error" saying what can be asked for.
+    """
+    out = source_code.summary(source_code.show(part))
+    return out if "error" in out else {"asked": part, **out}
+
+
 def read_umt_reference(sections: list[str]) -> dict:
     """Read sections, or parts of long sections, of Prof. Basaran's documents on unified mechanics theory.
 
@@ -130,17 +148,23 @@ def calculate(expression: str) -> dict:
 
 
 def hand_over_report(callback_context, llm_request):
-    """Answer with the solver's own report, without a model call, after a solution.
+    """Answer with the solver's own report, or its own code, without a model call.
 
     Returns None, so that the model answers, for every other turn, and when the
-    solver could not read a description: the model corrects that one itself.
+    solver could not read a description or the code has no such part: the model
+    corrects that itself.
     """
     last = llm_request.contents[-1] if llm_request.contents else None
     for part in (last.parts or []) if last else []:
         response = part.function_response
-        report = response.response.get("report") if response and response.name == "solve_umt" else None
-        if report:
-            text = plain_math.render(report)  # any equations in it, readable on the Playground
+        if not response or "error" in (response.response or {}):
+            continue
+        text = None
+        if response.name == "solve_umt" and response.response.get("report"):
+            text = plain_math.render(response.response["report"])  # any equations in it, readable on the Playground
+        elif response.name == "show_code":
+            text = source_code.show(response.response["asked"])["text"]  # cut from the files again: never retyped
+        if text:
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
     return None
 
@@ -206,7 +230,8 @@ INSTRUCTION = """You are the unified mechanics theory assistant of Prof. Cemal B
   * Where a document's notation departs from standard usage, say so briefly instead of repeating it uncritically.
   * If the documents do not cover a question, say so plainly.
 - For general questions on the finite element method, answer briefly, and say when something is your general understanding rather than from the documents or a solution.
-- Write for a civil engineering professor: engineering terms are welcome; never mention code, functions, tools, JSON, files or model names.
+- THE SOLVER'S CODE. When the user asks for the code, or for how something is programmed, call show_code: it shows him the code that runs, exactly. For the full code, the whole program, call show_code with "all"; for an overview of the files and of where each equation is computed, "contents"; for one equation, its number, such as "Eq. (11)"; for one file or function, its name. Never write, retype or change code yourself, even when asked to write code: the solver's code is tested and code written afresh here would not be, so offer the part of it that does what he wants. After the code is shown, you may explain it in words if he asks.
+- Write for a civil engineering professor: engineering terms are welcome; never mention functions, tools, JSON, files or model names, except in what show_code shows.
 
 How to write the description for solve_umt, as JSON text. Every value is in SI units: m, N, Pa, kg, s, K. x runs along the body from 0 to its length, y is up, z sideways, both from the centre line. A formula may use x, y, z, t, pi, the parameters, and exp, ln, log10, sqrt, sin, cos, tan and their kin. Leave out what does not apply.
 
@@ -247,7 +272,7 @@ root_agent = LlmAgent(
     model=gemini_model(CONVERSATION_MODEL),
     description="Answers from Prof. Basaran's documents on unified mechanics theory and solves its finite element equations.",
     instruction=instruction,
-    tools=[solve_umt, read_umt_reference, search_umt_reference, calculate],
+    tools=[solve_umt, show_code, read_umt_reference, search_umt_reference, calculate],
     before_model_callback=hand_over_report,
     after_model_callback=repair_reply,
 )

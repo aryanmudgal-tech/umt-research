@@ -41,10 +41,12 @@ SHIPPED = (
     "agent/calculator.py",
     "agent/config.py",
     "agent/plain_math.py",
+    "agent/source_code.py",
     "agent/umt_reference.py",
     "agent/reference",
     "tools/__init__.py",
     "tools/umt",
+    "scripts/solve_umt.py",  # part of the code the professor can ask for
 )
 
 # The deploy builds its container from ADK's template, which starts from Python
@@ -66,7 +68,7 @@ def stage(folder) -> list:
             shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
         else:
             shutil.copy2(source, target)
-    return [str(folder / "agent"), str(folder / "tools")]
+    return [str(folder / "agent"), str(folder / "tools"), str(folder / "scripts")]
 
 
 def cheap_settings_problems(config: dict) -> list:
