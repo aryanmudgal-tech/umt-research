@@ -78,7 +78,10 @@ async def solve_umt(description: str) -> dict:
     return {"passed": out["passed"], "report": out["report"]}
 
 
-def show_code(part: str) -> dict:
+NOTE_LIMIT = 800
+
+
+def show_code(part: str, note: str = "") -> dict:
     """Show the user the solver's own code, exactly as it runs: the whole program or a part of it.
 
     The user sees the code itself, character for character; you are told only what
@@ -87,13 +90,18 @@ def show_code(part: str) -> dict:
     Args:
         part: "all" for the full code of the program; "contents" for its files and
             where each equation is computed; a file ("fem.py"); an equation of the
-            formulation ("Eq. (11)"); or a function or class by name ("Body.stiffness").
+            formulation ("Eq. (11)"); what a part computes ("stiffness matrix"); or
+            a function or class by name ("Body.stiffness").
+        note: one or two sentences shown above the code, in words, with no code in
+            them: for example why this part answers what the user asked.
 
     Returns:
         dict with "asked", "shown", "files" and "lines", or "error" saying what can be asked for.
     """
+    if "```" in note or len(note) > NOTE_LIMIT:
+        return {"error": f"the note must be words only, without code, and under {NOTE_LIMIT} characters"}
     out = source_code.summary(source_code.show(part))
-    return out if "error" in out else {"asked": part, **out}
+    return out if "error" in out else {"asked": part, "note": note, **out}
 
 
 def read_umt_reference(sections: list[str]) -> dict:
@@ -164,6 +172,8 @@ def hand_over_report(callback_context, llm_request):
             text = plain_math.render(response.response["report"])  # any equations in it, readable on the Playground
         elif response.name == "show_code":
             text = source_code.show(response.response["asked"])["text"]  # cut from the files again: never retyped
+            note = (response.response.get("note") or "").strip()
+            text = f"{note}\n\n{text}" if note else text
         if text:
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
     return None
@@ -230,7 +240,8 @@ INSTRUCTION = """You are the unified mechanics theory assistant of Prof. Cemal B
   * Where a document's notation departs from standard usage, say so briefly instead of repeating it uncritically.
   * If the documents do not cover a question, say so plainly.
 - For general questions on the finite element method, answer briefly, and say when something is your general understanding rather than from the documents or a solution.
-- THE SOLVER'S CODE. When the user asks for the code, or for how something is programmed, call show_code: it shows him the code that runs, exactly. For the full code, the whole program, call show_code with "all"; for an overview of the files and of where each equation is computed, "contents"; for one equation, its number, such as "Eq. (11)"; for one file or function, its name. Never write, retype or change code yourself, even when asked to write code: the solver's code is tested and code written afresh here would not be, so offer the part of it that does what he wants. After the code is shown, you may explain it in words if he asks.
+- THE SOLVER'S CODE. When the user asks for the code, or for how something is programmed, call show_code: it shows him the code that runs, exactly, and ends your turn. For the full code, the whole program, call show_code with "all". For a part, ask for exactly that part: its equation number such as "Eq. (11)", what it computes such as "stiffness matrix", or a file or function by name. Use "contents" only when the user asks what the program contains. Never write, retype or change code yourself, even when asked to write code: the solver's code is tested and code written afresh here would not be. Instead show the part of it that does what he asked, with a note of one or two sentences, in words, saying that you give the tested code rather than writing new code and why this part answers him. After the code is shown, you may explain it in words if he asks.
+  """ + source_code.GUIDE + """
 - Write for a civil engineering professor: engineering terms are welcome; never mention functions, tools, JSON, files or model names, except in what show_code shows.
 
 How to write the description for solve_umt, as JSON text. Every value is in SI units: m, N, Pa, kg, s, K. x runs along the body from 0 to its length, y is up, z sideways, both from the centre line. A formula may use x, y, z, t, pi, the parameters, and exp, ln, log10, sqrt, sin, cos, tan and their kin. Leave out what does not apply.

@@ -50,6 +50,30 @@ EQUATIONS = {
     "21": ("KineticSource", "transient"),
 }
 
+# What a request names, mapped to the part that computes it. A live test asked for "the code
+# that computes the stiffness matrix", and the model, not knowing where it was, showed the contents.
+TOPICS = {
+    "mass matrix": "Eq. (9)",
+    "elastic force": "Eq. (10)",
+    "stiffness matrix": "Eq. (11)",
+    "dissipative force": "Eq. (12)",
+    "external force vector": "Eq. (13)",
+    "load vector": "Eq. (13)",
+    "equilibrium equation": "Eq. (14)",
+    "damping matrix": "Eq. (16)",
+    "energy balance": "Eq. (18)",
+    "kinetic tsi evolution": "Eq. (21)",
+    "shape functions": "elements.py",
+    "mesh": "mesh.py",
+    "simple support": "simply_supported",
+    "natural frequencies": "vibration",
+    "time stepping": "transient",
+    "fatigue": "fatigue.py",
+    "entropy generation": "entropy.py",
+    "problem description and report": "problem.py",
+}
+GUIDE = "Parts of the code by what they compute: " + "; ".join(f"{topic}: {part}" for topic, part in TOPICS.items()) + "."
+
 _WHOLE = {"all", "full", "full code", "the full code", "whole", "whole program", "the whole program", "everything",
           "program", "the program", "code", "the code"}
 _CONTENTS = {"contents", "list", "files", "index", "overview", "table of contents"}
@@ -167,6 +191,8 @@ def show(asked):
     """{"text", "files", "what"} for what the professor asked for, or {"error"} saying what can be asked."""
     wanted = str(asked).strip().strip("`").strip().removesuffix("()")
     lower = wanted.lower()
+    if lower.removeprefix("the ") in TOPICS:
+        return show(TOPICS[lower.removeprefix("the ")])
     if lower in _CONTENTS:
         return {"text": _contents(), "files": [], "what": "the contents of the program"}
     if lower in _WHOLE:

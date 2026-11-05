@@ -154,6 +154,30 @@ def test_an_equation_comes_back_as_the_code_that_computes_it(asked, names):
         assert code == exact_lines(path, first, last)
 
 
+@pytest.mark.parametrize("asked, names", [
+    ("the stiffness matrix", ["Body.stiffness"]),
+    ("mass matrix", ["Body.mass"]),
+    ("Damping matrix", ["Body.damping"]),
+    ("external force vector", ["Body.body_force", "Body.traction"]),
+])
+def test_a_part_can_be_asked_for_by_what_it_computes(asked, names):
+    assert [name for name, *_ in function_blocks(sc.show(asked)["text"])] == names
+
+
+def test_a_topic_can_give_a_whole_file():
+    assert sc.show("shape functions")["files"] == ["tools/umt/elements.py"]
+
+
+def test_every_topic_points_at_real_code():
+    for topic, part in sc.TOPICS.items():
+        assert "error" not in sc.show(part), topic
+
+
+def test_the_guide_names_each_topic_and_where_it_is():
+    for topic, part in sc.TOPICS.items():
+        assert f"{topic}: {part}" in sc.GUIDE
+
+
 def test_every_equation_in_the_map_points_at_real_code():
     for number, names in sc.EQUATIONS.items():
         for name in names:
