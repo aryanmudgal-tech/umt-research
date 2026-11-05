@@ -87,4 +87,9 @@ is no longer the professor's interface and is due to be removed.
   A skipped check is never counted as a pass.
 - A value cited to a document must be printed in that document, or the solver refuses
   it and the model corrects it (`umt_reference.cited_value_is_printed`).
+- Asked for code, the agent hands over the solver's own files, whole or a part, cut
+  from the files and passed on character for character (`agent/source_code.py`). It
+  never writes new code: asked to, it shows the tested part with a fixed sentence
+  saying why. The model writes nothing above the code; a note it wrote, tried live,
+  got the physics wrong.
 - Reports are preliminary engineering for research and teaching — not a sealed design.
