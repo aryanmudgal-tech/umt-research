@@ -246,16 +246,17 @@ def test_the_code_reaches_the_professor_character_for_character(asked):
     assert response.content.parts[0].text == beam.source_code.show(asked)["text"]
 
 
-def test_a_short_note_from_the_model_may_stand_above_the_code():
-    out = beam.show_code("Eq. (9)", note="The mass matrix of a two-node bar comes from the general code, Eq. (9):")
+def test_asked_to_write_code_the_professor_is_told_why_he_gets_the_tested_code():
+    # a model-written note, tried live, called K_k a tangent stiffness weakened by Phi_c: only fixed words go out
+    out = beam.show_code("Eq. (9)", instead_of_new_code=True)
     response = beam.hand_over_report(callback_context=context(), llm_request=request_after("show_code", out))
-    text = response.content.parts[0].text
-    assert text == "The mass matrix of a two-node bar comes from the general code, Eq. (9):\n\n" + beam.source_code.show("Eq. (9)")["text"]
+    assert response.content.parts[0].text == beam.INSTEAD_OF_NEW_CODE + "\n\n" + beam.source_code.show("Eq. (9)")["text"]
 
 
-@pytest.mark.parametrize("note", ["```python\ndef mass(): pass\n```", "x" * 801])
-def test_a_note_that_is_code_or_too_long_goes_back_to_the_model(note):
-    assert "error" in beam.show_code("Eq. (9)", note=note)
+def test_the_model_cannot_write_anything_above_the_code():
+    import inspect
+
+    assert list(inspect.signature(beam.show_code).parameters) == ["part", "instead_of_new_code"]
 
 
 def test_the_instruction_lists_what_each_part_of_the_code_computes():
@@ -268,6 +269,7 @@ def test_the_instruction_hands_over_the_code_and_never_writes_any():
     assert "call show_code" in rules
     assert 'show_code with "all"' in rules
     assert "Never write, retype or change code yourself" in rules
+    assert "instead_of_new_code" in rules
 
 
 # ------------------------------------------------------------- hand over
