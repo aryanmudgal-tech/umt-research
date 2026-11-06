@@ -77,6 +77,20 @@ def test_fatigue_draws_each_reading_and_the_tsi_against_cycles(tmp_path):
     assert "largest_tsi_against_cycles.png" in names
 
 
+def test_every_picture_is_named_by_what_it_shows(tmp_path):
+    # the server draws with this too, and names each picture in its links by these words
+    out = plot.problem.solve({**BAR, "analysis": {"type": "fatigue", "frequency": 30, "max_cycles": 1000}})
+    saved = plot.draw_all(out["fields"], "DP600 bar", tmp_path)
+    shown = [what for what, _ in saved]
+    assert shown[:2] == ["TSI, reading A, over the body", "TSI, reading A, along the span"]
+    assert shown[-1] == "largest TSI against cycles"
+    assert len(shown) == 2 * len(out["fields"]["maps"]) + 1
+    assert sorted(path.name for _, path in saved) == pictures(tmp_path)
+    vibration = plot.problem.solve({**BAR, "material": {"E": 210e9, "nu": 0.3, "density": 7894},
+                                    "analysis": {"type": "vibration", "modes": 1}})
+    assert plot.draw_all(vibration["fields"], "DP600 bar", tmp_path / "none") == []
+
+
 def test_an_analysis_with_nothing_over_the_body_says_so_and_draws_nothing(tmp_path):
     done = draw(tmp_path, {**BAR, "material": {"E": 210e9, "nu": 0.3, "density": 7894},
                            "analysis": {"type": "vibration", "modes": 1}})

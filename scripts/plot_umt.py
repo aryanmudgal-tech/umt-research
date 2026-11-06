@@ -149,6 +149,18 @@ def draw_history(fields, title, folder):
     return _save(figure, _file(folder, "largest TSI against cycles"))
 
 
+def draw_all(fields, title, folder):
+    """Every picture of a solution, saved in folder: [(what it shows, path)], or [] if it keeps nothing to draw."""
+    saved = []
+    for name in fields["maps"]:
+        saved.append((f"{name}, over the body", draw_map(fields, name, f"{title}\n{name}", folder)))
+        saved.append((f"{name}, along the span", draw_along(fields, name, f"{title}\n{name}, along the span", folder)))
+    if fields["histories"]:
+        history = draw_history(fields, f"{title}\nlargest TSI against cycles", folder)
+        saved.append(("largest TSI against cycles", history))
+    return saved
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
@@ -168,14 +180,8 @@ def main() -> int:
     folder = Path(sys.argv[2]) if len(sys.argv) == 3 else description.parent / "plots"
     folder.mkdir(parents=True, exist_ok=True)
     title = json.loads(text).get("title") or "UMT finite element solution"
-    saved = []
-    for name in fields["maps"]:
-        saved.append(draw_map(fields, name, f"{title}\n{name}", folder))
-        saved.append(draw_along(fields, name, f"{title}\n{name}, along the span", folder))
-    if fields["histories"]:
-        saved.append(draw_history(fields, f"{title}\nlargest TSI against cycles", folder))
     print("\nPictures saved:")
-    for path in saved:
+    for _, path in draw_all(fields, title, folder):
         print(f"  {path}")
     if not out["passed"]:
         print("\nNOT VERIFIED: these pictures show a result that failed a check in the report above.")
