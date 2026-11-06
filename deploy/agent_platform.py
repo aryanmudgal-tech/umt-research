@@ -47,6 +47,7 @@ SHIPPED = (
     "tools/__init__.py",
     "tools/umt",
     "scripts/solve_umt.py",  # part of the code the professor can ask for
+    "scripts/plot_umt.py",  # handed over to him as text; the server never runs it, so needs no matplotlib
 )
 
 # The deploy builds its container from ADK's template, which starts from Python

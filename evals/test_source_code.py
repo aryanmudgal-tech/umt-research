@@ -97,7 +97,49 @@ def test_the_full_code_rebuilt_from_the_chat_text_solves_a_problem(tmp_path):
 def test_the_full_code_says_how_to_run_it():
     text = sc.show("all")["text"]
     assert "pip install" in text and "numpy" in text and "scipy" in text
-    assert "python scripts/solve_umt.py problem.json" in text
+    assert f"matplotlib=={sc.MATPLOTLIB}" in text
+    assert "python scripts/solve_umt.py problem.json" in text and "python scripts/plot_umt.py problem.json" in text
+
+
+# ------------------------------------------------------------- the code that draws a problem
+
+
+def test_the_matplotlib_named_is_the_one_the_drawing_code_was_tested_with():
+    from importlib.metadata import version
+
+    assert sc.MATPLOTLIB == version("matplotlib")
+
+
+def test_the_drawing_code_comes_whole_with_the_problem_written_out():
+    out = sc.plot(json.dumps(PROBLEM))
+    assert out["files"] == ["scripts/plot_umt.py"]
+    assert dict(blocks(out["text"])) == {"scripts/plot_umt.py": (REPO / "scripts/plot_umt.py").read_text()}
+    written = re.search(r"\(problem\.json\):\n\n```text\n(.*?)\n```", out["text"], re.S).group(1)
+    assert json.loads(written) == PROBLEM
+    assert f"matplotlib=={sc.MATPLOTLIB}" in out["text"] and "python scripts/plot_umt.py problem.json" in out["text"]
+
+
+def test_the_drawing_code_and_its_problem_copied_out_of_the_chat_draw_it(tmp_path):
+    for path, code in blocks(sc.show("all")["text"]) + blocks(sc.plot(PROBLEM)["text"]):
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(code)
+    written = re.search(r"\(problem\.json\):\n\n```text\n(.*?)\n```", sc.plot(PROBLEM)["text"], re.S).group(1)
+    (tmp_path / "problem.json").write_text(written)
+    done = subprocess.run([sys.executable, "scripts/plot_umt.py", "problem.json"], cwd=tmp_path,
+                          capture_output=True, text=True, timeout=300, env={"PATH": "/usr/bin:/bin"})
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert "Checked" in done.stdout
+    assert len(list((tmp_path / "plots").glob("*.png"))) == 4
+
+
+@pytest.mark.parametrize("description", ["{not json", "[1, 2]", json.dumps({"title": "```python"})])
+def test_a_description_that_cannot_be_written_out_is_not_handed_over(description):
+    assert "error" in sc.plot(description)
+
+
+def test_asked_for_plots_the_contents_point_at_the_drawing_code():
+    assert sc.show("plots")["files"] == ["scripts/plot_umt.py"]
 
 
 @pytest.mark.parametrize("asked", ["fem.py", "tools/umt/fem.py", "fem", "FEM.PY"])

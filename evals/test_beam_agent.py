@@ -337,8 +337,8 @@ def test_only_the_umt_code_ships(tmp_path):
     assert "tools/umt/problem.py" in shipped and "agent/reference/fem_formulation.md" in shipped
     # the code the professor can ask for is all on the server
     assert {path for path, _ in beam.source_code.FILES} <= shipped
-    assert "agent/source_code.py" in shipped and not any(name.startswith("scripts/") and name != "scripts/solve_umt.py"
-                                                         for name in shipped)
+    scripts = {name for name in shipped if name.startswith("scripts/")}
+    assert "agent/source_code.py" in shipped and scripts == {"scripts/solve_umt.py", "scripts/plot_umt.py"}
 
 
 def test_the_agent_runs_from_what_ships_alone(tmp_path):
@@ -352,13 +352,15 @@ def test_the_agent_runs_from_what_ships_alone(tmp_path):
         "from beam_agent import agent as a\n"
         "out = a.problem.solve(%r)\n"
         "code = a.source_code.show('all')\n"
-        "print(json.dumps({'passed': out.get('passed'), 'files': len(code['files']), 'old': sorted(m for m in sys.modules if m.split('.')[0] in "
-        "('sympy', 'mpmath', 'PyNite') or m.startswith(('tools.fem', 'tools.cost', 'tools.drawings', 'tools.rc_design')))}))\n"
-    ) % json.dumps(BEAM)
+        "drawing = a.source_code.plot(%r)\n"
+        "print(json.dumps({'passed': out.get('passed'), 'files': len(code['files']), 'drawing': drawing['files'], 'old': sorted(m for m in sys.modules if m.split('.')[0] in "
+        "('sympy', 'mpmath', 'PyNite', 'matplotlib') or m.startswith(('tools.fem', 'tools.cost', 'tools.drawings', 'tools.rc_design')))}))\n"
+    ) % (json.dumps(BEAM), json.dumps(BEAM))
     done = subprocess.run([sys.executable, "-c", probe], cwd=tmp_path, capture_output=True, text=True, timeout=120,
                           env={"PYTHONPATH": str(tmp_path), "HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
     assert done.returncode == 0, done.stderr[-2000:]
-    assert json.loads(done.stdout.strip().splitlines()[-1]) == {"passed": True, "files": len(beam.source_code.FILES), "old": []}
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == {
+        "passed": True, "files": len(beam.source_code.FILES), "drawing": ["scripts/plot_umt.py"], "old": []}
 
 
 def test_the_deployed_solver_is_the_tested_solver():

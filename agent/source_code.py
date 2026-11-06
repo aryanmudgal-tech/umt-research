@@ -7,11 +7,13 @@ reads is what runs: no model writes or retypes code. Asked to write new code, th
 agent offers this instead, because code written afresh in a chat has never been
 tested.
 
-show() returns the text for the chat and the files it came from. summary() is all
-the conversation model is told: it never holds the code, so it cannot retype it.
+show() returns the text for the chat and the files it came from; plot() the code
+that draws a problem, with that problem written out for it. summary() is all the
+conversation model is told: it never holds the code, so it cannot retype it.
 """
 
 import ast
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -33,7 +35,12 @@ FILES = (
                              "of Lee & Basaran (2022)"),
     ("tools/umt/problem.py", "one problem from its description to a checked report"),
     ("scripts/solve_umt.py", "runs a description saved in a file"),
+    ("scripts/plot_umt.py", "draws the TSI and the stress of a problem as pictures; needs matplotlib as well"),
 )
+PLOTTING = "scripts/plot_umt.py"
+# The server has no matplotlib, since it draws nothing, so the version the drawing code was tested
+# with is written here; a test holds it to the one installed where the tests run.
+MATPLOTLIB = "3.11.1"
 
 # Where each numbered equation of the formulation is computed.
 EQUATIONS = {
@@ -71,6 +78,7 @@ TOPICS = {
     "fatigue": "fatigue.py",
     "entropy generation": "entropy.py",
     "problem description and report": "problem.py",
+    "plots": "plot_umt.py",
 }
 GUIDE = "Parts of the code by what they compute: " + "; ".join(f"{topic}: {part}" for topic, part in TOPICS.items()) + "."
 
@@ -165,8 +173,9 @@ def _whole():
         f"**The full code of the UMT finite element program**: {len(FILES)} files, {total:,} lines, exactly as it "
         "runs on the server.",
         "",
-        f"To run it: install Python 3.12, then `pip install numpy=={numpy_version} scipy=={scipy_version}`. Save each "
-        "file below under its path, keeping the folders. Write a problem in a file problem.json, for example",
+        f"To run it: install Python 3.12, then `pip install numpy=={numpy_version} scipy=={scipy_version} "
+        f"matplotlib=={MATPLOTLIB}`. Save each file below under its path, keeping the folders. Write a problem in a "
+        "file problem.json, for example",
         "",
         "```text\n" + _EXAMPLE + "\n```",
         "",
@@ -174,7 +183,8 @@ def _whole():
         "",
         "```text\npython scripts/solve_umt.py problem.json\n```",
         "",
-        "Every option a description can have is listed at the top of tools/umt/problem.py.",
+        "or, to draw its TSI and stress as well, `python scripts/plot_umt.py problem.json`, which saves the pictures "
+        "in a folder named plots. Every option a description can have is listed at the top of tools/umt/problem.py.",
     ]
     return "\n".join(head) + "\n\n" + "\n\n".join(_file_block(path, description) for path, description in FILES)
 
@@ -223,6 +233,42 @@ def show(asked):
                          f"({files}), an equation by number, or a function or class by its name."}
     return {"text": "\n\n".join(_definition_block(*d) for d in found), "files": sorted({d[1] for d in found}),
             "what": ", ".join(d[0] for d in found)}
+
+
+def plot(description):
+    """{"text", "files", "what"}: the drawing code with one problem written out for it, or {"error"}.
+
+    The Playground shows no pictures, so the professor draws them on his computer:
+    the problem is the description the agent solved, and the code is the file itself.
+    """
+    try:
+        described = json.loads(description) if isinstance(description, str) else description
+    except json.JSONDecodeError as exc:
+        return {"error": f"the description could not be read: {exc}"}
+    if not isinstance(described, dict):
+        return {"error": "the description must be a set of named values"}
+    written = json.dumps(described, indent=2, ensure_ascii=False)
+    if "```" in written:
+        return {"error": "a description cannot hold three backquotes in a row"}
+    numpy_version, scipy_version = _versions()
+    head = [
+        "**Code that draws this problem**: the TSI and the stress over the body and along the span, and in fatigue "
+        "the largest TSI against cycles and seconds. This chat cannot show pictures, so the code below draws them "
+        "on your computer, after solving the problem again with the same solver and the same checks.",
+        "",
+        "1. It runs with the program: if you do not have the program yet, ask for the full code. Save the file "
+        f"below as {PLOTTING}, beside scripts/solve_umt.py.",
+        f"2. Install the libraries: `pip install numpy=={numpy_version} scipy=={scipy_version} matplotlib=={MATPLOTLIB}`.",
+        "3. Save the problem below as problem.json, in the folder that holds tools and scripts.",
+        f"4. From that folder, run `python {PLOTTING} problem.json`. It prints the report and saves the pictures "
+        "as PNG files in a folder named plots.",
+        "",
+        "**The problem, as the solver reads it** (problem.json):",
+        "",
+        "```text\n" + written + "\n```",
+    ]
+    return {"text": "\n".join(head) + "\n\n" + _file_block(PLOTTING, dict(FILES)[PLOTTING]), "files": [PLOTTING],
+            "what": "the code that draws the problem, with the problem"}
 
 
 def summary(out):
