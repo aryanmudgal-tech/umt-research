@@ -43,6 +43,7 @@ branch `main`). This directory is the repository root.
 .venv/bin/python -m pytest evals/ -q                        # full offline suite, no API calls
 .venv/bin/python agent/run_phase1.py                        # live run: brief -> verified report
 .venv/bin/python scripts/solve_umt.py problem.json          # one UMT problem, offline, no model calls
+.venv/bin/python scripts/plot_umt.py problem.json           # the same, with its TSI and stress drawn into plots/
 .venv/bin/python -m web.demo --port 8765                    # the website with a replayed run
 .venv/bin/uvicorn web.app:create_app --factory --port 8080  # the website, live
 ```
@@ -92,4 +93,9 @@ is no longer the professor's interface and is due to be removed.
   never writes new code: asked to, it shows the tested part with a fixed sentence
   saying why. The model writes nothing above the code; a note it wrote, tried live,
   got the physics wrong.
+- The Playground cannot show pictures. Asked for a plot, the agent hands over
+  `scripts/plot_umt.py` with the problem written out (`source_code.plot`), and the
+  professor draws it on his computer. A distribution is read from the report's
+  "Along the span" table, never filled in: on 2026-11-06, with no such table, the
+  model invented a TSI and stress profile along a beam from a linear moment.
 - Reports are preliminary engineering for research and teaching — not a sealed design.
