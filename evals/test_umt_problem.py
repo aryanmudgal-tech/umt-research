@@ -377,6 +377,16 @@ def test_fatigue_keeps_the_tsi_and_stress_of_every_point_and_the_tsi_against_cyc
         assert f"Largest TSI, reading {reading}" in out["report"]
 
 
+def test_the_supports_and_a_load_position_read_from_a_figure_say_so_in_the_report():
+    # tried live: the model cited "the figure" for both, and the report credited them to the request
+    out = P.solve(beam(loads=[{"type": "point", "force": 500, "direction": "-y", "at": L / 2}],
+                       sources={"at": "the figure", "supports": "the figure", "force": "the request"}))
+    assert "**Supports:** simply supported (from the figure)." in out["report"]
+    assert re.search(r"^\| Load: point \| .* \| force: the request; at: the figure \|$", out["report"], re.M)
+    plain = P.solve(beam())["report"]
+    assert "**Supports:** simply supported." in plain and "| Load: uniform |" in plain and "| the request |" in plain
+
+
 def test_a_description_can_be_checked_without_solving_it():
     assert P.check(beam()) is None
     assert P.check(json.dumps(beam(material={"name": "DP600"}, analysis=FATIGUE))) is None

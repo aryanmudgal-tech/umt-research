@@ -749,11 +749,14 @@ def _values_table(model):
         ]
     for load in described.get("loads") or []:
         words = ", ".join(f"{k} {v}" for k, v in load.items() if k != "type")
-        rows.append((f"Load: {load.get('type')}", words, str(load.get("type"))))
+        rows.append((f"Load: {load.get('type')}", words, load))
     material = described.get("material") or {}
     held, exceptions = _HELD_IN.get(material.get("name"), (None, {}))
 
     def origin(key):
+        if isinstance(key, dict):  # a load: the source of its type, or of each of its values that has one
+            named = [f"{k}: {sources[k]}" for k in key if k != "type" and k in sources]
+            return sources.get(str(key.get("type"))) or "; ".join(named) or "the request"
         if key in sources:
             return sources[key]
         if held and key in _MATERIAL_KEYS and key not in material:
@@ -789,8 +792,11 @@ def _report(model, analysis, results, checks, notes, passed):
     else:
         failed = ", ".join(c["name"] for c in checks if c["status"] == "fail")
         lines.append(f"**NOT VERIFIED: {failed} failed. Do not rely on these numbers.**")
+    supports = model.described.get("supports")
+    supported_from = (model.described.get("sources") or {}).get("supports")
     lines += ["", f"**Solved:** {_solved_equation(model, analysis)}",
-              f"**Supports:** {model.described.get('supports') if isinstance(model.described.get('supports'), str) else 'as listed'}.",
+              f"**Supports:** {supports if isinstance(supports, str) else 'as listed'}"
+              + (f" (from {supported_from})." if supported_from else "."),
               f"**Mesh:** {model.division.describe()}; {model.body.ndof:,} unknowns.", ""]
     if analysis == "fatigue":
         lines += ["**Driving stress of each reading.** " + "; ".join(READING_WORDS.values()) + ".", ""]
