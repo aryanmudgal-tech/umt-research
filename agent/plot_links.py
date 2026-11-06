@@ -2,9 +2,8 @@
 
 The Playground shows only text, so the agent solves the problem again, draws it
 with the drawing code he can ask for (scripts/plot_umt.py), and saves the
-pictures in a Cloud Storage bucket of his project. A link opens a picture in a
-browser signed in to a Google account with access to that project, and for no
-one else: the bucket is not public.
+pictures in a Cloud Storage bucket of his project. A link opens a picture for
+his Google account, and for no one else: the bucket is not public.
 
 pictures() returns what the chat is told, text() the words he reads: the links
 are written here, so no model retypes one.
@@ -25,8 +24,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DRAWING = ROOT / "scripts" / "plot_umt.py"
 PROJECT = "gen-lang-client-0841593868"
 BUCKET = f"umt-plots-{PROJECT}"
-# opens for a signed-in account that may read the bucket, never for anyone else
-LINK = "https://storage.cloud.google.com/{bucket}/{name}"
+# The account that owns the project. A browser with several accounts signed in opens a storage
+# link with the first of them, and was refused (2026-11-06); naming his account opens it with his.
+ACCOUNT = "cemalbasaran1@gmail.com"
+LINK = "https://storage.cloud.google.com/{bucket}/{name}?authuser={account}"
 
 
 @lru_cache(maxsize=1)
@@ -75,7 +76,7 @@ def pictures(description, upload=None):
             for shows, path in saved:
                 name = f"{folder}/{path.name}"
                 upload(path, name)
-                found.append({"shows": shows, "link": LINK.format(bucket=BUCKET, name=name)})
+                found.append({"shows": shows, "link": LINK.format(bucket=BUCKET, name=name, account=ACCOUNT)})
         except Exception as exc:  # the model gets a sentence, and offers the code instead
             return {"error": f"the pictures were drawn but could not be saved for the user to open: "
                              f"{type(exc).__name__}: {exc}"}
@@ -86,8 +87,8 @@ def text(out):
     """The words and links the professor reads, fixed: no model writes them."""
     lines = [
         f"**Pictures of this problem**: {out['title']}. The solver solved it again, with the same checks, and "
-        "drew it. Each link opens one picture in a browser signed in to a Google account with access to this "
-        "agent's Google Cloud project; the pictures are not public.",
+        f"drew it. Each link opens one picture for the Google account of this agent's project, {ACCOUNT}; "
+        "the pictures are not public.",
         "",
     ]
     lines += [f"{number}. {picture['shows']}: {picture['link']}" for number, picture in enumerate(out["pictures"], 1)]

@@ -48,8 +48,9 @@ def test_each_picture_is_saved_in_the_bucket_and_linked_by_what_it_shows():
     assert set(bucket.saved.values()) == {PNG}
     folder = re.escape("https://storage.cloud.google.com/umt-plots-gen-lang-client-0841593868/")
     for picture in out["pictures"]:
-        name = re.fullmatch(folder + r"(\d{4}-\d\d-\d\d/\d{6}-dp600-bar-[0-9a-f]{8}/[a-z0-9_]+\.png)",
-                            picture["link"]).group(1)
+        # named for his account: a browser with several signed in would otherwise open it with the first
+        name = re.fullmatch(folder + r"(\d{4}-\d\d-\d\d/\d{6}-dp600-bar-[0-9a-f]{8}/[a-z0-9_]+\.png)"
+                            + re.escape("?authuser=cemalbasaran1@gmail.com"), picture["link"]).group(1)
         assert name in bucket.saved
 
 
@@ -72,6 +73,7 @@ def test_the_words_around_the_links_are_fixed_and_every_link_is_on_its_own_line(
     out = plot_links.pictures(BAR, upload=Bucket())
     words = plot_links.text(out)
     assert words.startswith("**Pictures of this problem**: DP600 bar.")
+    assert "for the Google account of this agent's project, cemalbasaran1@gmail.com" in words
     assert "the pictures are not public" in words
     for number, picture in enumerate(out["pictures"], 1):
         assert f"\n{number}. {picture['shows']}: {picture['link']}" in words
