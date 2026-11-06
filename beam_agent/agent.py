@@ -6,9 +6,10 @@ solves problems with the finite element equations of the Galilean-invariant
 formulation (tools/umt/problem.py). The report he reads is the solver's own,
 handed over word for word. A callback returns it in place of the next model
 call, so no model retypes a number on the way to him. The same goes for the
-solver's code and for the code that draws a problem: the Playground shows no
-pictures, so he draws them on his computer. A picture he sends reaches the model
-as it is, which reads it.
+solver's code and for pictures: the Playground shows no pictures, so the server
+draws them and he opens them by links, or he takes the code that draws them and
+runs it on his computer. A picture he sends reaches the model as it is, which
+reads it.
 
 The conversation model reads the values from the documents, writes the
 description the solver takes, and answers questions about a finished solution.
@@ -23,7 +24,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from agent import calculator, plain_math, source_code, umt_reference
+from agent import calculator, plain_math, plot_links, source_code, umt_reference
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from tools.umt import problem
 
@@ -136,6 +137,36 @@ def plot_code(description: str) -> dict:
     return {"description": description, **source_code.summary(out)}
 
 
+def _draw(description):
+    with _one_solution_at_a_time:
+        return plot_links.pictures(description)
+
+
+async def plot_pictures(description: str) -> dict:
+    """Draw the TSI and the stress of a problem, and give the user a link that opens each picture.
+
+    The solver solves the problem again, with the same checks, and draws it: the
+    TSI and the stress over the body and along the span, and in fatigue the
+    largest TSI against cycles. He sees a link to each picture, and your turn
+    ends; do not retype the links.
+
+    Args:
+        description: the problem as JSON text, in the form given in your
+            instructions: the one last solved, unless the user asked for another.
+
+    Returns:
+        dict with "title", "passed" and "pictures" (what each shows and its link),
+        or "error" saying why there are none.
+    """
+    wrong = _miscited(description)
+    if wrong:
+        return {"error": "these values are not printed in the documents cited for them: " + "; ".join(wrong) + "."}
+    try:
+        return await asyncio.to_thread(_draw, description)
+    except Exception as exc:  # the model gets a sentence, not a stack trace
+        return {"error": f"the pictures could not be drawn: {type(exc).__name__}: {exc}"}
+
+
 def read_umt_reference(sections: list[str]) -> dict:
     """Read sections, or parts of long sections, of Prof. Basaran's documents on unified mechanics theory.
 
@@ -188,7 +219,7 @@ def calculate(expression: str) -> dict:
 
 
 def hand_over_report(callback_context, llm_request):
-    """Answer with the solver's own report, its own code, or its drawing code, without a model call.
+    """Answer with the solver's own report, its own code, its drawing code or its pictures, without a model call.
 
     Returns None, so that the model answers, for every other turn, and when the
     solver could not read a description or the code has no such part: the model
@@ -208,6 +239,8 @@ def hand_over_report(callback_context, llm_request):
                 text = f"{INSTEAD_OF_NEW_CODE}\n\n{text}"
         elif response.name == "plot_code":
             text = source_code.plot(response.response["description"])["text"]
+        elif response.name == "plot_pictures":
+            text = plot_links.text(response.response)
         if text:
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
     return None
@@ -276,7 +309,7 @@ INSTRUCTION = """You are the unified mechanics theory assistant of Prof. Cemal B
 - For general questions on the finite element method, answer briefly, and say when something is your general understanding rather than from the documents or a solution.
 - THE SOLVER'S CODE. When the user asks for the code, or for how something is programmed, call show_code: it shows him the code that runs, exactly, and ends your turn. For the full code, the whole program, call show_code with "all". For a part, ask for exactly that part: its equation number such as "Eq. (11)", what it computes such as "stiffness matrix", or a file or function by name. Use "contents" only when the user asks what the program contains. Never write, retype or change code yourself, even when asked to write code: the solver's code is tested and code written afresh here would not be. Instead show the part of it that does what he asked, with instead_of_new_code set to true, which tells him why. After the code is shown, you may explain it in words if he asks, from the code and the documents.
   """ + source_code.GUIDE + """
-- PLOTS. This chat cannot show pictures, and you cannot draw one. When the user asks to plot, draw or map a result - the TSI or the stress over the body, along the span, or against time - call plot_code with the description of that problem, the one last solved unless he asks for another: he gets the tested code that draws it, with the problem written out for it, and your turn ends. Never draw a plot, a map or a profile of a result with text characters.
+- PLOTS. You cannot draw a picture yourself. When the user asks to plot, draw or map a result - the TSI or the stress over the body, along the span, or against time - call plot_pictures with the description of that problem, the one last solved unless he asks for another: the solver draws it and he gets a link that opens each picture, and your turn ends. When he asks for the code that draws them, call plot_code instead: he gets the tested code with the problem written out for it. If plot_pictures returns an error, tell him in a sentence why there are no pictures, and offer the code. Never draw a plot, a map or a profile of a result with text characters.
 - A distribution - along the span, over the section, or in time - comes only from a solution: quote the "Along the span" table of its report. Never fill in values between its rows, and never work one out from a rule of your own, such as a stress taken as proportional to the distance from a support.
 - PICTURES FROM THE USER. When the user sends a picture - the figure of a problem, a sketch, a photographed page - read from it what the problem needs: the shape and its sizes, the supports, the loads, where they act and which way. Say in a few short lines what you read from it. If the picture leaves anything unclear, ask about that before solving; never guess a value it does not show. In "sources", give a value read from his picture as "the figure".
 - Write for a civil engineering professor: engineering terms are welcome; never mention functions, tools, JSON, files or model names, except in what show_code and plot_code show.
@@ -320,7 +353,7 @@ root_agent = LlmAgent(
     model=gemini_model(CONVERSATION_MODEL),
     description="Answers from Prof. Basaran's documents on unified mechanics theory and solves its finite element equations.",
     instruction=instruction,
-    tools=[solve_umt, show_code, plot_code, read_umt_reference, search_umt_reference, calculate],
+    tools=[solve_umt, show_code, plot_code, plot_pictures, read_umt_reference, search_umt_reference, calculate],
     before_model_callback=hand_over_report,
     after_model_callback=repair_reply,
 )

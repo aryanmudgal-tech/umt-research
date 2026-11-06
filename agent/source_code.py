@@ -38,8 +38,8 @@ FILES = (
     ("scripts/plot_umt.py", "draws the TSI and the stress of a problem as pictures; needs matplotlib as well"),
 )
 PLOTTING = "scripts/plot_umt.py"
-# The server has no matplotlib, since it draws nothing, so the version the drawing code was tested
-# with is written here; a test holds it to the one installed where the tests run.
+# The version the drawing code was tested with, which the server draws with too (beam_agent/requirements.txt);
+# a test holds it to the one installed where the tests run.
 MATPLOTLIB = "3.11.1"
 
 # Where each numbered equation of the formulation is computed.

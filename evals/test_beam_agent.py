@@ -56,7 +56,8 @@ def run(coro):
 def test_the_agent_has_only_the_umt_solver_its_code_the_documents_and_the_calculator():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["calculate", "plot_code", "read_umt_reference", "search_umt_reference", "show_code", "solve_umt"]
+    assert names == ["calculate", "plot_code", "plot_pictures", "read_umt_reference", "search_umt_reference",
+                     "show_code", "solve_umt"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
@@ -295,9 +296,42 @@ def test_a_plot_of_a_problem_that_cannot_be_set_up_goes_back_to_the_model(descri
     assert beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_code", out)) is None
 
 
-def test_the_instruction_sends_plots_to_the_drawing_code_and_never_draws_or_fills_in_a_distribution():
+def test_asked_for_pictures_the_professor_gets_the_links_exactly(monkeypatch):
+    saved = []
+    monkeypatch.setattr(beam.plot_links, "_cloud_storage", lambda: lambda path, name: saved.append(name))
+    out = run(beam.plot_pictures(json.dumps(BEAM)))
+    assert out["passed"] is True and len(out["pictures"]) == len(saved) == 4
+    response = beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_pictures", out))
+    assert response.content.parts[0].text == beam.plot_links.text(out)
+    for name in saved:
+        assert f"https://storage.cloud.google.com/{beam.plot_links.BUCKET}/{name}" in response.content.parts[0].text
+
+
+@pytest.mark.parametrize("described, words", [
+    ({**BEAM, "supports": "welded"}, "welded"),
+    ({**BEAM, "analysis": {"type": "vibration"}}, "nothing to draw"),
+    ({**BEAM, "parameters": {"ms": 0.05585}, "sources": {"ms": "Chapter 4, Table 4.1, p. 81"}}, "not printed"),
+])
+def test_no_pictures_goes_back_to_the_model_with_the_reason(monkeypatch, described, words):
+    monkeypatch.setattr(beam.plot_links, "_cloud_storage", lambda: lambda path, name: None)
+    out = run(beam.plot_pictures(json.dumps(described)))
+    assert words in out["error"]
+    assert beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_pictures", out)) is None
+
+
+def test_pictures_that_cannot_be_saved_go_back_to_the_model(monkeypatch):
+    def refused():
+        raise PermissionError("403")
+
+    monkeypatch.setattr(beam.plot_links, "_cloud_storage", refused)
+    out = run(beam.plot_pictures(json.dumps(BEAM)))
+    assert "could not be saved" in out["error"]
+    assert beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_pictures", out)) is None
+
+
+def test_the_instruction_sends_plots_to_the_pictures_or_the_drawing_code_and_never_draws_or_fills_in_a_distribution():
     rules = beam.INSTRUCTION
-    assert "call plot_code" in rules
+    assert "call plot_pictures" in rules and "call plot_code instead" in rules and "offer the code" in rules
     assert "Never draw a plot, a map or a profile of a result with text characters" in rules
     assert '"Along the span" table' in rules and "Never fill in values between its rows" in rules
     assert "except in what show_code and plot_code show" in rules
@@ -404,14 +438,20 @@ def test_the_agent_runs_from_what_ships_alone(tmp_path):
         "out = a.problem.solve(%r)\n"
         "code = a.source_code.show('all')\n"
         "drawing = a.source_code.plot(%r)\n"
-        "print(json.dumps({'passed': out.get('passed'), 'files': len(code['files']), 'drawing': drawing['files'], 'old': sorted(m for m in sys.modules if m.split('.')[0] in "
-        "('sympy', 'mpmath', 'PyNite', 'matplotlib') or m.startswith(('tools.fem', 'tools.cost', 'tools.drawings', 'tools.rc_design')))}))\n"
-    ) % (json.dumps(BEAM), json.dumps(BEAM))
+        "old = sorted(m for m in sys.modules if m.split('.')[0] in ('sympy', 'mpmath', 'PyNite', 'matplotlib') "
+        "or m.startswith(('tools.fem', 'tools.cost', 'tools.drawings', 'tools.rc_design')))\n"
+        "saved = []\n"
+        "pictures = a.plot_links.pictures(%r, upload=lambda path, name: saved.append(open(path, 'rb').read(8)))\n"
+        "print(json.dumps({'passed': out.get('passed'), 'files': len(code['files']), 'drawing': drawing['files'], "
+        "'old': old, 'pictures': len(pictures['pictures']), 'png': sorted(set(s.hex() for s in saved))}))\n"
+    ) % (json.dumps(BEAM), json.dumps(BEAM), json.dumps(BEAM))
     done = subprocess.run([sys.executable, "-c", probe], cwd=tmp_path, capture_output=True, text=True, timeout=120,
                           env={"PYTHONPATH": str(tmp_path), "HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
     assert done.returncode == 0, done.stderr[-2000:]
+    # matplotlib is loaded only when a picture is asked for, and the server draws from what ships
     assert json.loads(done.stdout.strip().splitlines()[-1]) == {
-        "passed": True, "files": len(beam.source_code.FILES), "drawing": ["scripts/plot_umt.py"], "old": []}
+        "passed": True, "files": len(beam.source_code.FILES), "drawing": ["scripts/plot_umt.py"], "old": [],
+        "pictures": 4, "png": ["89504e470d0a1a0a"]}
 
 
 def test_the_deployed_solver_is_the_tested_solver():
@@ -421,7 +461,7 @@ def test_the_deployed_solver_is_the_tested_solver():
         if "==" in line:
             name, pinned = line.split("==")
             pins[name.split("[")[0].lower()] = pinned
-    for package in ("numpy", "scipy", "google-genai", "google-api-core"):
+    for package in ("numpy", "scipy", "google-genai", "google-api-core", "matplotlib", "google-cloud-storage"):
         assert pins[package.lower()] == version(package), package
     for gone in ("sympy", "mpmath", "pynitefea", "rich"):  # the old solver's; they would only slow the boot
         assert gone not in pins, gone

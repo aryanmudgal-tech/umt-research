@@ -4,6 +4,9 @@
 numpy==2.5.2
 scipy==1.18.1
 httpx==0.28.1
+# the server draws the professor's pictures and saves them in his Cloud Storage
+matplotlib==3.11.1
+google-cloud-storage==3.16.0
 python-dotenv==1.2.3
 google-genai==2.22.0
 google-cloud-aiplatform[agent_engines]==2.6.0

@@ -41,13 +41,14 @@ SHIPPED = (
     "agent/calculator.py",
     "agent/config.py",
     "agent/plain_math.py",
+    "agent/plot_links.py",
     "agent/source_code.py",
     "agent/umt_reference.py",
     "agent/reference",
     "tools/__init__.py",
     "tools/umt",
     "scripts/solve_umt.py",  # part of the code the professor can ask for
-    "scripts/plot_umt.py",  # handed over to him as text; the server never runs it, so needs no matplotlib
+    "scripts/plot_umt.py",  # handed over to him as text, and the server draws his pictures with it
 )
 
 # The deploy builds its container from ADK's template, which starts from Python
