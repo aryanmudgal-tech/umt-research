@@ -2,7 +2,8 @@
 
 solve() takes a description, as a dict or JSON text, and returns a report written
 here in Python, so that no model retypes a number, with every check it passed or
-failed. A description that cannot be solved comes back as {"error": sentence}.
+failed, and the stress and TSI at every Gauss point for scripts/plot_umt.py to draw.
+A description that cannot be solved comes back as {"error": sentence}.
 
     {
       "title":    "DP600 bar, frozen TSI",
@@ -76,6 +77,7 @@ MESH_DISPLACEMENT = 0.01  # how much a finer mesh may move the result
 MESH_STRESS = 0.02  # a peak stress wanders by about 1 % as the Gauss points shift against the surface
 MESH_FATIGUE_STRESS = 0.01  # tighter, because a fatigue life answers strongly to the stress
 BALANCE = 1e-8  # of the largest force or energy in it
+SPAN_STATIONS = 11  # the report's table along the span: x = 0, L/10, ..., L
 
 
 class ProblemError(ValueError):
@@ -117,6 +119,21 @@ def evaluate(text, names, parameters=None, _open=()):
 
 def _even(number):
     return 2 * max(1, math.ceil(number / 2))
+
+
+def along_the_span(points, values, length, stations=SPAN_STATIONS):
+    """[(x, the largest value at the Gauss points within half a station spacing of x)] at evenly spaced stations.
+
+    The stretches cover the whole body, so the largest of these is the largest anywhere.
+    """
+    half = 0.5 * length / (stations - 1)
+    found = []
+    for x in np.linspace(0.0, length, stations):
+        distance = np.abs(points[:, 0] - x)
+        # a point on the edge of two stretches belongs to both, whichever way its rounding fell
+        reach = max(half, distance.min()) + 1e-9 * length
+        found.append((float(x), float(values[distance <= reach].max())))
+    return found
 
 
 def _number(mapping, key, where):
@@ -271,6 +288,9 @@ class Model:
         self.body = fem.Body(grid, elastic, section)
         self.supports = self._supports(described.get("supports"))
         self.time_function = None
+        # what a solution leaves for pictures: values at every Gauss point ("maps"), the largest TSI
+        # against cycles ("histories"), and the columns of the report's table along the span
+        self.fields = {"maps": {}, "histories": {}, "along": []}
 
     def _supports(self, described):
         body, sets = self.body, self.body.mesh.sets
@@ -441,6 +461,10 @@ def _newtons(value):
     return f"{value / 1e3:.4g} kN" if abs(value) >= 1e3 else f"{value:.4g} N"
 
 
+def _tsi(value):
+    return f"{value:.3g}"
+
+
 def _status(ok):
     return "pass" if ok else "fail"
 
@@ -514,6 +538,12 @@ def _static(model, checks, results, notes):
     _result(results, "largest carried stress", float(carried.max()), _mpa(float(carried.max())))
     _result(results, "largest structural TSI", float(solved.phi_k.max()), f"{solved.phi_k.max():.4g}")
     _reaction_results(model, solved, results)
+    model.fields["maps"].update({"carried stress (equivalent)": carried,
+                                 "axial stress σxx": model.body.carried_stress(solved.d, phi_k)[:, 0]})
+    model.fields["along"] = [("Largest carried stress", carried, _mpa)]
+    if described.get("phi_k") not in (None, 0, 0.0):  # without a TSI the pristine stress is the carried one
+        model.fields["maps"].update({"pristine stress (equivalent)": pristine, "TSI": solved.phi_k})
+        model.fields["along"].append(("Largest TSI", solved.phi_k, _tsi))
     _rigid_checks(model, checks, phi_k=phi_k)
     _equilibrium_check(model, force, solved, checks)
     if model.macro_yield and carried.max() > model.macro_yield:
@@ -591,6 +621,8 @@ def _fatigue(model, checks, results, notes):
     force = model.force()
     options = dict(max_cycles=float(analysis.get("max_cycles", 1e9)), max_seconds=FATIGUE_SECONDS)
     runs = {}
+    model.fields["frequency"] = frequency
+    stresses = []
     for reading in readings:
         source = fatigue.MicroPlasticSource(
             material, reading, seed=analysis.get("seed"), critical=float(analysis.get("critical", entropy.PAPER_CRITICAL)),
@@ -598,6 +630,13 @@ def _fatigue(model, checks, results, notes):
         )
         run = fatigue.fatigue(model.body, force, model.supports, source, frequency, **options)
         runs[reading] = run
+        index, carried = run["final"]["phi_k"], model.body.equivalent_stress(run["final"]["carried"])
+        model.fields["maps"][f"TSI, reading {reading}"] = index
+        model.fields["maps"][f"carried stress amplitude (equivalent), reading {reading}"] = carried
+        model.fields["histories"][f"largest TSI, reading {reading}"] = (
+            np.array([h["cycles"] for h in run["history"]]), np.array([h["max_index"] for h in run["history"]]))
+        model.fields["along"].append((f"Largest TSI, reading {reading}", index, _tsi))
+        stresses.append((f"Largest carried stress at the end, reading {reading}", carried, _mpa))
         last = run["history"][-1]
         life = run["cycles_to_failure"]
         shown = f"{life:,.0f} cycles" if life is not None else f"no crack ({run['run_out_reason']})"
@@ -616,6 +655,7 @@ def _fatigue(model, checks, results, notes):
         if run["beyond_yield"]:
             notes.append(f"Under reading {reading} the driving stress passes the macroscopic yield stress, "
                          "where the paper's elastic assumption ends.")
+    model.fields["along"] += stresses
     if any(isinstance(load, dict) and load.get("type") == "end moment" for load in described.get("loads", [])):
         notes.append("End moments are held as a fixed pattern of stress on the end sections, which cannot shed load "
                      "as the TSI rises, so the TSI right at the ends depends on the mesh; trust the span, not the ends.")
@@ -725,6 +765,22 @@ def _values_table(model):
     return lines
 
 
+def _span_table(model):
+    """The values along the span, so that a distribution is read from the solution and never filled in."""
+    columns = model.fields["along"]
+    if not columns:
+        return []
+    length = model.shape.length
+    found = [along_the_span(model.body.points, values, length) for _, values, _ in columns]
+    half = 0.5 * length / (SPAN_STATIONS - 1)
+    lines = ["", f"**Along the span**: at each station, the largest value over the section within {_mm(half)} "
+             "either side.", "", "| x | " + " | ".join(name for name, _, _ in columns) + " |",
+             "|---" * (len(columns) + 1) + "|"]
+    for k, (x, _) in enumerate(found[0]):
+        lines.append(f"| {_mm(x)} | " + " | ".join(show(at[k][1]) for (_, _, show), at in zip(columns, found)) + " |")
+    return lines
+
+
 def _report(model, analysis, results, checks, notes, passed):
     title = model.described.get("title") or "UMT finite element solution"
     lines = [f"**{title}**", ""]
@@ -740,6 +796,7 @@ def _report(model, analysis, results, checks, notes, passed):
         lines += ["**Driving stress of each reading.** " + "; ".join(READING_WORDS.values()) + ".", ""]
     lines += ["**Results**", "", "| Quantity | Value |", "|---|---|"]
     lines += [f"| {r['name'][0].upper() + r['name'][1:]} | {r['shown']} |" for r in results]
+    lines += _span_table(model)
     lines += ["", "**Values used**", ""] + _values_table(model)
     lines += ["", "**Checks**", "", "| Check | Status | Detail |", "|---|---|---|"]
     lines += [f"| {c['name'][0].upper() + c['name'][1:]} | {c['status'].upper()} | {c['detail']} |" for c in checks]
@@ -748,21 +805,27 @@ def _report(model, analysis, results, checks, notes, passed):
     return "\n".join(lines)
 
 
-def _solve(described):
+def _build(described):
     analysis = (described.get("analysis") or {}).get("type", "static")
     solver = _ANALYSES.get(analysis)
     if solver is None:
         raise ProblemError(f"unknown analysis {analysis!r}: use {', '.join(_ANALYSES)}")
     shape = Shape.read(described.get("shape"))
     division = Division.read(shape, described.get("model", shape.default_model()), described.get("mesh"))
-    model = Model(described, division)
+    return analysis, solver, division, Model(described, division)
+
+
+def _solve(described):
+    analysis, solver, division, model = _build(described)
     checks, results, notes = [], [], []
     first = solver(model, checks, results, notes)
     _mesh_check(described, division, first, solver, checks)
     checks.append({"name": "independent review by a second model", "status": "skipped",
                    "detail": "SKIPPED: this result has not been reviewed by a second model"})
     passed = not any(c["status"] == "fail" for c in checks)
-    return {"passed": passed, "results": results, "checks": checks, "notes": notes,
+    fields = {"points": model.body.points, "length": model.shape.length,
+              **{name: value for name, value in model.fields.items() if name != "along"}}
+    return {"passed": passed, "results": results, "checks": checks, "notes": notes, "fields": fields,
             "report": _report(model, analysis, results, checks, notes, passed)}
 
 
@@ -778,15 +841,45 @@ def cited_values(described):
     return found
 
 
-def solve(problem):
-    """Solve a description, a dict or JSON text. Returns the report and its checks, or {"error": sentence}."""
+_UNSOLVABLE = (ProblemError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RuntimeError)
+
+
+def _read(problem):
     try:
         described = json.loads(problem) if isinstance(problem, str) else problem
     except json.JSONDecodeError as exc:
-        return {"error": f"the description could not be read: {exc}"}
+        raise ProblemError(f"the description could not be read: {exc}") from exc
     if not isinstance(described, dict):
-        return {"error": "the description must be a set of named values"}
+        raise ProblemError("the description must be a set of named values")
+    return described
+
+
+def solve(problem):
+    """Solve a description, a dict or JSON text.
+
+    Returns the report, its checks and results, and "fields" for pictures: "points" (the
+    Gauss points), "maps" (values at each of them), "histories" (the largest TSI against
+    cycles, in fatigue) and "frequency"; or {"error": sentence}.
+    """
     try:
-        return _solve(described)
-    except (ProblemError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RuntimeError) as exc:
+        return _solve(_read(problem))
+    except _UNSOLVABLE as exc:
         return {"error": str(exc)}
+
+
+def check(problem):
+    """None if a description can be set up as written, else the sentence why not.
+
+    It builds the mesh, the supports and the loads, and solves nothing, so it takes
+    a moment where a fatigue life can take minutes.
+    """
+    try:
+        described = _read(problem)
+        analysis, _, _, model = _build(described)
+        model.force()
+        if analysis == "fatigue":
+            model.entropy_material()
+            _number(described["analysis"], "frequency", "a fatigue analysis")
+    except _UNSOLVABLE as exc:
+        return str(exc)
+    return None

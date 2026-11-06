@@ -7,10 +7,12 @@ no result may reach the professor without its checks. No API calls.
 
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -310,6 +312,78 @@ def test_fatigue_under_end_moments_warns_about_the_ends():
     out = P.solve(beam(material={"name": "DP600"}, loads=[{"type": "end moment", "moment": 7.72}],
                        analysis={**FATIGUE, "reading": "B"}))
     assert "end" in " ".join(out["notes"]).lower()
+
+
+# ------------------------------------------------------------- along the span, and the values for pictures
+
+
+def test_along_the_span_takes_the_largest_value_within_half_a_station_spacing():
+    points = np.array([[0.0], [0.04], [0.06], [0.5], [1.0]])
+    values = np.array([1.0, 3.0, 2.0, 7.0, 5.0])
+    found = P.along_the_span(points, values, 1.0)
+    assert [x for x, _ in found] == pytest.approx([k / 10 for k in range(11)])
+    at = [v for _, v in found]
+    assert at[0] == 3.0  # 0 and 0.04 lie within 0.05 of the end
+    assert at[1] == 2.0
+    assert at[2] == 2.0  # nothing within 0.05: the nearest point stands for it
+    assert at[5] == 7.0 and at[10] == 5.0
+
+
+def test_a_point_on_the_edge_of_two_stretches_counts_in_both():
+    points = np.array([[0.0], [0.05 * (1 + 1e-15)], [0.95]])
+    at = [v for _, v in P.along_the_span(points, np.array([1.0, 4.0, 1.0]), 1.0)]
+    assert at[0] == 4.0 and at[1] == 4.0
+
+
+def test_the_report_gives_the_stress_along_the_span_and_its_largest_is_the_largest_anywhere():
+    out = P.solve(beam())
+    report = out["report"]
+    table = report[report.index("**Along the span**"):report.index("**Values used**")]
+    assert len(re.findall(r"^\| [\d.]+ mm \|", table, re.M)) == P.SPAN_STATIONS
+    stress = out["fields"]["maps"]["carried stress (equivalent)"]
+    along = [v for _, v in P.along_the_span(out["fields"]["points"], stress, L)]
+    assert max(along) == value(out, "largest carried stress")
+
+
+def test_a_symmetric_beam_gives_a_symmetric_table_along_the_span():
+    out = P.solve(beam(shape={"type": "rectangular bar", "length": 7.0, "height": 0.3, "width": 0.3},
+                       loads=[{"type": "point", "force": 75000, "direction": "-y", "at": 3.5}]))
+    rows = re.findall(r"^\| ([\d.]+) mm \| ([\d.]+) MPa \|$", out["report"], re.M)
+    assert [v for _, v in rows] == [v for _, v in rows][::-1]
+
+
+def test_a_static_solution_keeps_its_stress_at_every_point_and_its_tsi_when_there_is_one():
+    plain = P.solve(beam())["fields"]
+    assert set(plain["maps"]) == {"carried stress (equivalent)", "axial stress σxx"}
+    assert all(len(v) == len(plain["points"]) for v in plain["maps"].values())
+    assert plain["maps"]["axial stress σxx"].min() < 0 < plain["maps"]["axial stress σxx"].max()  # bending
+    worn = P.solve(beam(phi_k=0.2))
+    assert set(worn["fields"]["maps"]) == {"carried stress (equivalent)", "axial stress σxx",
+                                          "pristine stress (equivalent)", "TSI"}
+    assert "Largest TSI" in worn["report"]
+
+
+def test_fatigue_keeps_the_tsi_and_stress_of_every_point_and_the_tsi_against_cycles():
+    out = P.solve(beam(material={"name": "DP600"}, analysis={**FATIGUE, "max_cycles": 1000}))
+    fields = out["fields"]
+    assert fields["frequency"] == 30
+    for reading in ("A", "B"):
+        index = fields["maps"][f"TSI, reading {reading}"]
+        assert index.shape == (len(fields["points"]),)
+        assert index.max() == value(out, f"largest TSI, reading {reading}")
+        cycles, largest = fields["histories"][f"largest TSI, reading {reading}"]
+        assert cycles[0] == 0 and cycles[-1] == 1000 and largest[-1] == index.max()
+        assert f"carried stress amplitude (equivalent), reading {reading}" in fields["maps"]
+        assert f"Largest TSI, reading {reading}" in out["report"]
+
+
+def test_a_description_can_be_checked_without_solving_it():
+    assert P.check(beam()) is None
+    assert P.check(json.dumps(beam(material={"name": "DP600"}, analysis=FATIGUE))) is None
+    assert "welded" in P.check(beam(supports="welded"))
+    assert "frequency" in P.check(beam(material={"name": "DP600"}, analysis={"type": "fatigue"}))
+    assert "micro_yield" in P.check(beam(analysis=FATIGUE))
+    assert "could not be read" in P.check("{not json")
 
 
 # ------------------------------------------------------------- from the command line
