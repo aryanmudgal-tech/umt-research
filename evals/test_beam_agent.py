@@ -56,7 +56,7 @@ def run(coro):
 def test_the_agent_has_only_the_umt_solver_its_code_the_documents_and_the_calculator():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["calculate", "read_umt_reference", "search_umt_reference", "show_code", "solve_umt"]
+    assert names == ["calculate", "plot_code", "read_umt_reference", "search_umt_reference", "show_code", "solve_umt"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
@@ -270,6 +270,57 @@ def test_the_instruction_hands_over_the_code_and_never_writes_any():
     assert 'show_code with "all"' in rules
     assert "Never write, retype or change code yourself" in rules
     assert "instead_of_new_code" in rules
+
+
+# ------------------------------------------------------------- plots and pictures
+
+
+def test_asked_for_a_plot_the_professor_gets_the_drawing_code_and_his_problem_exactly():
+    out = beam.plot_code(json.dumps(BEAM))
+    assert out["files"] == ["scripts/plot_umt.py"]
+    assert "def draw_map" not in json.dumps(out)  # the model is told what was shown, never given the code
+    response = beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_code", out))
+    assert response.content.parts[0].text == beam.source_code.plot(json.dumps(BEAM))["text"]
+    assert (REPO_ROOT / "scripts/plot_umt.py").read_text() in response.content.parts[0].text
+
+
+@pytest.mark.parametrize("described, words", [
+    ({**BEAM, "supports": "welded"}, "welded"),
+    ({**BEAM, "analysis": {"type": "fatigue", "frequency": 30}}, "micro_yield"),
+    ({**BEAM, "parameters": {"ms": 0.05585}, "sources": {"ms": "Chapter 4, Table 4.1, p. 81"}}, "not printed"),
+])
+def test_a_plot_of_a_problem_that_cannot_be_set_up_goes_back_to_the_model(described, words):
+    out = beam.plot_code(json.dumps(described))
+    assert words in out["error"]
+    assert beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_code", out)) is None
+
+
+def test_the_instruction_sends_plots_to_the_drawing_code_and_never_draws_or_fills_in_a_distribution():
+    rules = beam.INSTRUCTION
+    assert "call plot_code" in rules
+    assert "Never draw a plot, a map or a profile of a result with text characters" in rules
+    assert '"Along the span" table' in rules and "Never fill in values between its rows" in rules
+    assert "except in what show_code and plot_code show" in rules
+
+
+def test_a_picture_from_the_professor_goes_to_the_model_with_his_words():
+    figure = types.Part(inline_data=types.Blob(mime_type="image/png", data=b"\x89PNG\r\n\x1a\n"))
+    request = LlmRequest(contents=[types.Content(role="user", parts=[types.Part(text="Solve the beam shown."), figure])])
+    assert beam.hand_over_report(callback_context=context(), llm_request=request) is None
+    assert request.contents[0].parts[1].inline_data.mime_type == "image/png"  # left as it came
+
+
+def test_the_instruction_says_how_to_read_a_picture():
+    rules = beam.INSTRUCTION
+    assert "PICTURES FROM THE USER" in rules
+    assert "never guess a value it does not show" in rules
+    assert '"the figure"' in rules
+
+
+def test_a_value_read_from_a_picture_is_not_taken_for_a_document():
+    described = {**BEAM, "sources": {"length": "the figure"}}
+    assert beam._miscited(json.dumps(described)) == []
+    assert beam.problem.solve(described)["passed"] is True
 
 
 # ------------------------------------------------------------- hand over
