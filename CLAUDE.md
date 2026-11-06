@@ -93,7 +93,11 @@ is no longer the professor's interface and is due to be removed.
   never writes new code: asked to, it shows the tested part with a fixed sentence
   saying why. The model writes nothing above the code; a note it wrote, tried live,
   got the physics wrong.
-- The Playground cannot show pictures. Asked for a plot, the agent hands over
+- The Playground cannot show pictures. Asked for a plot, the agent solves the problem
+  again on the server, draws it with `scripts/plot_umt.py`, saves the PNGs in the
+  bucket `umt-plots-gen-lang-client-0841593868` and hands over a link to each
+  (`agent/plot_links.py`). The links open only for a signed-in account with access
+  to the project; the bucket is not public. Asked for the code, it hands over
   `scripts/plot_umt.py` with the problem written out (`source_code.plot`), and the
   professor draws it on his computer. A distribution is read from the report's
   "Along the span" table, never filled in: on 2026-11-06, with no such table, the
