@@ -8,8 +8,9 @@ handed over word for word. A callback returns it in place of the next model
 call, so no model retypes a number on the way to him. The same goes for the
 solver's code and for pictures: the Playground shows no pictures, so the server
 draws them and he opens them by links, or he takes the code that draws them and
-runs it on his computer. A picture he sends reaches the model as it is, which
-reads it.
+runs it on his computer. A picture he sends, or a picture or document he opens
+from a Google Drive folder he shared with the agent, reaches the model as it is,
+which reads it.
 
 The conversation model reads the values from the documents, writes the
 description the solver takes, and answers questions about a finished solution.
@@ -24,7 +25,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from agent import calculator, plain_math, plot_links, source_code, umt_reference
+from agent import calculator, drive_files, plain_math, plot_links, source_code, umt_reference
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from tools.umt import problem
 
@@ -165,6 +166,41 @@ async def plot_pictures(description: str) -> dict:
         return await asyncio.to_thread(_draw, description)
     except Exception as exc:  # the model gets a sentence, not a stack trace
         return {"error": f"the pictures could not be drawn: {type(exc).__name__}: {exc}"}
+
+
+async def open_drive_folder(link: str) -> dict:
+    """See what is in a Google Drive folder the user shared with you: the name, id and kind of each file.
+
+    Args:
+        link: the folder's link, as the user pasted it.
+
+    Returns:
+        dict with "folder" and "files", each with "name", "id", "kind" and
+        "modified", or "error" saying why it could not be opened.
+    """
+    try:
+        return await asyncio.to_thread(drive_files.list_folder, link)
+    except Exception as exc:  # the model gets a sentence, not a stack trace
+        return {"error": f"Google Drive could not be reached: {type(exc).__name__}: {exc}"}
+
+
+async def open_drive_file(file: str) -> dict:
+    """Open a picture or document from the user's Google Drive, and see it.
+
+    You see the file itself: a picture or a PDF as it is, a Google Doc, Slides or
+    Sheet as a PDF with its pictures, and a Word file as its text and pictures.
+
+    Args:
+        file: the file's link, or its id from open_drive_folder.
+
+    Returns:
+        dict with "opened" (its name) and "kind", with the file for you to see,
+        or "error" saying why it could not be opened.
+    """
+    try:
+        return await asyncio.to_thread(drive_files.open_file, file)
+    except Exception as exc:  # the model gets a sentence, not a stack trace
+        return {"error": f"Google Drive could not be reached: {type(exc).__name__}: {exc}"}
 
 
 def read_umt_reference(sections: list[str]) -> dict:
@@ -311,8 +347,9 @@ INSTRUCTION = """You are the unified mechanics theory assistant of Prof. Cemal B
   """ + source_code.GUIDE + """
 - PLOTS. You cannot draw a picture yourself. When the user asks to plot, draw or map a result - the TSI or the stress over the body, along the span, or against time - call plot_pictures with the description of that problem, the one last solved unless he asks for another: the solver draws it and he gets a link that opens each picture, and your turn ends. When he asks for the code that draws them, call plot_code instead: he gets the tested code with the problem written out for it. If plot_pictures returns an error, tell him in a sentence why there are no pictures, and offer the code. Never draw a plot, a map or a profile of a result with text characters.
 - A distribution - along the span, over the section, or in time - comes only from a solution: quote the "Along the span" table of its report. Never fill in values between its rows, and never work one out from a rule of your own, such as a stress taken as proportional to the distance from a support.
-- PICTURES FROM THE USER. When the user sends a picture - the figure of a problem, a sketch, a photographed page - read from it what the problem needs: the shape and its sizes, the supports, the loads, where they act and which way. Say in a few short lines what you read from it. If the picture leaves anything unclear, ask about that before solving; never guess a value it does not show. In "sources", give a value read from his picture as "the figure".
-- Write for a civil engineering professor: engineering terms are welcome; never mention functions, tools, JSON, files or model names, except in what show_code and plot_code show.
+- PICTURES AND DOCUMENTS FROM THE USER. He may send a picture, or paste the link of a Google Drive folder or file that holds his figures and documents. With a folder's link, call open_drive_folder to see what is in it. Before you say anything about a file, open it with open_drive_file - by its link, or by its id from the folder - and look at it: never answer from its name alone. When he refers to a file by its name or by what it shows ("the beam photo", "figure 2"), find it in the folder's list and open it; if more than one file could fit, ask which. Name his files by their names, never by their ids. If Google Drive refuses, tell him why in one sentence, with the address to share his folder with when the refusal gives one.
+- READING A FIGURE. From a picture - the figure of a problem, a sketch, a photographed page - read what the problem needs: the shape and its sizes, the supports, the loads, where they act and which way. Say in a few short lines what you read from it. If the picture leaves anything unclear, ask about that before solving; never guess a value it does not show. In "sources", give a value read from a picture as "the figure", and one read from the text of his document as "his file" and its name.
+- Write for a civil engineering professor: engineering terms are welcome; never mention functions, tools, JSON, code files or model names, except in what show_code and plot_code show.
 
 How to write the description for solve_umt, as JSON text. Every value is in SI units: m, N, Pa, kg, s, K. x runs along the body from 0 to its length, y is up, z sideways, both from the centre line. A formula may use x, y, z, t, pi, the parameters, and exp, ln, log10, sqrt, sin, cos, tan and their kin. Leave out what does not apply.
 
@@ -353,7 +390,8 @@ root_agent = LlmAgent(
     model=gemini_model(CONVERSATION_MODEL),
     description="Answers from Prof. Basaran's documents on unified mechanics theory and solves its finite element equations.",
     instruction=instruction,
-    tools=[solve_umt, show_code, plot_code, plot_pictures, read_umt_reference, search_umt_reference, calculate],
+    tools=[solve_umt, show_code, plot_code, plot_pictures, open_drive_folder, open_drive_file, read_umt_reference,
+           search_umt_reference, calculate],
     before_model_callback=hand_over_report,
     after_model_callback=repair_reply,
 )

@@ -56,8 +56,8 @@ def run(coro):
 def test_the_agent_has_only_the_umt_solver_its_code_the_documents_and_the_calculator():
     assert beam.root_agent.name == "umt_beam_engineer"
     names = sorted(tool.__name__ for tool in beam.root_agent.tools)
-    assert names == ["calculate", "plot_code", "plot_pictures", "read_umt_reference", "search_umt_reference",
-                     "show_code", "solve_umt"]
+    assert names == ["calculate", "open_drive_file", "open_drive_folder", "plot_code", "plot_pictures",
+                     "read_umt_reference", "search_umt_reference", "show_code", "solve_umt"]
     assert beam.root_agent.before_model_callback is beam.hand_over_report
 
 
@@ -346,9 +346,41 @@ def test_a_picture_from_the_professor_goes_to_the_model_with_his_words():
 
 def test_the_instruction_says_how_to_read_a_picture():
     rules = beam.INSTRUCTION
-    assert "PICTURES FROM THE USER" in rules
+    assert "READING A FIGURE" in rules
     assert "never guess a value it does not show" in rules
     assert '"the figure"' in rules
+
+
+def test_the_instruction_opens_a_drive_file_before_saying_anything_about_it():
+    rules = beam.INSTRUCTION
+    assert "call open_drive_folder" in rules and "open it with open_drive_file" in rules
+    assert "never answer from its name alone" in rules
+    assert "if more than one file could fit, ask which" in rules
+    assert "never by their ids" in rules  # a live answer listed them with their ids
+
+
+def test_a_picture_from_his_drive_reaches_the_model_inside_the_answer(monkeypatch):
+    from google.adk.flows.llm_flows import functions
+
+    picture = types.Part(inline_data=types.Blob(mime_type="image/png", data=b"\x89PNG\r\n\x1a\n"))
+    monkeypatch.setattr(beam.drive_files, "open_file", lambda file: {"opened": "beam.png", "kind": "picture",
+                                                                     "picture": picture})
+    out = run(beam.open_drive_file("https://drive.google.com/file/d/1pictureOfTheBeam/view"))
+    # what ADK does with a tool's answer: the picture goes to the model as a part, the rest as the answer
+    answer, parts = functions._extract_multimodal_parts(out)
+    assert answer == {"opened": "beam.png", "kind": "picture"}
+    assert [p.inline_data.data for p in parts] == [b"\x89PNG\r\n\x1a\n"]
+    # and the model, not a fixed text, answers after it
+    assert beam.hand_over_report(callback_context=context(), llm_request=request_after("open_drive_file", answer)) is None
+
+
+def test_drive_that_cannot_be_reached_goes_back_to_the_model_as_a_sentence(monkeypatch):
+    def unreachable(link):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr(beam.drive_files, "list_folder", unreachable)
+    out = run(beam.open_drive_folder("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp"))
+    assert out == {"error": "Google Drive could not be reached: ConnectionError: no route"}
 
 
 def test_a_value_read_from_a_picture_is_not_taken_for_a_document():
@@ -424,6 +456,7 @@ def test_only_the_umt_code_ships(tmp_path):
     assert {path for path, _ in beam.source_code.FILES} <= shipped
     scripts = {name for name in shipped if name.startswith("scripts/")}
     assert "agent/source_code.py" in shipped and scripts == {"scripts/solve_umt.py", "scripts/plot_umt.py"}
+    assert {"agent/plot_links.py", "agent/drive_files.py"} <= shipped
 
 
 def test_the_agent_runs_from_what_ships_alone(tmp_path):
