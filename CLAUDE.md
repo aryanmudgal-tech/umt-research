@@ -99,10 +99,11 @@ is no longer the professor's interface and is due to be removed.
   Google Docs as PDFs, Word files as text and pictures.
 - The Playground cannot show pictures. Asked for a plot, the agent solves the problem
   again on the server and draws it with `scripts/plot_umt.py` (`agent/plot_links.py`).
-  The PNGs go to Aryan's Google Drive, in a folder of their own inside "UMT agent
-  graphs" (`agent/drive_graphs.py`): a service account has no Drive storage, so the
-  agent saves as Aryan with Google's narrowest permission, drive.file, given once
-  with `deploy/drive_permission.py` and kept in Secret Manager (`umt-drive-graphs`).
+  The PNGs go to the professor's Google Drive, in a folder of their own inside "UMT
+  agent graphs" (`agent/drive_graphs.py`): a service account has no Drive storage, so
+  the agent saves as the professor with Google's narrowest permission, drive.file,
+  given once with `deploy/drive_permission.py` and kept in Secret Manager
+  (`umt-drive-graphs`). Everything on the Google side is in his name, not Aryan's.
   Without it, or if Drive refuses, they go to the bucket
   `umt-plots-gen-lang-client-0841593868` with a link to each. The bucket is not public. Each link names the professor's
   account (`?authuser=`): a browser with several accounts signed in opens a storage
