@@ -55,17 +55,19 @@ He is a civil engineering professor: engineering terms are welcome in anything h
 Professor, in the Playground (Cloud console)
         |
 Agent Platform: agent 3441449679584231424, us-central1
-        |   container built from beam_agent/ plus the files in SHIPPED (deploy/agent_platform.py)
+        |   container: beam_agent/ plus the files in SHIPPED (deploy/agent_platform.py)
         |
 Google ADK agent "umt_beam_engineer" (beam_agent/agent.py)
-        |   model: Gemini 3.8 Flash on the "global" endpoint, with a fallback roster (agent/config.py)
-        |   instruction: the rules, the problem format, and the contents of the four documents
+        |   model: Gemini 3.8 Flash, "global" endpoint, fallback roster in agent/config.py
+        |   instruction: the rules, the problem format, the four documents' contents
         |
 Tools the model can call (section 4.2)
         |
-Plain Python: tools/umt/ (solver), agent/umt_reference.py (documents), agent/calculator.py,
-              agent/source_code.py (code hand-over), agent/plot_links.py + scripts/plot_umt.py (pictures),
-              agent/drive_files.py (reading Drive), agent/drive_graphs.py (saving to Drive)
+Plain Python:
+        tools/umt/ (solver), agent/umt_reference.py (documents), agent/calculator.py,
+        agent/source_code.py (code hand-over),
+        agent/plot_links.py + scripts/plot_umt.py (pictures),
+        agent/drive_files.py (reading Drive), agent/drive_graphs.py (saving to Drive)
         |
 Google services: Cloud Storage bucket, Secret Manager, Google Drive
 ```
