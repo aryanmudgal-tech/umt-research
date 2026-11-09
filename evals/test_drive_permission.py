@@ -40,3 +40,16 @@ def test_the_code_is_taken_only_from_the_answer_to_our_page():
 def test_a_refusal_saves_nothing():
     with pytest.raises(SystemExit, match="no permission \\(access_denied\\)"):
         permission.answer("state=state-1&error=access_denied", "state-1")
+
+
+def test_google_is_reached_with_certifis_certificates(monkeypatch):
+    # the python.org Python for Mac has none of its own: the first real run failed on them
+    import certifi
+
+    seen = {}
+    monkeypatch.setattr(permission.urllib.request, "urlopen", lambda request, timeout, context: seen.update(
+        context=context, timeout=timeout))
+    permission._open(permission.urllib.request.Request("https://oauth2.googleapis.com/token"))
+    assert seen["timeout"] == 60 and seen["context"].verify_mode == permission.ssl.CERT_REQUIRED
+    assert seen["context"].cert_store_stats()["x509_ca"] > 0
+    assert certifi.where()

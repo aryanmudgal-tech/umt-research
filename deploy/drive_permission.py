@@ -16,8 +16,9 @@ owner as its test user, so Google ends the permission after 7 days: run this aga
 each week. Run it again, too, to give the permission from another account, or after
 removing it at https://myaccount.google.com/permissions.
 
-Standard library only, with gcloud signed in to the professor's project
-(configuration umt).
+Standard library only, with certifi's certificates when it is installed (the
+python.org Python for Mac ships none, and its first run here failed on them), and
+gcloud signed in to the professor's project (configuration umt).
 """
 
 import base64
@@ -25,6 +26,7 @@ import hashlib
 import http.server
 import json
 import secrets
+import ssl
 import subprocess
 import sys
 import time
@@ -89,8 +91,19 @@ def wait_for_answer(server, state, seconds=300):
     return answer(caught[0], state)
 
 
+def _open(request):
+    """A request to Google, checked against certifi's certificates when they are there."""
+    try:
+        import certifi
+
+        context = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        context = None
+    return urllib.request.urlopen(request, timeout=60, context=context)
+
+
 def _post(url, fields):
-    with urllib.request.urlopen(urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode()), timeout=60) as r:
+    with _open(urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode())) as r:
         return json.load(r)
 
 
@@ -130,7 +143,7 @@ def main(argv=None) -> int:
     if tokens.get("scope", "").split() != [SCOPE] or "refresh_token" not in tokens:
         raise SystemExit(f"Google gave a different permission ({tokens.get('scope')}): nothing was saved.")
     request = urllib.request.Request(OWNER, headers={"Authorization": f"Bearer {tokens['access_token']}"})
-    with urllib.request.urlopen(request, timeout=60) as r:
+    with _open(request) as r:
         account = json.load(r)["user"]["emailAddress"]
     keep({"client_id": client["client_id"], "client_secret": client["client_secret"],
           "refresh_token": tokens["refresh_token"], "account": account})
