@@ -93,10 +93,18 @@ is no longer the professor's interface and is due to be removed.
   never writes new code: asked to, it shows the tested part with a fixed sentence
   saying why. The model writes nothing above the code; a note it wrote, tried live,
   got the physics wrong.
+- The agent reads pictures and documents from a Google Drive folder shared with its
+  identity (`service-83244058244@gcp-sa-aiplatform-re.iam.gserviceaccount.com`) as
+  Viewer (`agent/drive_files.py`): pictures and PDFs reach the model as they are,
+  Google Docs as PDFs, Word files as text and pictures.
 - The Playground cannot show pictures. Asked for a plot, the agent solves the problem
-  again on the server, draws it with `scripts/plot_umt.py`, saves the PNGs in the
-  bucket `umt-plots-gen-lang-client-0841593868` and hands over a link to each
-  (`agent/plot_links.py`). The bucket is not public. Each link names the professor's
+  again on the server and draws it with `scripts/plot_umt.py` (`agent/plot_links.py`).
+  The PNGs go to Aryan's Google Drive, in a folder of their own inside "UMT agent
+  graphs" (`agent/drive_graphs.py`): a service account has no Drive storage, so the
+  agent saves as Aryan with Google's narrowest permission, drive.file, given once
+  with `deploy/drive_permission.py` and kept in Secret Manager (`umt-drive-graphs`).
+  Without it, or if Drive refuses, they go to the bucket
+  `umt-plots-gen-lang-client-0841593868` with a link to each. The bucket is not public. Each link names the professor's
   account (`?authuser=`): a browser with several accounts signed in opens a storage
   link with the first, and Aryan's was refused. Asked for the code, it hands over
   `scripts/plot_umt.py` with the problem written out (`source_code.plot`), and the
