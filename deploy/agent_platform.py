@@ -41,6 +41,7 @@ SHIPPED = (
     "agent/calculator.py",
     "agent/config.py",
     "agent/drive_files.py",
+    "agent/drive_graphs.py",
     "agent/plain_math.py",
     "agent/plot_links.py",
     "agent/source_code.py",

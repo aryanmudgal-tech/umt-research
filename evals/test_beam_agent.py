@@ -42,6 +42,15 @@ BEAM = {
 }
 
 
+@pytest.fixture(autouse=True)
+def no_drive_owner(monkeypatch):
+    """No test reaches Google Drive: without a fake one, the pictures go to the (faked) bucket."""
+    def not_set_up(title, saved):
+        raise beam.drive_graphs.NotSetUp("no Drive owner in the tests")
+
+    monkeypatch.setattr(beam.drive_graphs, "save", not_set_up)
+
+
 def context(**state):
     return SimpleNamespace(state=dict(state))
 
@@ -307,6 +316,19 @@ def test_asked_for_pictures_the_professor_gets_the_links_exactly(monkeypatch):
         assert f"https://storage.cloud.google.com/{beam.plot_links.BUCKET}/{name}" in response.content.parts[0].text
 
 
+def test_with_a_drive_owner_the_pictures_go_to_the_drive(monkeypatch):
+    def kept(title, saved):
+        return {"place": "drive", "account": "owner@example.com", "folder": "https://drive.google.com/drive/folders/f1",
+                "pictures": [{"shows": shows, "link": f"https://drive.google.com/file/d/p{n}/view"}
+                             for n, (shows, _) in enumerate(saved, 1)]}
+
+    monkeypatch.setattr(beam.drive_graphs, "save", kept)
+    out = run(beam.plot_pictures(json.dumps(BEAM)))
+    assert out["place"] == "drive" and len(out["pictures"]) == 4
+    response = beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_pictures", out))
+    assert "https://drive.google.com/drive/folders/f1" in response.content.parts[0].text
+
+
 @pytest.mark.parametrize("described, words", [
     ({**BEAM, "supports": "welded"}, "welded"),
     ({**BEAM, "analysis": {"type": "vibration"}}, "nothing to draw"),
@@ -456,7 +478,7 @@ def test_only_the_umt_code_ships(tmp_path):
     assert {path for path, _ in beam.source_code.FILES} <= shipped
     scripts = {name for name in shipped if name.startswith("scripts/")}
     assert "agent/source_code.py" in shipped and scripts == {"scripts/solve_umt.py", "scripts/plot_umt.py"}
-    assert {"agent/plot_links.py", "agent/drive_files.py"} <= shipped
+    assert {"agent/plot_links.py", "agent/drive_files.py", "agent/drive_graphs.py"} <= shipped
 
 
 def test_the_agent_runs_from_what_ships_alone(tmp_path):

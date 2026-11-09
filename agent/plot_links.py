@@ -1,9 +1,11 @@
 """Pictures of a solution, drawn on the server and handed to the professor as links.
 
-The Playground shows only text, so the agent solves the problem again, draws it
-with the drawing code he can ask for (scripts/plot_umt.py), and saves the
-pictures in a Cloud Storage bucket of his project. A link opens a picture for
-his Google account, and for no one else: the bucket is not public.
+The Playground shows only text, so the agent solves the problem again and draws
+it with the drawing code he can ask for (scripts/plot_umt.py). The pictures go to
+a Google Drive whose owner has allowed it (agent/drive_graphs.py), in a folder of
+their own; without that permission, or if Drive refuses them, they go to a Cloud
+Storage bucket of his project, where a link opens a picture for his Google account
+and for no one else: the bucket is not public.
 
 pictures() returns what the chat is told, text() the words he reads: the links
 are written here, so no model retypes one.
@@ -18,6 +20,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+from agent import drive_graphs
 from tools.umt import problem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,10 +57,12 @@ def _folder(title):
     return f"{now:%Y-%m-%d}/{now:%H%M%S}-{slug}-{uuid.uuid4().hex[:8]}"
 
 
-def pictures(description, upload=None):
-    """{"title", "passed", "pictures": [{"shows", "link"}]}, or {"error"} saying why there are none.
+def pictures(description, upload=None, drive=None):
+    """{"title", "passed", "place", "pictures": [{"shows", "link"}]}, or {"error"} saying why there are none.
 
-    upload(path, name) saves one picture; by default, in the bucket.
+    drive(title, [(shows, path)]) saves them in a Google Drive first, when given
+    (drive_graphs.save). upload(path, name) saves one picture in the bucket, by
+    default the project's, where they go without a Drive or when it refuses them.
     """
     out = problem.solve(description)
     if "error" in out:
@@ -67,10 +72,18 @@ def pictures(description, upload=None):
                          "pictures are made for static and fatigue solutions"}
     described = json.loads(description) if isinstance(description, str) else description
     title = described.get("title") or "UMT finite element solution"
-    folder = _folder(title)
-    found = []
+    refused = None
     with tempfile.TemporaryDirectory() as drawn:
         saved = _drawing().draw_all(out["fields"], title, Path(drawn))
+        if drive:
+            try:
+                return {"title": title, "passed": out["passed"], **drive(title, saved)}
+            except drive_graphs.NotSetUp:
+                pass
+            except Exception as exc:  # the pictures still reach him, from the bucket, with the reason
+                refused = f"{type(exc).__name__}: {exc}"
+        folder = _folder(title)
+        found = []
         try:
             upload = upload or _cloud_storage()
             for shows, path in saved:
@@ -80,17 +93,22 @@ def pictures(description, upload=None):
         except Exception as exc:  # the model gets a sentence, and offers the code instead
             return {"error": f"the pictures were drawn but could not be saved for the user to open: "
                              f"{type(exc).__name__}: {exc}"}
-    return {"title": title, "passed": out["passed"], "pictures": found}
+    kept = {"title": title, "passed": out["passed"], "place": "bucket", "pictures": found}
+    return {**kept, "drive_refused": refused} if refused else kept
 
 
 def text(out):
     """The words and links the professor reads, fixed: no model writes them."""
-    lines = [
-        f"**Pictures of this problem**: {out['title']}. The solver solved it again, with the same checks, and "
-        f"drew it. Each link opens one picture for the Google account of this agent's project, {ACCOUNT}; "
-        "the pictures are not public.",
-        "",
-    ]
+    head = f"**Pictures of this problem**: {out['title']}. The solver solved it again, with the same checks, and drew it."
+    if out.get("place") == "drive":
+        head += (f" They are in the Google Drive of {out['account']}, in a folder of their own inside the folder "
+                 f"{drive_graphs.GRAPHS}: {out['folder']}")
+    else:
+        if out.get("drive_refused"):
+            head += f" Google Drive did not take them ({out['drive_refused']}), so they are in the project's storage."
+        head += (f" Each link opens one picture for the Google account of this agent's project, {ACCOUNT}; "
+                 "the pictures are not public.")
+    lines = [head, ""]
     lines += [f"{number}. {picture['shows']}: {picture['link']}" for number, picture in enumerate(out["pictures"], 1)]
     if not out["passed"]:
         lines += ["", "**NOT VERIFIED**: these pictures show a result that failed a check in its report."]

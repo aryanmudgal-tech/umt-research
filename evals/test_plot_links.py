@@ -101,3 +101,42 @@ def test_a_picture_that_cannot_be_saved_gives_a_reason_and_no_links():
     out = plot_links.pictures(BAR, upload=refused)
     assert out == {"error": "the pictures were drawn but could not be saved for the user to open: "
                             "PermissionError: 403 the agent may not write to the bucket"}
+
+
+def kept_in_drive(title, saved):
+    assert all(Path(path).read_bytes()[:8] == PNG for _, path in saved)
+    return {"place": "drive", "account": "owner@example.com", "folder": "https://drive.google.com/drive/folders/f1",
+            "pictures": [{"shows": shows, "link": f"https://drive.google.com/file/d/p{n}/view"}
+                         for n, (shows, _) in enumerate(saved, 1)]}
+
+
+def test_with_a_drive_the_pictures_go_there_and_the_words_say_where():
+    bucket = Bucket()
+    out = plot_links.pictures(BAR, upload=bucket, drive=kept_in_drive)
+    assert out["place"] == "drive" and len(out["pictures"]) == 4 and bucket.saved == {}
+    words = plot_links.text(out)
+    assert ("They are in the Google Drive of owner@example.com, in a folder of their own inside the folder "
+            "UMT agent graphs: https://drive.google.com/drive/folders/f1") in words
+    assert "\n1. carried stress (equivalent), over the body: https://drive.google.com/file/d/p1/view" in words
+    assert "not public" not in words  # those words are about the bucket
+
+
+def test_without_a_drive_permission_the_pictures_go_to_the_bucket_as_before():
+    def not_set_up(title, saved):
+        raise plot_links.drive_graphs.NotSetUp("no permission")
+
+    bucket = Bucket()
+    out = plot_links.pictures(BAR, upload=bucket, drive=not_set_up)
+    assert out["place"] == "bucket" and len(bucket.saved) == 4 and "drive_refused" not in out
+    assert "Google Drive" not in plot_links.text(out)
+
+
+def test_when_drive_refuses_the_pictures_still_come_from_the_bucket_with_the_reason():
+    def refused(title, saved):
+        raise RuntimeError("Google Drive refused (403): The user has not granted the app access")
+
+    bucket = Bucket()
+    out = plot_links.pictures(BAR, upload=bucket, drive=refused)
+    assert out["place"] == "bucket" and len(bucket.saved) == 4
+    assert out["drive_refused"] == "RuntimeError: Google Drive refused (403): The user has not granted the app access"
+    assert "Google Drive did not take them (RuntimeError: Google Drive refused (403)" in plot_links.text(out)

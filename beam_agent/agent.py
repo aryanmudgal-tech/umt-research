@@ -25,7 +25,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from agent import calculator, drive_files, plain_math, plot_links, source_code, umt_reference
+from agent import calculator, drive_files, drive_graphs, plain_math, plot_links, source_code, umt_reference
 from agent.config import CONVERSATION_MODEL, connect_gemini, gemini_model
 from tools.umt import problem
 
@@ -140,7 +140,7 @@ def plot_code(description: str) -> dict:
 
 def _draw(description):
     with _one_solution_at_a_time:
-        return plot_links.pictures(description)
+        return plot_links.pictures(description, drive=drive_graphs.save)
 
 
 async def plot_pictures(description: str) -> dict:
