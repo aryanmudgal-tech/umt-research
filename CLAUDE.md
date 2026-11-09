@@ -104,6 +104,8 @@ is no longer the professor's interface and is due to be removed.
   the agent saves as the professor with Google's narrowest permission, drive.file,
   given once with `deploy/drive_permission.py` and kept in Secret Manager
   (`umt-drive-graphs`). Everything on the Google side is in his name, not Aryan's.
+  The app stays in Google's Testing status by Aryan's choice, so the permission lapses
+  after 7 days: rerun `deploy/drive_permission.py` weekly (no redeploy needed).
   Without it, or if Drive refuses, they go to the bucket
   `umt-plots-gen-lang-client-0841593868` with a link to each. The bucket is not public. Each link names the professor's
   account (`?authuser=`): a browser with several accounts signed in opens a storage
