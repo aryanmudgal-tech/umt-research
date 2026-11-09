@@ -144,3 +144,43 @@ def test_the_permission_is_the_owners_and_only_for_files_the_agent_made(secret_m
     assert secret_manager.sessions[0].credentials == "the agent"  # the secret is read as the agent itself
     assert session.credentials.refresh_token == "refresh" and session.credentials.client_id == "client"
     assert session.credentials.scopes == ["https://www.googleapis.com/auth/drive.file"]
+
+
+class Owner:
+    """The Drive owner's sessions as the server reads them: each read of the permission is one entry of `reads`."""
+
+    def __init__(self, *reads):
+        self.reads, self.read = list(reads), 0
+
+    def __call__(self):
+        return self.session, "owner@example.com"
+
+    @property
+    def session(self):
+        outcome = self.reads[self.read]
+
+        class Session:
+            def request(self, method, url, **kwargs):
+                from google.auth.exceptions import RefreshError
+
+                if outcome == "lapsed":
+                    raise RefreshError("invalid_grant: Token has been expired or revoked.")
+                return Response(200, {"files": []})
+
+        return Session()
+
+    def cache_clear(self):
+        self.read += 1
+
+
+def test_a_permission_renewed_since_it_was_read_is_read_again_without_a_redeploy(monkeypatch):
+    owner = Owner("lapsed", "renewed")
+    monkeypatch.setattr(drive_graphs, "_drive", owner)
+    assert drive_graphs._call("GET", drive_graphs.FILES) == {"files": []}
+    assert owner.read == 1
+
+
+def test_a_permission_not_renewed_says_so_in_words(monkeypatch):
+    monkeypatch.setattr(drive_graphs, "_drive", Owner("lapsed", "lapsed"))
+    with pytest.raises(drive_graphs.Lapsed, match="weekly permission to save in Google Drive has run out"):
+        drive_graphs._call("GET", drive_graphs.FILES)

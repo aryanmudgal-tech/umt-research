@@ -4,7 +4,9 @@ A service account has no Drive storage of its own, so the agent cannot save a
 file in a personal Drive as itself. The owner of the Drive gave it, once, Google's
 narrowest Drive permission (drive.file): to create files, and to see only the
 files it created, nothing else in that Drive. deploy/drive_permission.py asks for
-it and keeps it in Secret Manager, where only the agent may read it.
+it and keeps it in Secret Manager, where only the agent may read it. The app is
+left in Google's Testing status, so the permission lapses after 7 days and is
+given again each week; a renewed one is read without a redeploy.
 
 save() puts one request's pictures in a folder of their own inside the folder
 "UMT agent graphs", which it makes the first time. The owner may move or rename
@@ -33,6 +35,13 @@ class NotSetUp(Exception):
     """No Drive owner has given the permission, so the pictures go to the project's storage."""
 
 
+class Lapsed(Exception):
+    """The weekly permission has run out and was not renewed."""
+
+
+LAPSED = "the weekly permission to save in Google Drive has run out and needs renewing"
+
+
 @lru_cache(maxsize=1)
 def _drive():
     """(requests to Drive as its owner, the owner's address), from the permission kept in Secret Manager."""
@@ -54,7 +63,16 @@ def _drive():
 
 def _call(method, url, **kwargs):
     """One request to Drive as its owner: the answer, or an error carrying Drive's reason."""
-    response = _drive()[0].request(method, url, timeout=60, **kwargs)
+    from google.auth.exceptions import RefreshError
+
+    try:
+        response = _drive()[0].request(method, url, timeout=60, **kwargs)
+    except RefreshError:
+        _drive.cache_clear()  # the permission may have been renewed since it was read: read it again, once
+        try:
+            response = _drive()[0].request(method, url, timeout=60, **kwargs)
+        except RefreshError:
+            raise Lapsed(LAPSED) from None
     if response.status_code >= 400:
         try:
             reason = response.json()["error"]["message"]

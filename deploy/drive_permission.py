@@ -11,8 +11,10 @@ specific Google Drive files you use with this app": Google's narrowest Drive
 permission (drive.file), under which the agent may make files and see only the
 files it made. The permission goes to Secret Manager (secret umt-drive-graphs in
 the professor's project), which only the agent's identity may read; it is never
-printed or written to disk. Run it again to give the permission from another
-account, or after removing it at https://myaccount.google.com/permissions.
+printed or written to disk. The app stays in Google's Testing status, with the
+owner as its test user, so Google ends the permission after 7 days: run this again
+each week. Run it again, too, to give the permission from another account, or after
+removing it at https://myaccount.google.com/permissions.
 
 Standard library only, with gcloud signed in to the professor's project
 (configuration umt).

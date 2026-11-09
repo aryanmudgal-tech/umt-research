@@ -140,3 +140,13 @@ def test_when_drive_refuses_the_pictures_still_come_from_the_bucket_with_the_rea
     assert out["place"] == "bucket" and len(bucket.saved) == 4
     assert out["drive_refused"] == "RuntimeError: Google Drive refused (403): The user has not granted the app access"
     assert "Google Drive did not take them (RuntimeError: Google Drive refused (403)" in plot_links.text(out)
+
+
+def test_a_lapsed_weekly_permission_is_named_in_plain_words():
+    def lapsed(title, saved):
+        raise plot_links.drive_graphs.Lapsed(plot_links.drive_graphs.LAPSED)
+
+    out = plot_links.pictures(BAR, upload=Bucket(), drive=lapsed)
+    assert out["place"] == "bucket"
+    assert ("Google Drive did not take them (the weekly permission to save in Google Drive has run out and "
+            "needs renewing), so they are in the project's storage.") in plot_links.text(out)

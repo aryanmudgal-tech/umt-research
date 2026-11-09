@@ -80,6 +80,8 @@ def pictures(description, upload=None, drive=None):
                 return {"title": title, "passed": out["passed"], **drive(title, saved)}
             except drive_graphs.NotSetUp:
                 pass
+            except drive_graphs.Lapsed as exc:
+                refused = str(exc)
             except Exception as exc:  # the pictures still reach him, from the bucket, with the reason
                 refused = f"{type(exc).__name__}: {exc}"
         folder = _folder(title)
