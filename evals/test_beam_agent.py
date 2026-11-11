@@ -43,6 +43,14 @@ BEAM = {
 
 
 @pytest.fixture(autouse=True)
+def nothing_solved_yet():
+    """Each test starts with no solutions kept from another."""
+    beam._SOLVED.clear()
+    yield
+    beam._SOLVED.clear()
+
+
+@pytest.fixture(autouse=True)
 def no_drive_owner(monkeypatch):
     """No test reaches Google Drive: without a fake one, the pictures go to the (faked) bucket."""
     def not_set_up(title, saved):
@@ -334,6 +342,30 @@ def test_with_a_drive_owner_the_pictures_go_to_the_drive(monkeypatch):
     assert out["place"] == "drive" and len(out["pictures"]) == 4
     response = beam.hand_over_report(callback_context=context(), llm_request=request_after("plot_pictures", out))
     assert "https://drive.google.com/drive/folders/f1" in response.content.parts[0].text
+
+
+def test_a_plot_of_the_problem_just_solved_is_drawn_from_that_solution(monkeypatch):
+    # in 3d a solution takes about a minute, and the plot was solving it all over again
+    solved = []
+    real = beam.problem.solve
+    monkeypatch.setattr(beam.problem, "solve", lambda description: solved.append(1) or real(description))
+    monkeypatch.setattr(beam.plot_links, "_cloud_storage", lambda: lambda path, name: None)
+    run(beam.solve_umt(json.dumps(BEAM)))
+    written_again = json.dumps({**BEAM, "shape": {"diameter": 0.0064, "length": 0.025, "type": "round bar"},
+                                "loads": [{"type": "uniform", "per_length": 98800.0, "direction": "-y"}]}, indent=2)
+    out = run(beam.plot_pictures(written_again))
+    assert out["passed"] is True and len(out["pictures"]) == 4
+    assert len(solved) == 1
+    run(beam.plot_pictures(json.dumps({**BEAM, "loads": [{"type": "uniform", "per_length": 50000, "direction": "-y"}]})))
+    assert len(solved) == 2  # another problem is solved afresh
+
+
+def test_only_a_few_solutions_are_kept_and_none_that_failed():
+    for load in range(1, beam.KEPT_SOLUTIONS + 3):
+        beam._solve(json.dumps({**BEAM, "loads": [{"type": "uniform", "per_length": 1000.0 * load, "direction": "-y"}]}))
+    beam._solve(json.dumps({**BEAM, "supports": "welded"}))
+    assert len(beam._SOLVED) == beam.KEPT_SOLUTIONS
+    assert all("error" not in out for out in beam._SOLVED.values())
 
 
 @pytest.mark.parametrize("described, words", [

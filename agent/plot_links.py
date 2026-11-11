@@ -57,14 +57,16 @@ def _folder(title):
     return f"{now:%Y-%m-%d}/{now:%H%M%S}-{slug}-{uuid.uuid4().hex[:8]}"
 
 
-def pictures(description, upload=None, drive=None):
+def pictures(description, upload=None, drive=None, solve=problem.solve):
     """{"title", "passed", "place", "pictures": [{"shows", "link"}]}, or {"error"} saying why there are none.
 
+    solve(description) gives the solution to draw, with every check of its report; the agent passes one
+    that keeps the problems it has just solved, so that a plot of one is not solved a second time.
     drive(title, [(shows, path)]) saves them in a Google Drive first, when given
     (drive_graphs.save). upload(path, name) saves one picture in the bucket, by
     default the project's, where they go without a Drive or when it refuses them.
     """
-    out = problem.solve(description)
+    out = solve(description)
     if "error" in out:
         return {"error": out["error"]}
     if not out["fields"]["maps"]:
@@ -101,7 +103,7 @@ def pictures(description, upload=None, drive=None):
 
 def text(out):
     """The words and links the professor reads, fixed: no model writes them."""
-    head = f"**Pictures of this problem**: {out['title']}. The solver solved it again, with the same checks, and drew it."
+    head = f"**Pictures of this problem**: {out['title']}, drawn from the solver's solution, with the checks of its report."
     if out.get("place") == "drive":
         head += (f" They are in the Google Drive of {out['account']}, in a folder of their own inside the folder "
                  f"{drive_graphs.GRAPHS}: {out['folder']}")

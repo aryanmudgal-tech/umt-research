@@ -72,7 +72,8 @@ def test_fatigue_has_both_readings_and_the_tsi_against_cycles():
 def test_the_words_around_the_links_are_fixed_and_every_link_is_on_its_own_line():
     out = plot_links.pictures(BAR, upload=Bucket())
     words = plot_links.text(out)
-    assert words.startswith("**Pictures of this problem**: DP600 bar.")
+    assert words.startswith("**Pictures of this problem**: DP600 bar, drawn from the solver's solution, with the "
+                            "checks of its report.")
     assert "for the Google account of this agent's project, cemalbasaran1@gmail.com" in words
     assert "the pictures are not public" in words
     for number, picture in enumerate(out["pictures"], 1):

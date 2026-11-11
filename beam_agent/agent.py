@@ -20,6 +20,7 @@ import asyncio
 import json
 import re
 import threading
+from collections import OrderedDict
 
 from google.adk.agents import LlmAgent
 from google.adk.models.llm_response import LlmResponse
@@ -52,9 +53,38 @@ def _miscited(description) -> list:
     ]
 
 
+# The last few solutions, by their description: in 3d a solution takes about a minute, and a plot of the
+# problem just solved was solving it all over again. The solver is deterministic, so the kept one is the same.
+_SOLVED = OrderedDict()
+KEPT_SOLUTIONS = 4
+
+
+def _same(value):
+    """A description written out one way only: keys in order, and 7 the same as 7.0."""
+    if isinstance(value, dict):
+        return {key: _same(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_same(item) for item in value]
+    if isinstance(value, int) and not isinstance(value, bool):
+        return float(value)
+    return value
+
+
 def _solve(description):
+    try:
+        key = json.dumps(_same(json.loads(description)))
+    except (TypeError, ValueError):
+        key = None
     with _one_solution_at_a_time:
-        return problem.solve(description)
+        if key in _SOLVED:
+            _SOLVED.move_to_end(key)
+            return _SOLVED[key]
+        out = problem.solve(description)
+        if key is not None and "error" not in out:
+            _SOLVED[key] = out
+            while len(_SOLVED) > KEPT_SOLUTIONS:
+                _SOLVED.popitem(last=False)
+        return out
 
 
 async def solve_umt(description: str) -> dict:
@@ -138,9 +168,13 @@ def plot_code(description: str) -> dict:
     return {"description": description, **source_code.summary(out)}
 
 
+# matplotlib's drawing is not safe from two threads at once
+_one_drawing_at_a_time = threading.Lock()
+
+
 def _draw(description):
-    with _one_solution_at_a_time:
-        return plot_links.pictures(description, drive=drive_graphs.save)
+    with _one_drawing_at_a_time:
+        return plot_links.pictures(description, drive=drive_graphs.save, solve=_solve)
 
 
 async def plot_pictures(description: str) -> dict:
