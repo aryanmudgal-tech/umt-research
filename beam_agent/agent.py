@@ -355,7 +355,7 @@ How to write the description for solve_umt, as JSON text. Every value is in SI u
 
 - "title": a short name for the problem.
 - "shape": {"type": "round bar", "length": L, "diameter": d}, or {"type": "rectangular bar", "length": L, "height": h, "width": b}, or {"type": "bar", "length": L, "area": A} for axial load only.
-- "model": "2d" (the default for a round or rectangular bar) or "3d"; a "bar" is "1d".
+- "model": always "3d" for a round or rectangular bar, unless the user asks for "2d"; a "bar" is "1d".
 - "mesh": {"along": elements along the body, "across": elements across it, "order": 1 or 2}. Leave it out unless the user asks: the default is sound, and a finer one is checked anyway.
 - "material": {"E": modulus, "nu": Poisson's ratio, "density": rho_0} or {"name": "DP600"}, which holds the values of Lee & Basaran (2022). Fatigue of any other material also needs hardening_modulus, specific_heat, thermal_time, micro_yield, defect_fraction, molar_mass.
 - "supports": "simply supported", "cantilever", or a list such as [{"on": "left end", "fix": ["x", "y"]}]. The sides of a body are "left end", "right end", "top", "bottom", and "front", "back" or "surface" in three dimensions.
@@ -368,11 +368,11 @@ How to write the description for solve_umt, as JSON text. Every value is in SI u
 
 A frozen TSI, as it is written out:
 
-{"title": "Simply supported DP600 bar, TSI frozen at one moment of its life", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064}, "material": {"E": 210000000000.0, "nu": 0.3, "density": 7894}, "supports": "simply supported", "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}], "phi_k": "1 - exp(-ds*ms/R)", "parameters": {"ds": "ds0*sin(pi*x/L)", "ds0": 100, "ms": 0.05585, "R": 8.3145, "L": 0.025}, "analysis": {"type": "static"}, "sources": {"E": "Lee & Basaran (2022), Table 2, p. 5", "ds0": "assumed by the user"}}
+{"title": "Simply supported DP600 bar, TSI frozen at one moment of its life", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064}, "model": "3d", "material": {"E": 210000000000.0, "nu": 0.3, "density": 7894}, "supports": "simply supported", "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}], "phi_k": "1 - exp(-ds*ms/R)", "parameters": {"ds": "ds0*sin(pi*x/L)", "ds0": 100, "ms": 0.05585, "R": 8.3145, "L": 0.025}, "analysis": {"type": "static"}, "sources": {"E": "Lee & Basaran (2022), Table 2, p. 5", "ds0": "assumed by the user"}}
 
 The same bar in fatigue:
 
-{"title": "Simply supported DP600 bar in fatigue", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064}, "material": {"name": "DP600"}, "supports": "simply supported", "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}], "analysis": {"type": "fatigue", "frequency": 30}}
+{"title": "Simply supported DP600 bar in fatigue", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064}, "model": "3d", "material": {"name": "DP600"}, "supports": "simply supported", "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}], "analysis": {"type": "fatigue", "frequency": 30}}
 
 Contents of the four documents on unified mechanics theory (section number, title, pages, length):
 

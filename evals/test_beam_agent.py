@@ -102,6 +102,13 @@ def test_the_instruction_says_to_read_the_values_before_solving():
     assert "only if you read that value there in this conversation" in beam.INSTRUCTION
 
 
+def test_the_agent_models_a_beam_in_3d_unless_asked_for_2d():
+    rules = beam.INSTRUCTION
+    assert '"model": always "3d" for a round or rectangular bar, unless the user asks for "2d"' in rules
+    examples = [json.loads(line) for line in rules.splitlines() if line.startswith('{"title"')]
+    assert [example["model"] for example in examples] == ["3d", "3d"]
+
+
 def test_the_worked_examples_in_the_instruction_solve():
     # a broken example would teach the model the wrong form
     examples = [json.loads(line) for line in beam.INSTRUCTION.splitlines() if line.startswith('{"title"')]
