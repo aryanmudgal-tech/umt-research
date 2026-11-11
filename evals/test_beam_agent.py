@@ -455,7 +455,8 @@ def test_the_deployment_stays_on_the_cheap_settings():
     # Agent Platform's default is one instance kept on all the time, at 4 CPUs
     assert config["min_instances"] == 0
     assert config["max_instances"] == 1
-    assert config["resource_limits"] == {"cpu": "1", "memory": "2Gi"}
+    # 2 CPUs and 8Gi for 3d solutions (Aryan, 2026-11-11), billed only while a request runs
+    assert config["resource_limits"] == {"cpu": "2", "memory": "8Gi"}
     assert "extra_packages" not in config  # the deploy script stages what ships: see below
 
 
