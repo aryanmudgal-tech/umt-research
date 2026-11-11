@@ -119,6 +119,14 @@ def test_a_body_in_three_dimensions_is_seen_from_the_side_with_the_largest_value
     assert largest.tolist() == [2.0, 5.0, 8.0, 11.0]
 
 
+def test_a_compressive_stress_seen_from_the_side_shows_its_largest_compression():
+    # it showed the least compression, so a beam in 3d drew -26 MPa on top against +28 MPa below
+    points = np.array([[x, y, z] for x in (0.0, 1.0) for y in (-0.5, 0.5) for z in (-1.0, 0.0, 1.0)])
+    values = np.array([1.0, 2.0, 3.0, -4.0, -6.0, -5.0, 7.0, 8.0, 9.0, -2.0, -1.0, -3.0])
+    seen, largest = plot.side_view(points, values, 1.0, rows=2)
+    assert largest.tolist() == [3.0, -6.0, 9.0, -3.0]
+
+
 @pytest.mark.parametrize("values", [np.full(5, 1.769e-4), np.array([1.0, 2.0, 3.0, 4.0, 5.0])])
 def test_the_colour_levels_hold_every_value_even_one_that_is_the_same_everywhere(values):
     levels = plot._levels(values)

@@ -20,7 +20,7 @@ draws that TSI; a vibration or a time history keeps nothing over the body to dra
 
 A slender body is drawn with its depth stretched so that it can be seen; the axes
 give the true sizes in mm. A three-dimensional body is seen from the side, each
-place showing the largest value across the width. Needs matplotlib as well as numpy
+place showing the value of largest size across the width, with its sign. Needs matplotlib as well as numpy
 and scipy. The exit code is that of scripts/solve_umt.py: 0 if every check that
 ran has passed, 1 if the result is not verified, 2 if the description could not
 be solved. Offline: no model calls.
@@ -75,17 +75,20 @@ def _save(figure, path):
 
 
 def side_view(points, values, length, rows=24):
-    """A body in three dimensions seen from the side: at each station and height, the largest value across the width.
+    """A body in three dimensions seen from the side: at each station and height, the value of largest size across the width.
 
-    The meshes here are built along x, so the Gauss points of a slice share their x.
+    The value keeps its sign, so that a compressive stress shows its largest compression rather than
+    its smallest. The meshes here are built along x, so the Gauss points of a slice share their x.
     """
     station = np.round(points[:, 0] / (1e-9 * length)).astype(np.int64)
     stations, column = np.unique(station, return_inverse=True)
     edges = np.linspace(points[:, 1].min(), points[:, 1].max(), rows + 1)
     row = np.clip(np.digitize(points[:, 1], edges) - 1, 0, rows - 1)
-    largest = np.full((len(stations), rows), -np.inf)
+    largest, smallest = np.full((len(stations), rows), -np.inf), np.full((len(stations), rows), np.inf)
     np.maximum.at(largest, (column, row), values)
+    np.minimum.at(smallest, (column, row), values)
     seen = np.isfinite(largest)
+    largest = np.where(np.abs(smallest) > np.abs(largest), smallest, largest)
     x = np.broadcast_to((stations * 1e-9 * length)[:, None], largest.shape)
     y = np.broadcast_to(0.5 * (edges[:-1] + edges[1:])[None, :], largest.shape)
     return np.column_stack([x[seen], y[seen]]), largest[seen]
@@ -97,7 +100,7 @@ def draw_map(fields, name, title, folder):
     values, label = _units(name, fields["maps"][name])
     if points.shape[1] == 3:
         points, values = side_view(points, values, length)
-        title += " (seen from the side: the largest across the width)"
+        title += " (seen from the side: the largest in size across the width)"
     x = points[:, 0] * 1e3
     figure, axes = plt.subplots(figsize=(11, 3.6))
     if points.shape[1] == 1:
