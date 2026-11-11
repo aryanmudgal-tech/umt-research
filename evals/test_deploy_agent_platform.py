@@ -33,6 +33,15 @@ def test_many_instances_or_large_machines_are_refused():
     assert deploy.cheap_settings_problems({k: v for k, v in GOOD.items() if k != "max_instances"})
 
 
+def test_more_memory_than_a_3d_solution_needs_is_refused():
+    # 3d meshes at the solver's limit peaked near 2 GB; 8Gi leaves room and costs about $0.07 an hour
+    assert deploy.cheap_settings_problems({**GOOD, "resource_limits": {"cpu": "2", "memory": "8Gi"}}) == []
+    assert deploy.cheap_settings_problems({**GOOD, "resource_limits": {"cpu": "2", "memory": "512Mi"}}) == []
+    assert "at most 8Gi" in deploy.cheap_settings_problems({**GOOD, "resource_limits": {"cpu": "2", "memory": "16Gi"}})[0]
+    assert deploy.cheap_settings_problems({**GOOD, "resource_limits": {"cpu": "2", "memory": "lots"}})
+    assert deploy.cheap_settings_problems({**GOOD, "resource_limits": {"cpu": "2"}})
+
+
 def test_the_container_is_moved_to_the_tested_python():
     old, new = deploy.BASE_IMAGE
     assert old.endswith("3.11-slim") and new.endswith("3.12-slim")

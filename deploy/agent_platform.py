@@ -88,6 +88,14 @@ def cheap_settings_problems(config: dict) -> list:
     limits = config.get("resource_limits") or {}
     if limits.get("cpu") not in ("1", "2"):
         problems.append(f"resource_limits.cpu is {limits.get('cpu')!r}: 1 or 2 is plenty")
+    memory = str(limits.get("memory", ""))
+    gib = {"Gi": 1.0, "Mi": 1 / 1024}.get(memory[-2:])
+    try:
+        size = float(memory[:-2]) * gib if gib else None
+    except ValueError:
+        size = None
+    if size is None or size > 8:
+        problems.append(f"resource_limits.memory is {memory!r}: at most 8Gi, written like 2Gi or 512Mi")
     return problems
 
 

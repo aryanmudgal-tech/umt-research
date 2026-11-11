@@ -3,6 +3,6 @@
   "description": "Unified mechanics theory for Prof. Basaran's group: answers from his documents and solves the UMT finite element equations with checked results.",
   "min_instances": 0,
   "max_instances": 1,
-  "resource_limits": {"cpu": "1", "memory": "2Gi"},
+  "resource_limits": {"cpu": "2", "memory": "8Gi"},
   "container_concurrency": 3
 }
