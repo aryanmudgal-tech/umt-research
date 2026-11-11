@@ -24,6 +24,12 @@ does at a material point. Every Gauss point has its own TSI, whose odds grow by
 with W the micro-plastic work per cycle at that point's driving stress. Cycles go
 in blocks sized so that no point's TSI rises by more than max_step in one, and D
 is solved again for each block, so load moves from degraded points to sound ones.
+K_k changes little from one block to the next, so the factorization of an earlier
+block is reused to correct the last answer until it is the direct one to a part
+in 10^10 (Nearby); a new factorization is made only when the corrections
+stop shrinking quickly. A correction needs K_k only as a product with D, which is
+f_elastic of Eq. (10), so K_k itself is assembled only to be factored. Factoring,
+then assembling, were most of the time of a run, above all in 3d.
 
 The driving stress is the von Mises equivalent of the amplitude, and which stress
 is still the open question put to the professor (see tools/umt/fatigue_beam.py,
@@ -70,6 +76,43 @@ class MicroPlasticSource:
         return start
 
 
+class Nearby:
+    """Solves A x = b for matrices that change a little from one call to the next, as K_k does between blocks.
+
+    The last factorization is kept. Each correction x += LU^-1 (b - A x) cuts the error by about
+    the share by which A has moved away from the factored matrix, so a few corrections give the
+    direct answer to PRECISION; when a correction shrinks by less than half, A has moved too far
+    and is factored afresh. A is given as its product with a vector, `times(x)`, and as the
+    matrix itself, `assemble()`, which is called only to factor it. `factored` counts the
+    factorizations made.
+    """
+
+    PRECISION = 1e-10  # of the size of x: rounding leaves corrections near 1e-12 in 3d, so a goal there is missed by chance
+    MOST = 30
+
+    def __init__(self):
+        self.lu, self.x, self.factored = None, None, 0
+
+    def solve(self, times, assemble, b):
+        if self.lu is not None:
+            x = self.lu.solve(b) if self.x is None else self.x.copy()
+            last = math.inf
+            for _ in range(self.MOST):
+                dx = self.lu.solve(b - times(x))
+                x += dx
+                size = np.linalg.norm(dx) / max(np.linalg.norm(x), np.finfo(float).tiny)
+                if size <= self.PRECISION:
+                    self.x = x
+                    return x
+                if size > 0.5 * last:
+                    break
+                last = size
+        self.lu = _factor(assemble())
+        self.factored += 1
+        self.x = self.lu.solve(b)
+        return self.x.copy()
+
+
 def _odds(index):
     return index / (1 - index)
 
@@ -103,6 +146,7 @@ def fatigue(
                             stresses as amplitudes at every Gauss point
         history             [{"cycles", "max_index", "max_carried", "max_pristine",
                             "peak_displacement", "temperature"}, ...]
+        factorizations      how many times the stiffness was factored (Nearby)
     """
     material = source.material
     start = source.starting_tsi()
@@ -118,11 +162,18 @@ def fatigue(
     volume = body.volume
     total = volume.sum()
     capacity = material.density * material.specific_heat
+    solver = Nearby()
 
     def respond(index):
         """The amplitude D at this TSI, with the stresses and the work per cycle it gives."""
+
+        def times(x):  # (K_k - omega^2 M) x on the free displacements; the supports are at rest
+            whole = np.zeros(body.ndof)
+            whole[free] = x
+            return body.elastic_force(whole, index)[free] - omega**2 * (M_free @ x)
+
         D = np.zeros(body.ndof)
-        D[free] = _factor(_part(body.stiffness(index), free, free) - omega**2 * M_free).solve(force[free])
+        D[free] = solver.solve(times, lambda: _part(body.stiffness(index), free, free) - omega**2 * M_free, force[free])
         pristine = body.pristine_stress(D)
         carried = (1 - index)[:, None] * pristine
         driving = body.equivalent_stress(carried if source.reading == "A" else pristine)
@@ -199,4 +250,5 @@ def fatigue(
         "beyond_yield": beyond_yield,
         "final": {"phi_k": index, "carried": carried, "pristine": pristine, "D": D},
         "history": history,
+        "factorizations": solver.factored,
     }

@@ -154,3 +154,70 @@ def test_supports_that_move_are_refused():
 def test_an_unknown_reading_is_refused():
     with pytest.raises(ValueError):
         F.fatigue(*axial_bar(), source("C"))
+
+
+# ------------------------------------------------------------- reusing a factorization
+
+
+def nearby_systems(count=6, step=0.01, seed=0):
+    """A stiffness-like matrix and copies of it a little softer at random places, as K_k between blocks."""
+    rng = np.random.default_rng(seed)
+    body, force, supports = bent_bar(1.0)
+    free = supports.free
+    systems = []
+    index = np.zeros(body.volume.shape)
+    for _ in range(count):
+        A = fem._part(body.stiffness(index), free, free)
+        systems.append(A)
+        index = np.minimum(index + step * rng.random(index.shape), 0.9)
+    return systems, rng.standard_normal(len(free))
+
+
+def solve_with(solver, A, b):
+    return solver.solve(lambda x: A @ x, lambda: A, b)
+
+
+def test_a_reused_factorization_gives_the_direct_answer_with_few_factorizations():
+    systems, b = nearby_systems()
+    solver = F.Nearby()
+    for A in systems:
+        direct = fem._factor(A).solve(b)
+        assert np.linalg.norm(solve_with(solver, A, b) - direct) <= 1e-9 * np.linalg.norm(direct)
+    assert solver.factored == 1  # the first matrix's factorization served all six
+
+
+def test_a_matrix_that_moved_too_far_is_factored_again():
+    systems, b = nearby_systems(count=2)
+    solver = F.Nearby()
+    solve_with(solver, systems[0], b)
+    far = systems[0] * 3.0  # every correction would shrink the error by only two thirds
+    direct = fem._factor(far).solve(b)
+    assert np.linalg.norm(solve_with(solver, far, b) - direct) <= 1e-9 * np.linalg.norm(direct)
+    assert solver.factored == 2
+
+
+def test_the_assembled_matrix_is_asked_for_only_to_be_factored():
+    systems, b = nearby_systems()
+    assembled = []
+    solver = F.Nearby()
+    for A in systems:
+        solver.solve(lambda x, A=A: A @ x, lambda A=A: assembled.append(A) or A, b)
+    assert len(assembled) == solver.factored == 1
+
+
+def test_reusing_the_factorization_changes_no_life(monkeypatch):
+    body, force, supports = bent_bar(7.72, nx=8, ny=8)
+    reused = F.fatigue(body, force, supports, source("B"))
+
+    class EveryTime(F.Nearby):
+        def solve(self, times, assemble, b):
+            self.lu = None  # factor afresh for every block, as before the reuse
+            return super().solve(times, assemble, b)
+
+    monkeypatch.setattr(F, "Nearby", EveryTime)
+    direct = F.fatigue(body, force, supports, source("B"))
+    # D agrees to a part in 1e10, and a life answers about twenty times as strongly to the stress
+    assert reused["cycles_to_failure"] == pytest.approx(direct["cycles_to_failure"], rel=1e-8)
+    # the odds of the TSI grow exponentially with the work, which magnifies it again; the report shows 3 figures
+    assert np.allclose(reused["final"]["phi_k"], direct["final"]["phi_k"], rtol=1e-6, atol=1e-12)
+    assert reused["factorizations"] < direct["factorizations"] == 2 * len(direct["history"]) - 1
