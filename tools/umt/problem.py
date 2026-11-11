@@ -69,7 +69,9 @@ _HELD_IN = {"DP600": ("Lee & Basaran (2022), Table 2",
                       {"molar_mass": "Lee & Basaran (2022), Table 1", "defect_fraction": "Lee & Basaran (2022), Section 3.6.1"})}
 _LONG_NAMES = {"E": "elastic_modulus", "nu": "poisson_ratio"}
 
-MAX_UNKNOWNS = 60_000  # about what one CPU and 2 GB can factor in a few seconds
+# What the server's 8 GB holds: a 3d mesh of 125,000 unknowns peaked below 2 GB on 2026-11-11. Time,
+# not memory, is what grows: factoring it took 51 s, against 7 s at 56,000 and 1 s at 10,000.
+MAX_UNKNOWNS = 130_000
 MAX_STEPS = 20_000
 MAX_CHANGING_STEPS = 2_000  # steps that must factor the stiffness again each time
 FATIGUE_SECONDS = 150.0  # for one reading; the chat cannot wait much longer
@@ -194,13 +196,16 @@ class Division:
             raise ProblemError("a bar given by its area can only be modelled in 1d")
         described = described or {}
         slender = shape.length / shape.height
-        along = {"1d": 40, "2d": _even(min(200, max(24, 4 * slender))), "3d": _even(min(60, max(12, 3 * slender)))}[model]
-        across = {"1d": 1, "2d": 16, "3d": 12}[model]
+        along = {"1d": 40, "2d": _even(min(200, max(24, 4 * slender))), "3d": _even(min(40, max(12, 3 * slender)))}[model]
+        # In 3d the time to factor grows fastest with the elements across, 12 across a 7 m beam took two
+        # minutes, so a rectangle has 8 there; a round bar keeps 12, which its mesh of rings needs.
+        across = {"1d": 1, "2d": 16, "3d": 12 if shape.kind == "round bar" else 8}[model]
         return Division(model, int(described.get("along", along)), int(described.get("across", across)),
                         int(described.get("order", 2)))
 
     def finer(self):
-        across = self.across if self.model == "1d" else self.across + (8 if self.model == "2d" else 6)
+        # 2 more across in 3d: 6 more took a round bar's check from 15 s to 41 s, and a beam's past any wait
+        across = self.across if self.model == "1d" else self.across + (8 if self.model == "2d" else 2)
         return Division(self.model, _even(1.5 * self.along), _even(across), self.order)
 
     def unknowns(self):

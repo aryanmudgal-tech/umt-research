@@ -466,3 +466,28 @@ def test_a_formula_cannot_reach_anything_but_arithmetic():
 def test_a_formula_may_use_the_coordinates_and_functions():
     assert P.evaluate("2*x + sin(0)", {"x": 3.0}) == pytest.approx(6.0)
     assert P.evaluate("exp(ln(2))", {}) == pytest.approx(2.0)
+
+
+# ------------------------------------------------------------- 3d meshes the server can solve
+
+
+def test_a_3d_beam_and_its_finer_check_both_fit_the_limit():
+    # 12 across a 7 m beam took two minutes to factor, and its finer check could not be run at all
+    shape = P.Shape.read({"type": "rectangular bar", "length": 7.0, "height": 0.3, "width": 0.3})
+    first = P.Division.read(shape, "3d", None)
+    assert (first.along, first.across) == (40, 8)
+    assert (first.finer().along, first.finer().across) == (60, 10)
+    assert first.finer().unknowns() <= P.MAX_UNKNOWNS
+
+
+def test_a_3d_round_bar_keeps_its_rings_and_refines_by_two_across():
+    shape = P.Shape.read({"type": "round bar", "length": 0.025, "diameter": 0.0064})
+    first = P.Division.read(shape, "3d", None)
+    assert (first.along, first.across) == (12, 12)
+    assert first.finer().across == 14 and first.finer().unknowns() <= P.MAX_UNKNOWNS
+
+
+def test_2d_meshes_are_as_before():
+    shape = P.Shape.read({"type": "rectangular bar", "length": 7.0, "height": 0.3, "width": 0.3})
+    first = P.Division.read(shape, "2d", None)
+    assert (first.across, first.finer().across) == (16, 24)
