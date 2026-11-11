@@ -137,3 +137,27 @@ def test_the_sections_hold_their_areas_and_elastic_factors():
     assert circle.area.sum() == pytest.approx(math.pi * 0.0064**2 / 4, rel=1e-12)
     assert circle.twist == 1.0
     assert np.abs(square.y).max() > 0.99 * 0.15  # the outer fibres lie close to the faces, where fatigue starts
+
+
+# ------------------------------------------------------------- fatigue, fibre by fibre
+
+
+def test_pure_bending_fatigue_matches_the_fibre_section_it_is_built_from():
+    # the same entropy source on the same fibres: the beam adds only the span, which pure bending leaves uniform
+    from tools.umt import entropy, fatigue, fatigue_beam
+
+    bar = fatigue_beam.RoundSection(0.0064)
+    section = beam.round_section(0.0064, entropy.DP600.poisson_ratio, rings=bar.rings, sectors=bar.sectors)
+    elastic = fem.Elastic(entropy.DP600.elastic_modulus, entropy.DP600.poisson_ratio, entropy.DP600.density)
+    body = beam.BeamBody(0.025, 4, section, elastic)
+    moment = 300e6 * bar.section_modulus
+    force = np.zeros(body.ndof)
+    force[body.mesh.sets["left end"][0] * 6 + 5] = moment
+    force[body.mesh.sets["right end"][0] * 6 + 5] = -moment
+    supports = beam.simply_supported(body)
+    fibres = fatigue_beam.simulate_section(entropy.DP600, bar, fatigue_beam.bending(bar, 300e6), "B")
+    out = fatigue.fatigue(body, force, supports, fatigue.MicroPlasticSource(entropy.DP600, "B"))
+    assert out["cycles_to_failure"] == pytest.approx(fibres["cycles_to_failure"], rel=0.01)
+    assert np.hypot(*out["failed_at"][1:]) > 0.99 * 0.0032  # at the surface
+    carried = fatigue.fatigue(body, force, supports, fatigue.MicroPlasticSource(entropy.DP600, "A"))
+    assert carried["cycles_to_failure"] is None and carried["final"]["phi_k"].max() == pytest.approx(0.15, abs=0.01)

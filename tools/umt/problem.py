@@ -51,7 +51,7 @@ from dataclasses import dataclass, fields
 import numpy as np
 from scipy.spatial import cKDTree
 
-from tools.umt import entropy, fatigue, fem, mesh
+from tools.umt import beam, entropy, fatigue, fem, mesh
 
 FUNCTIONS = {
     "exp": np.exp, "ln": np.log, "log": np.log, "log10": np.log10, "sqrt": np.sqrt, "abs": np.abs,
@@ -62,6 +62,7 @@ _BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
            ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 _AXES = {"x": 0, "y": 1, "z": 2}
+_TURNS = {"rx": 3, "ry": 4, "rz": 5}  # a beam's sections turn about x, y and z
 MATERIALS = {"DP600": entropy.DP600}
 _MACRO_YIELD = {"DP600": fatigue.MACRO_YIELD_DP600}
 # where the values of a named material are printed, by the name a description gives them
@@ -181,6 +182,9 @@ class Shape:
         return 2 * np.sqrt(np.maximum(radius**2 - X[:, 1] ** 2, 0.0))
 
 
+MODELS = ("1d", "2d", "3d", "timoshenko")
+
+
 @dataclass(frozen=True)
 class Division:
     model: str
@@ -190,27 +194,31 @@ class Division:
 
     @staticmethod
     def read(shape, model, described):
-        if model not in ("1d", "2d", "3d"):
-            raise ProblemError(f"unknown model {model!r}: use 1d, 2d or 3d")
+        if model not in MODELS:
+            raise ProblemError(f"unknown model {model!r}: use 1d, 2d, 3d or timoshenko")
         if shape.kind == "bar" and model != "1d":
             raise ProblemError("a bar given by its area can only be modelled in 1d")
         described = described or {}
         slender = shape.length / shape.height
-        along = {"1d": 40, "2d": _even(min(200, max(24, 4 * slender))), "3d": _even(min(40, max(12, 3 * slender)))}[model]
+        along = {"1d": 40, "2d": _even(min(200, max(24, 4 * slender))), "3d": _even(min(40, max(12, 3 * slender))),
+                 "timoshenko": _even(min(80, max(16, 2 * slender)))}[model]
         # In 3d the time to factor grows fastest with the elements across, 12 across a 7 m beam took two
-        # minutes, so a rectangle has 8 there; a round bar keeps 12, which its mesh of rings needs.
-        across = {"1d": 1, "2d": 16, "3d": 12 if shape.kind == "round bar" else 8}[model]
+        # minutes, so a rectangle has 8 there; a round bar keeps 12, which its mesh of rings needs. For
+        # Timoshenko elements "across" is the fibre layers of the section, which cost no unknowns.
+        across = {"1d": 1, "2d": 16, "3d": 12 if shape.kind == "round bar" else 8, "timoshenko": 16}[model]
         return Division(model, int(described.get("along", along)), int(described.get("across", across)),
                         int(described.get("order", 2)))
 
     def finer(self):
         # 2 more across in 3d: 6 more took a round bar's check from 15 s to 41 s, and a beam's past any wait
-        across = self.across if self.model == "1d" else self.across + (8 if self.model == "2d" else 2)
+        across = self.across if self.model == "1d" else self.across + {"2d": 8, "3d": 2, "timoshenko": 8}[self.model]
         return Division(self.model, _even(1.5 * self.along), _even(across), self.order)
 
     def unknowns(self):
         """About how many nodal displacements this division gives, before building it."""
         a, b, quadratic = self.along, self.across, self.order == 2
+        if self.model == "timoshenko":
+            return beam.PER_NODE * ((2 * a + 1) if quadratic else (a + 1))
         if self.model == "1d":
             return (2 * a + 1) if quadratic else (a + 1)
         if self.model == "2d":
@@ -236,7 +244,16 @@ class Division:
         return mesh.box(shape.length, shape.height, shape.width, _even(self.along), _even(self.across),
                         _even(self.across), self.order)
 
+    def section(self, shape, poisson):
+        """The fibres of a Timoshenko section: a rectangle `across` layers each way, a circle `across` rings."""
+        if shape.kind == "round bar":
+            return beam.round_section(shape.height, poisson, rings=self.across, sectors=2 * self.across + 8)
+        return beam.rectangle_section(shape.height, shape.width, poisson, across=_even(self.across))
+
     def describe(self):
+        if self.model == "timoshenko":
+            return (f"three-dimensional Timoshenko beam elements, {self.along} along, order {self.order}, "
+                    f"{self.across} fibre layers across each section")
         words = {"1d": "one-dimensional bar", "2d": "two-dimensional continuum (plane stress)",
                  "3d": "three-dimensional continuum"}[self.model]
         return f"{words}, {self.along} elements along, {self.across} across, order {self.order}"
@@ -281,16 +298,24 @@ class Model:
         self.shape = Shape.read(described.get("shape"))
         self.values, self.macro_yield, plane = _material(described.get("material"))
         self.parameters = described.get("parameters") or {}
-        grid = division.build(self.shape)
-        self.dim = grid.dim
-        if self.dim > 1 and "poisson_ratio" not in self.values:
-            raise ProblemError("the material needs its nu for a 2d or 3d model")
+        if division.model != "1d" and "poisson_ratio" not in self.values:
+            raise ProblemError("the material needs its nu for a 2d, 3d or Timoshenko model")
         elastic = fem.Elastic(self.values["elastic_modulus"], self.values.get("poisson_ratio", 0.0),
                               self.values["density"], plane)
-        section = {"1d": self.shape.area, "3d": 1.0}.get(
-            division.model, self.shape.chord if self.shape.kind == "round bar" else self.shape.width
-        )
-        self.body = fem.Body(grid, elastic, section)
+        if division.model == "timoshenko":
+            if division.along < 1:
+                raise ProblemError("the beam needs at least one element along it")
+            self.body = beam.BeamBody(self.shape.length, division.along, division.section(self.shape, elastic.poisson),
+                                      elastic, division.order)
+            self.dim = 3
+        else:
+            grid = division.build(self.shape)
+            self.dim = grid.dim
+            section = {"1d": self.shape.area, "3d": 1.0}.get(
+                division.model, self.shape.chord if self.shape.kind == "round bar" else self.shape.width
+            )
+            self.body = fem.Body(grid, elastic, section)
+        self.per_node = getattr(self.body, "per_node", self.dim)  # unknowns at each node: 6 on a beam
         self.supports = self._supports(described.get("supports"))
         self.time_function = None
         # what a solution leaves for pictures: values at every Gauss point ("maps"), the largest TSI
@@ -299,6 +324,8 @@ class Model:
 
     def _supports(self, described):
         body, sets = self.body, self.body.mesh.sets
+        if self.division.model == "timoshenko" and described in ("simply supported", "cantilever"):
+            return beam.simply_supported(body) if described == "simply supported" else beam.cantilever(body)
         if described == "simply supported":
             return fem.simply_supported(body)
         if described == "cantilever":
@@ -316,9 +343,10 @@ class Model:
             if where not in sets:
                 raise ProblemError(f"there is no {where!r} to support: this body has {', '.join(sets)}")
             for axis in item.get("fix", []):
-                direction = _AXES.get(str(axis).lower())
-                if direction is None or direction >= self.dim:
-                    raise ProblemError(f"cannot hold direction {axis!r} in a {self.division.model} model")
+                direction = {**_AXES, **_TURNS}.get(str(axis).lower())
+                if direction is None or direction >= self.per_node:
+                    raise ProblemError(f"cannot hold direction {axis!r} in a {self.division.model} model"
+                                       + (": a beam holds x, y, z and its turns rx, ry, rz" if self.per_node == 6 else ""))
                 supports.fix(sets[where], direction, float(item.get("value", 0.0)))
         return supports
 
@@ -421,7 +449,10 @@ class Model:
             H = np.asarray(described["H0"], dtype=float)
         elif "h0" in described:
             shear = {1: [], 2: [0.5], 3: [0.5, 0.5, 0.5]}[self.dim]  # a shear strain rate is twice its tensor part
-            H = float(described["h0"]) * np.diag([1.0] * self.dim + shear)
+            normal = [1.0] * self.dim
+            if self.division.model == "timoshenko":
+                normal, shear = [1.0], [0.5] * 4  # [e_xx, the shears of bending and of twist]
+            H = float(described["h0"]) * np.diag(normal + shear)
         else:
             raise ProblemError('dissipation needs "h0" or "H0"')
         if H.shape != (self.body.ncomp, self.body.ncomp):
@@ -439,7 +470,7 @@ class Model:
 
     def away_from_supports(self):
         """Which Gauss points lie more than half the depth from every support."""
-        nodes = self.body.mesh.nodes[np.unique(self.supports.dofs // self.dim)]
+        nodes = self.body.mesh.nodes[np.unique(self.supports.dofs // self.per_node)]
         distance, _ = cKDTree(nodes).query(self.body.points)
         return distance > 0.5 * self.shape.height
 
@@ -516,14 +547,14 @@ def _reaction_results(model, solved, results):
     sets = model.body.mesh.sets
     axis = 1 if model.dim > 1 else 0
     for name, end in (("left reaction", "left end"), ("right reaction", "right end")):
-        value = float(solved.reactions[sets[end] * model.dim + axis].sum())
+        value = float(solved.reactions[sets[end] * model.per_node + axis].sum())
         if name == "right reaction" and model.dim == 1 and not value:
             continue
         _result(results, name, value, _newtons(value))
 
 
 def _displacement_results(model, d, results):
-    u = d.reshape(-1, model.dim)
+    u = d.reshape(-1, model.per_node)[:, : model.dim]
     _result(results, "largest displacement", float(np.linalg.norm(u, axis=1).max()),
             _mm(float(np.linalg.norm(u, axis=1).max())))
     if model.dim > 1:
@@ -587,7 +618,7 @@ def _transient(model, checks, results, notes):
     time_law = analysis.get("load_in_time", 1.0)
     force = lambda t: pattern * float(evaluate(time_law, {"t": t}, model.parameters))
     H = model.rate_response()
-    middle = model.station(model.shape.length / 2) * model.dim + (1 if model.dim > 1 else 0)
+    middle = model.station(model.shape.length / 2) * model.per_node + (1 if model.dim > 1 else 0)
     out = fem.transient(model.body, force, model.supports, duration / steps, steps, phi_k=phi_k, phi_c=phi_c,
                         dissipation=H, probes=[middle])
     trace = out.probes[:, 0]

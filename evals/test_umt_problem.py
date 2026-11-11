@@ -491,3 +491,74 @@ def test_2d_meshes_are_as_before():
     shape = P.Shape.read({"type": "rectangular bar", "length": 7.0, "height": 0.3, "width": 0.3})
     first = P.Division.read(shape, "2d", None)
     assert (first.across, first.finer().across) == (16, 24)
+
+
+# ------------------------------------------------------------- the fourth model: Timoshenko beam elements
+
+
+def steel_beam(**changes):
+    return {"title": "7 m steel beam", "shape": {"type": "rectangular bar", "length": 7.0, "height": 0.3, "width": 0.3},
+            "model": "timoshenko", "material": {"E": 200e9, "nu": 0.3, "density": 7850}, "supports": "simply supported",
+            "loads": [{"type": "point", "force": 75000.0, "direction": "-y", "at": 3.5}], "analysis": {"type": "static"},
+            **changes}
+
+
+def result(out, name):
+    return next(r["value"] for r in out["results"] if r["name"] == name) if "results" in out else float(
+        re.search(r"\| " + re.escape(name[0].upper() + name[1:]) + r" \| ([-\d.,]+)", out["report"]).group(1).replace(",", ""))
+
+
+def test_a_timoshenko_beam_is_solved_and_checked_like_the_continuum():
+    out = P.solve(steel_beam())
+    assert out["passed"] is True
+    report = out["report"]
+    assert "three-dimensional Timoshenko beam elements, 48 along, order 2, 16 fibre layers across each section; 582 unknowns" in report
+    for name in ("Internal forces resist no rigid translation", "The mass matrix is the physical mass", "Equilibrium", "Finer mesh"):
+        assert re.search(r"\| " + name + r" \| PASS \|", report), name
+    assert result(out, "left reaction") == pytest.approx(37_500, rel=1e-6)  # N, half the load at each end
+    assert result(out, "right reaction") == pytest.approx(37_500, rel=1e-6)
+
+
+def test_a_timoshenko_beam_bends_as_the_continuum_does():
+    beam_mid = result(P.solve(steel_beam()), "midspan displacement")
+    continuum_mid = result(P.solve(steel_beam(model="2d")), "midspan displacement")
+    assert beam_mid == pytest.approx(continuum_mid, rel=0.015)
+
+
+def test_a_beam_holds_its_turns_by_name_and_the_continuum_refuses_them():
+    fixed = [{"on": "left end", "fix": ["x", "y", "z", "rx", "ry", "rz"]}]
+    load = [{"type": "end moment", "moment": 1000.0}]
+    by_name = P.solve(steel_beam(supports=fixed, loads=[{"type": "uniform", "per_length": 1000.0}]))
+    cantilever = P.solve(steel_beam(supports="cantilever", loads=[{"type": "uniform", "per_length": 1000.0}]))
+    assert by_name["passed"] and result(by_name, "largest displacement") == pytest.approx(
+        result(cantilever, "largest displacement"), rel=1e-9)
+    assert P.solve(steel_beam(loads=load))["passed"] is True
+    refused = P.solve(steel_beam(model="3d", supports=[{"on": "left end", "fix": ["rx"]}]))
+    assert "cannot hold direction 'rx'" in refused["error"]
+
+
+def test_a_timoshenko_beam_pulled_along_stretches_by_its_area():
+    out = P.solve(steel_beam(supports=[{"on": "left end", "fix": ["x", "y", "z", "rx", "ry", "rz"]}],
+                             loads=[{"type": "axial", "force": 1e6}]))
+    assert out["passed"] is True
+    assert result(out, "largest displacement") == pytest.approx(1e6 * 7.0 / (200e9 * 0.09), rel=1e-6)  # m
+
+
+def test_a_timoshenko_beam_goes_through_fatigue_with_both_readings():
+    out = P.solve({"title": "DP600 bar", "shape": {"type": "round bar", "length": 0.025, "diameter": 0.0064},
+                   "model": "timoshenko", "material": {"name": "DP600"}, "supports": "simply supported",
+                   "loads": [{"type": "uniform", "per_length": 98800, "direction": "-y"}],
+                   "analysis": {"type": "fatigue", "frequency": 30}})
+    assert out["passed"] is True
+    assert "no crack" in out["report"].split("Cycles to crack initiation, reading A")[1].split("\n")[0]
+    assert 1.8e5 < result(out, "cycles to crack initiation, reading B") < 2.2e5
+    assert "TSI, reading B" in out["fields"]["maps"] and len(out["fields"]["points"]) == len(out["fields"]["maps"]["TSI, reading B"])
+
+
+def test_the_timoshenko_division_counts_its_unknowns():
+    shape = P.Shape.read({"type": "round bar", "length": 0.025, "diameter": 0.0064})
+    first = P.Division.read(shape, "timoshenko", None)
+    assert (first.along, first.across, first.unknowns()) == (16, 16, 6 * 33)
+    assert (first.finer().along, first.finer().across) == (24, 24)
+    with pytest.raises(P.ProblemError, match="use 1d, 2d, 3d or timoshenko"):
+        P.Division.read(shape, "beam", None)

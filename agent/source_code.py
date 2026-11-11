@@ -33,6 +33,8 @@ FILES = (
                                   "work and fitted starting TSI from here"),
     ("tools/umt/fatigue.py", "fatigue on the finite element equations: the TSI of every point driven by the entropy "
                              "of Lee & Basaran (2022)"),
+    ("tools/umt/beam.py", "three-dimensional Timoshenko beam elements with fibre sections, on the same equations: "
+                          "every fibre carries its own TSI"),
     ("tools/umt/problem.py", "one problem from its description to a checked report"),
     ("scripts/solve_umt.py", "runs a description saved in a file"),
     ("scripts/plot_umt.py", "draws the TSI and the stress of a problem as pictures; needs matplotlib as well"),
@@ -76,6 +78,8 @@ TOPICS = {
     "natural frequencies": "vibration",
     "time stepping": "transient",
     "fatigue": "fatigue.py",
+    "timoshenko beam element": "beam.py",
+    "beam element": "beam.py",
     "entropy generation": "entropy.py",
     "problem description and report": "problem.py",
     "plots": "plot_umt.py",
