@@ -68,7 +68,8 @@ Deploy changes to the same agent, from the repository root:
 `.venv-deploy` holds the deploy library (setup in the script's docstring). Only the
 files in `SHIPPED` in that script go to the server. The
 cost settings live in `beam_agent/.agent_engine_config.json` (no instance kept
-running, at most one, 1 CPU) and the script refuses anything costlier. The
+running, at most one, 2 CPUs and 8Gi since 2026-11-11 for 3d) and the script
+refuses anything costlier. The
 project's billing is real money: ask Aryan before any deploy or cloud change.
 
 The older website (`web/`, no login by Aryan's decision; `deploy/cloudrun.sh`)
@@ -114,4 +115,11 @@ is no longer the professor's interface and is due to be removed.
   professor draws it on his computer. A distribution is read from the report's
   "Along the span" table, never filled in: on 2026-11-06, with no such table, the
   model invented a TSI and stress profile along a beam from a linear moment.
+- Since 2026-11-11 the agent models every round or rectangular bar in 3d unless asked
+  for 2d. 3d meshes are sized so that a solution and its finer-mesh check fit
+  (`problem.MAX_UNKNOWNS`, 8 across a rectangle, 2 more across for the check): time
+  to factor, not memory, is what grows. Fatigue reuses the factorization between
+  blocks and assembles K_k only to factor it (`fatigue.Nearby`), which took a 3d
+  run from 266 s without an answer to 38 s. A plot of the problem just solved is
+  drawn from that solution (`agent._SOLVED`), not solved again.
 - Reports are preliminary engineering for research and teaching — not a sealed design.

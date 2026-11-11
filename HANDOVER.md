@@ -37,7 +37,7 @@ https://console.cloud.google.com/agent-platform/runtimes/locations/us-central1/a
 Things he asks, and what he gets:
 
 - **A question about UMT** ("What does Eq. (4.35) say?"): the agent opens the right sections, then answers with the document, equation number, section and page.
-- **A problem** ("A 7 m DP600 beam, 300 mm square, simply supported, 75 kN at midspan, find the stress"): the solver's report, with a results table, an "Along the span" table, the values used and where each came from, and the checks it passed.
+- **A problem** ("A 7 m DP600 beam, 300 mm square, simply supported, 75 kN at midspan, find the stress"): solved as a 3d body unless he asks for 2d, and answered with the solver's report, with a results table, an "Along the span" table, the values used and where each came from, and the checks it passed.
 - **Fatigue**: cycles to crack initiation under two readings, A and B (section 15 explains why both are shown).
 - **"Plot the TSI" or "plot the stress"**: the pictures are drawn on the server and saved in his Google Drive, in My Drive > `UMT agent graphs`, one folder per request. The reply links to the folder and to each picture.
 - **"Give me the code"**: the solver's own files, character for character, or a part of them (an equation, a function, a file).
@@ -112,7 +112,7 @@ What the deployed agent is made of:
 |---|---|
 | `beam_agent/agent.py` | The agent: tools, callbacks, the instruction |
 | `beam_agent/requirements.txt` | Libraries the server installs, pinned to the versions the tests run on |
-| `beam_agent/.agent_engine_config.json` | Cost settings: 0 instances kept running, at most 1, 1 CPU, 2 GiB |
+| `beam_agent/.agent_engine_config.json` | Cost settings: 0 instances kept running, at most 1, 2 CPUs, 8 GiB |
 | `tools/umt/` | The UMT solver: `elements.py`, `mesh.py`, `fem.py` (Eqs. 9 to 21), `entropy.py`, `fatigue_beam.py`, `fatigue.py`, `problem.py` (description to checked report) |
 | `agent/reference/` | The four documents in Markdown |
 | `agent/umt_reference.py` | Reading, searching and citation checking for those documents |
@@ -132,7 +132,7 @@ Tools for us, not shipped:
 | `scripts/build_umt_reference.py` | Rebuilt the document Markdown from the sources |
 | `scripts/probe_models.py` | Lists which Gemini models answer |
 | `reference_sources/` | The original documents (PDF, DOCX) and the 50-question chapter quiz |
-| `evals/` | 1,357 offline tests |
+| `evals/` | 1,370 offline tests |
 
 Older work, kept in the repository but not on the agent: the bridge-beam pipeline (`agent/orchestrator.py`, `agent/verifier.py`, `agent/gates.py`, `agent/run_phase1.py`, `tools/fem/`, `tools/rc_design/` and the other `tools/` folders), `equations/`, `spike/`, and the old website (`web/`, `Dockerfile`, `deploy/cloudrun.sh`). The deploy never ships these, and a test fails if it ever does.
 
@@ -161,7 +161,7 @@ Older work, kept in the repository but not on the agent: the bridge-beam pipelin
    ```
 
 5. **`.env`** (optional): copy `.env.example` to `.env` and add a Gemini API key. Only the old pipeline and website use it. The deployed agent reaches Gemini through the project itself and needs no key. Never commit `.env`.
-6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,357 passed in about two and a half minutes.
+6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,370 passed in about four minutes.
 
 ## 7. Making a change: code, tests, commit, push
 
@@ -198,7 +198,7 @@ CLOUDSDK_ACTIVE_CONFIG_NAME=umt .venv-deploy/bin/python deploy/agent_platform.py
 
 What the script does, in order:
 
-1. **Checks the cost settings** in `beam_agent/.agent_engine_config.json` and refuses anything costlier: an instance kept running, more than 2 instances, more than 2 CPUs. Agent Platform's own defaults would keep a 4 CPU instance running at about $275 a month.
+1. **Checks the cost settings** in `beam_agent/.agent_engine_config.json` and refuses anything costlier: an instance kept running, more than 2 instances, more than 2 CPUs, more than 8 GiB of memory. Agent Platform's own defaults would keep a 4 CPU instance running at about $275 a month.
 2. **Signs in** as the active gcloud account with a short-lived token, without touching the machine's default login.
 3. **Swaps Python 3.11 for 3.12** in ADK's container template, because the pinned numpy and scipy need 3.12.
 4. **Copies only the files in `SHIPPED`** into a temporary folder and sends them with `beam_agent/`. The old pipeline never ships.
@@ -273,7 +273,7 @@ Everything is in the professor's project `gen-lang-client-0841593868` ("Default 
 
 | What | Name | Notes |
 |---|---|---|
-| The agent | reasoning engine `3441449679584231424`, us-central1, display name "UMT Beam Agent" | 0 instances kept running, at most 1, 1 CPU, 2 GiB |
+| The agent | reasoning engine `3441449679584231424`, us-central1, display name "UMT Beam Agent" | 0 instances kept running, at most 1, 2 CPUs, 8 GiB (since 11 November 2026) |
 | Its identity | `service-83244058244@gcp-sa-aiplatform-re.iam.gserviceaccount.com` | may add files to the plots bucket and read the Drive secret, nothing more |
 | Model | Gemini 3.8 Flash, `global` endpoint | none of the models answered in us-central1 |
 | Plots bucket | `umt-plots-gen-lang-client-0841593868` | fallback for graphs; public access blocked |
@@ -286,7 +286,7 @@ Everything is in the professor's project `gen-lang-client-0841593868` ("Default 
 **What costs money:**
 
 - **Gemini calls:** a few cents per question. A problem with several tool calls costs a little more; a picture or PDF adds a fraction of a cent.
-- **The agent's runtime:** billed only while an instance runs. With nothing kept running, an idle week costs close to nothing.
+- **The agent's runtime:** billed only while an instance runs, at about $0.085 per CPU-hour and $0.009 per GB-hour (Google's list price as best I could find it in November 2026). With 2 CPUs and 8 GiB that is about $0.24 an hour of use, and an idle week costs close to nothing.
 - **Storage and secrets:** cents per month.
 
 The thing to avoid is a setting that keeps an instance running around the clock. The deploy script refuses those.
@@ -305,6 +305,7 @@ The thing to avoid is a setting that keeps an instance running around the clock.
 | 5 Nov | Code hand-over: the full program (10 files, 2,488 lines) or any part, character for character. Deployed |
 | 6 Nov | He asked for plots four times and the agent once invented a distribution: the "Along the span" table, the plot code hand-over, then pictures drawn on the server as Cloud Storage links. Deployed |
 | 9 Nov | Reading pictures and documents from a shared Drive folder, and saving graphs to his Drive. Deployed |
+| 11 Nov | 3d by default: a larger server (2 CPUs, 8 GiB), 3d meshes sized to fit with their finer-mesh check, fatigue that reuses its factorization (a 3d run from 266 s without an answer to 38 s), plots drawn from the solution just made |
 
 ## 14. Things that went wrong, and what we learned
 
@@ -338,6 +339,7 @@ The thing to avoid is a setting that keeps an instance running around the clock.
 
 **Known limits:**
 
+- In 3d, the time to solve grows fast with the elements across a section: 8 across a 7 m beam take seconds, 12 take about two minutes on a laptop. Readings A and B run one after the other; running them side by side would save about a fifth of a fatigue run and needs separate processes, so it was left out.
 - The solver covers small-strain elastic bodies, and fatigue under a fully reversed load of constant amplitude. There is no hollow cylinder or internal pressure load yet (a boiler problem was refused for this reason), and no plasticity beyond the fatigue model.
 - Near end moments the TSI in fatigue depends on the mesh, because a fixed stress pattern cannot shed load there.
 - The second-model review of results is not built; every report says SKIPPED.
