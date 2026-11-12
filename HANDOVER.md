@@ -1,6 +1,6 @@
 # Handover: the UMT agent for Prof. Basaran
 
-This file is for whoever takes over this project from me (Aryan). After reading it you should know what the agent does, how it is built, how a change goes from code to GitHub to the live agent on Google's Agent Platform, what it costs, what went wrong along the way, and what is still open. It describes the state on 11 November 2026.
+This file is for whoever takes over this project from me (Aryan). After reading it you should know what the agent does, how it is built, how a change goes from code to GitHub to the live agent on Google's Agent Platform, what it costs, what went wrong along the way, and what is still open. It describes the state on 12 November 2026.
 
 Two other files stay the source of truth as the work goes on: [CLAUDE.md](CLAUDE.md) holds the working agreements (and is what Claude Code reads at the start of every session), and the code itself. [README.md](README.md) is out of date: it still describes the older bridge-beam pipeline.
 
