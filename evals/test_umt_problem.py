@@ -515,6 +515,8 @@ def test_a_pipe_in_3d_is_solved_on_hex20_bricks_and_every_check_passes():
     for name in ("Internal forces resist no rigid translation", "The mass matrix is the physical mass", "Equilibrium",
                  "Finer mesh"):
         assert re.search(r"\| " + name + r" \| PASS \|", report), name
+    # the sizes he gave, not an area worked out from them (a live report showed only the area)
+    assert "| Outer diameter | 100 mm |" in report and "| Wall thickness | 5 mm |" in report and "| Area |" not in report
     mass = float(re.search(r"\| The mass matrix is the physical mass \| PASS \| ([\d.]+) kg", report).group(1))
     assert mass == pytest.approx(7850 * math.pi * (0.1 * 0.005 - 0.005**2) * 1.0, rel=1e-3)
 

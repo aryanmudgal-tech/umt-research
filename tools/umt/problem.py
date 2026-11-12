@@ -771,6 +771,8 @@ def _values_table(model):
         rows.append(("Diameter", _mm(shape.height), "diameter"))
     elif shape.kind == "rectangular bar":
         rows += [("Height", _mm(shape.height), "height"), ("Width", _mm(shape.width), "width")]
+    elif shape.kind == "pipe":
+        rows += [("Outer diameter", _mm(shape.height), "outer_diameter"), ("Wall thickness", _mm(shape.thickness), "thickness")]
     else:
         rows.append(("Area", f"{shape.area:.4g} m²", "area"))
     rows.append(("Elastic modulus E", f"{model.values['elastic_modulus'] / 1e9:.4g} GPa", "E"))
