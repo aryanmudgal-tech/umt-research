@@ -1,12 +1,13 @@
 """The fixed reference mesh of the UMT finite element code.
 
 Any mesh can be given as nodes and elements. The functions here also cut the
-usual bodies: bar, rectangle, box and round_bar. Their x axis runs along the body
-from 0 to its length; y is up, z sideways, both measured from the centre line.
+usual bodies: bar, rectangle, box, round_bar and pipe. Their x axis runs along the
+body from 0 to its length; y is up, z sideways, both measured from the centre line.
 Layers across a body are thinner toward its surface, where a crack starts. A mesh
 carries named sets of nodes for supports and loads: "left end", "right end",
-"left centre", "right centre", and "top", "bottom", "front", "back" or "surface"
-as the shape has them.
+"left centre", "right centre" (not for a pipe, which has no centre), and "top",
+"bottom", "front", "back", "surface", "inner surface" or "outer surface" as the
+shape has them.
 """
 
 import math
@@ -204,3 +205,48 @@ def round_bar(length, diameter, nx, core, rings, order=2):
         return middle
 
     return _order(mesh, order, onto=onto_the_rim)
+
+
+def _annulus(inner, outer, layers, sectors):
+    """Quadrilaterals filling a ring between two radii, numbered counterclockwise as the other sections are.
+
+    The layers through the wall are thinner toward both surfaces. Returns (points (n, 2), cells (m, 4),
+    the numbers of the points on the inner rim, and on the outer rim).
+    """
+    radii = inner + (outer - inner) * (0.5 + _across(1.0, layers))
+    angles = 2 * math.pi * np.arange(sectors) / sectors
+    points = np.column_stack([np.outer(radii, np.cos(angles)).ravel(), np.outer(radii, np.sin(angles)).ravel()])
+    number = lambda i, j: i * sectors + j % sectors
+    cells = np.array([(number(i, j), number(i + 1, j), number(i + 1, j + 1), number(i, j + 1))
+                      for i in range(layers) for j in range(sectors)])
+    return points, cells, np.arange(sectors), layers * sectors + np.arange(sectors)
+
+
+def pipe(length, outer_diameter, thickness, nx, layers, sectors, order=2):
+    """Hexahedra over a circular hollow section: layers through the wall, sectors around it.
+
+    The sectors are a multiple of four, so that nodes lie at the top, bottom and sides of
+    every section, where the supports hold a pipe. A quadratic mesh has its midside nodes
+    on the circles of their wall, so the bore and the outside are round, not faceted.
+    """
+    outer = 0.5 * outer_diameter
+    inner = outer - thickness
+    if not 0 < inner < outer:
+        raise ValueError("the wall must be thinner than the radius and thicker than nothing")
+    if sectors < 4 or sectors % 4:
+        raise ValueError("the sectors around a pipe must be a multiple of four, for nodes at its top, bottom and sides")
+    if layers < 1:
+        raise ValueError("a pipe needs at least one layer through its wall")
+    section, cells, inner_rim, outer_rim = _annulus(inner, outer, layers, sectors)
+    mesh = _extruded(section, cells, length, nx, {"inner surface": inner_rim, "outer surface": outer_rim})
+    del mesh.sets["left centre"], mesh.sets["right centre"]  # nothing stands at the centre of a pipe
+
+    def onto_the_circles(middle, pairs):
+        ends = np.hypot(mesh.nodes[pairs, 1], mesh.nodes[pairs, 2])  # (edges, 2): the radius of each end
+        around = np.abs(ends[:, 0] - ends[:, 1]) < 1e-9 * outer  # both ends on one circle: an edge around the wall
+        reach = np.hypot(middle[around, 1], middle[around, 2])[:, None]
+        middle[around, 1:] *= ends[around, :1] / reach
+        return middle
+
+    return _order(mesh, order, onto=onto_the_circles)
+

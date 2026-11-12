@@ -307,6 +307,10 @@ def simply_supported(body):
     stress is. So each pin acts on the middle half of the depth of its end section,
     transverse to the span. The left centre is held along the span, and in three
     dimensions both centres are held sideways.
+
+    A pipe has no centre. Its left end is held along the span where its wall
+    crosses the neutral plane (y = 0), which resists no bending, and both ends
+    are held sideways where the wall crosses the vertical plane (z = 0).
     """
     if body.dim == 1:
         raise ValueError("a line of elements has no transverse displacement, so it cannot be simply supported")
@@ -315,10 +319,18 @@ def simply_supported(body):
         nodes = mesh.sets[end]
         depth = np.abs(mesh.nodes[nodes, 1])
         supports.fix(nodes[depth <= 0.5 * depth.max() * (1 + 1e-9)], 1)
-    supports.fix(mesh.sets["left centre"], 0)
-    if body.dim == 3:
-        for centre in ("left centre", "right centre"):
-            supports.fix(mesh.sets[centre], 2)
+    if "left centre" in mesh.sets:
+        supports.fix(mesh.sets["left centre"], 0)
+        if body.dim == 3:
+            for centre in ("left centre", "right centre"):
+                supports.fix(mesh.sets[centre], 2)
+        return supports
+    ends = {end: mesh.sets[end] for end in ("left end", "right end")}
+    size = np.abs(mesh.nodes[:, 1:]).max()
+    on_plane = lambda nodes, axis: nodes[np.abs(mesh.nodes[nodes, axis]) <= 1e-9 * size]
+    supports.fix(on_plane(ends["left end"], 1), 0)
+    for nodes in ends.values():
+        supports.fix(on_plane(nodes, 2), 2)
     return supports
 
 

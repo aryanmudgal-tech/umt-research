@@ -131,3 +131,46 @@ def test_the_end_of_a_bar_is_a_face_of_one_node():
     mesh = msh.bar(1.0, 4, order=2)
     assert mesh.faces().shape == (2, 1)
     assert mesh.nodes[mesh.faces(mesh.sets["right end"])].item() == 1.0
+
+
+# ------------------------------------------------------------- a pipe: a circular hollow section
+
+
+def test_a_pipe_is_hex20_bricks_none_inverted_holding_the_volume_of_its_wall():
+    from tools.umt import fem
+
+    pipe = msh.pipe(1.0, 0.3, 0.01, 10, 2, 16)
+    assert pipe.kind.name == "hex20"
+    body = fem.Body(pipe, fem.Elastic(200e9, 0.3, 7850.0))  # refuses an inverted element
+    wall = math.pi * (0.15**2 - 0.14**2) * 1.0
+    assert body.volume.sum() == pytest.approx(wall, rel=1e-4)  # quadratic arcs on 16 sectors
+    assert body.volume.min() > 0
+
+
+def test_a_pipe_is_round_inside_and_out_and_has_no_centre():
+    pipe = msh.pipe(1.0, 0.3, 0.01, 4, 2, 16)
+    radius = np.hypot(pipe.nodes[:, 1], pipe.nodes[:, 2])
+    # every node lies on a circle of the wall: the layer edges and their middles, never on a chord
+    assert np.allclose(sorted(set(np.round(radius, 9))), [0.14, 0.1425, 0.145, 0.1475, 0.15])
+    assert np.allclose(radius[pipe.sets["inner surface"]], 0.14) and np.allclose(radius[pipe.sets["outer surface"]], 0.15)
+    assert "left centre" not in pipe.sets and "right centre" not in pipe.sets
+
+
+@pytest.mark.parametrize("thickness, sectors, words", [(0.15, 16, "thinner than the radius"),
+                                                       (0.01, 18, "multiple of four")])
+def test_a_pipe_that_cannot_be_meshed_says_why(thickness, sectors, words):
+    with pytest.raises(ValueError, match=words):
+        msh.pipe(1.0, 0.3, thickness, 4, 2, sectors)
+
+
+def test_a_simply_supported_pipe_is_held_on_its_wall_where_the_centre_lines_cross_it():
+    from tools.umt import fem
+
+    pipe = msh.pipe(1.0, 0.3, 0.01, 6, 2, 16)
+    body = fem.Body(pipe, fem.Elastic(200e9, 0.3, 7850.0))
+    supports = fem.simply_supported(body)
+    assert supports.restrains_the_body()
+    held = {direction: pipe.nodes[supports.dofs[supports.dofs % 3 == direction] // 3] for direction in range(3)}
+    assert np.allclose(held[0][:, 0], 0.0) and np.allclose(held[0][:, 1], 0.0)  # along the span: left end, on y = 0
+    assert np.allclose(held[2][:, 2], 0.0)  # sideways: on z = 0, at both ends
+    assert np.abs(held[1][:, 1]).max() <= 0.5 * 0.15 * (1 + 1e-9)  # up and down: the middle half of the depth
