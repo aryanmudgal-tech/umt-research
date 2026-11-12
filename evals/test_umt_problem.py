@@ -491,3 +491,61 @@ def test_2d_meshes_are_as_before():
     shape = P.Shape.read({"type": "rectangular bar", "length": 7.0, "height": 0.3, "width": 0.3})
     first = P.Division.read(shape, "2d", None)
     assert (first.across, first.finer().across) == (16, 24)
+
+
+# ------------------------------------------------------------- a pipe, a circular hollow section
+
+
+def pipe_problem(model="3d", **changes):
+    described = {"title": "steel pipe", "shape": {"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.005},
+                 "model": model, "material": {"E": 200e9, "nu": 0.3, "density": 7850}, "supports": "simply supported",
+                 "loads": [{"type": "uniform", "per_length": 2000.0, "direction": "-y"}], "analysis": {"type": "static"}}
+    return {**described, **changes}
+
+
+def midspan(out):
+    return float(re.search(r"\| Midspan displacement \| ([\d.]+) mm \|", out["report"]).group(1))
+
+
+def test_a_pipe_in_3d_is_solved_on_hex20_bricks_and_every_check_passes():
+    out = P.solve(pipe_problem())
+    assert out["passed"] is True
+    report = out["report"]
+    assert "three-dimensional continuum, 30 elements along, 16 around, 2 through the wall, order 2" in report
+    for name in ("Internal forces resist no rigid translation", "The mass matrix is the physical mass", "Equilibrium",
+                 "Finer mesh"):
+        assert re.search(r"\| " + name + r" \| PASS \|", report), name
+    mass = float(re.search(r"\| The mass matrix is the physical mass \| PASS \| ([\d.]+) kg", report).group(1))
+    assert mass == pytest.approx(7850 * math.pi * (0.1 * 0.005 - 0.005**2) * 1.0, rel=1e-3)
+
+
+def test_a_pipe_with_a_tiny_bore_bends_as_the_solid_round_bar():
+    solid = P.solve(pipe_problem(shape={"type": "round bar", "length": 1.0, "diameter": 0.1}, mesh={"along": 12, "across": 12}))
+    bored = P.solve(pipe_problem(shape={"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.049},
+                                 mesh={"along": 12, "across": 16, "wall": 3}))
+    assert midspan(bored) == pytest.approx(midspan(solid), rel=0.005)
+
+
+def test_a_pipe_in_2d_bends_as_it_does_in_3d():
+    assert midspan(P.solve(pipe_problem("2d"))) == pytest.approx(
+        midspan(P.solve(pipe_problem(mesh={"along": 12, "across": 16, "wall": 2}))), rel=0.02)
+
+
+@pytest.mark.parametrize("order", [1, 2])
+def test_the_size_of_a_pipe_mesh_is_known_before_it_is_built(order):
+    shape = P.Shape.read({"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.005})
+    division = P.Division("3d", 6, 12, order, 3)
+    assert division.unknowns() == 3 * len(division.build(shape).nodes)
+
+
+def test_a_thick_wall_gets_more_layers_through_it():
+    thin = P.Shape.read({"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.005})
+    thick = P.Shape.read({"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.049})
+    assert (P.Division.read(thin, "3d", None).wall, P.Division.read(thick, "3d", None).wall) == (2, 3)
+    first = P.Division.read(thick, "3d", None)
+    assert (first.finer().across, first.finer().wall) == (24, 4)
+
+
+def test_a_pipe_wall_that_cannot_be_is_refused():
+    out = P.solve(pipe_problem(shape={"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.06}))
+    assert "thinner than its radius" in out["error"]

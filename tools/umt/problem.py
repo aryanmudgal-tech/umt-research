@@ -10,8 +10,10 @@ A description that cannot be solved comes back as {"error": sentence}.
       "shape":    {"type": "round bar", "length": 0.025, "diameter": 0.0064},
                   {"type": "rectangular bar", "length": L, "height": h, "width": b},
                   {"type": "bar", "length": L, "area": A},
-      "model":    "2d" or "3d" or "1d" (optional: 2d for the first two shapes, 1d for a bar),
-      "mesh":     {"along": 48, "across": 16, "order": 2} (optional),
+                  {"type": "pipe", "length": L, "outer_diameter": D, "thickness": t},
+      "model":    "2d" or "3d" or "1d" (optional: 2d for the round, rectangular and pipe shapes, 1d for a bar),
+      "mesh":     {"along": 48, "across": 16, "order": 2} (optional); for a pipe in 3d, "across" is
+                  the elements around it and "wall" those through its wall,
       "material": {"E": 210e9, "nu": 0.3, "density": 7894} or {"name": "DP600"}; fatigue also
                   needs hardening_modulus, specific_heat, thermal_time, micro_yield,
                   defect_fraction and molar_mass (macro_yield is optional),
@@ -149,11 +151,12 @@ def _number(mapping, key, where):
 
 @dataclass(frozen=True)
 class Shape:
-    kind: str  # "round bar", "rectangular bar" or "bar"
+    kind: str  # "round bar", "rectangular bar", "bar" or "pipe"
     length: float
-    height: float  # across y; the diameter of a round bar
+    height: float  # across y; the diameter of a round bar, the outer diameter of a pipe
     width: float
     area: float
+    thickness: float = 0.0  # of a pipe's wall
 
     @staticmethod
     def read(described):
@@ -171,22 +174,35 @@ class Shape:
         if kind == "bar":
             length, area = _number(described, "length", where), _number(described, "area", where)
             return Shape(kind, length, math.sqrt(area), math.sqrt(area), area)
-        raise ProblemError(f"unknown shape {kind!r}: use round bar, rectangular bar or bar")
+        if kind == "pipe":
+            length, diameter = _number(described, "length", where), _number(described, "outer_diameter", where)
+            thickness = _number(described, "thickness", where)
+            if not 0 < thickness < diameter / 2:
+                raise ProblemError("a pipe's wall must be thicker than nothing and thinner than its radius")
+            area = math.pi * (diameter * thickness - thickness**2)
+            return Shape(kind, length, diameter, diameter, area, thickness)
+        raise ProblemError(f"unknown shape {kind!r}: use round bar, rectangular bar, pipe or bar")
 
     def default_model(self):
         return "1d" if self.kind == "bar" else "2d"
 
     def chord(self, X):
+        """The width of a round section at each height y; of a pipe, its wall's width there."""
         radius = 0.5 * self.height
-        return 2 * np.sqrt(np.maximum(radius**2 - X[:, 1] ** 2, 0.0))
+        width = 2 * np.sqrt(np.maximum(radius**2 - X[:, 1] ** 2, 0.0))
+        if self.kind == "pipe":
+            bore = radius - self.thickness
+            width -= 2 * np.sqrt(np.maximum(bore**2 - X[:, 1] ** 2, 0.0))
+        return width
 
 
 @dataclass(frozen=True)
 class Division:
     model: str
     along: int
-    across: int
+    across: int  # for a pipe in 3d, the elements around it, a multiple of four
     order: int
+    wall: int = 0  # for a pipe in 3d, the elements through its wall
 
     @staticmethod
     def read(shape, model, described):
@@ -200,17 +216,32 @@ class Division:
         # In 3d the time to factor grows fastest with the elements across, 12 across a 7 m beam took two
         # minutes, so a rectangle has 8 there; a round bar keeps 12, which its mesh of rings needs.
         across = {"1d": 1, "2d": 16, "3d": 12 if shape.kind == "round bar" else 8}[model]
+        wall = 0
+        if shape.kind == "pipe" and model == "3d":
+            # 16 around; through the wall, layers about as thick as an element is wide around the outside, and at
+            # least two: two across a wall half the radius thick moved the stress by 2.9% on a finer mesh
+            across = 16
+            wall = max(2, math.ceil(shape.thickness / (math.pi * shape.height / across)))
         return Division(model, int(described.get("along", along)), int(described.get("across", across)),
-                        int(described.get("order", 2)))
+                        int(described.get("order", 2)), int(described.get("wall", wall)))
 
     def finer(self):
         # 2 more across in 3d: 6 more took a round bar's check from 15 s to 41 s, and a beam's past any wait
         across = self.across if self.model == "1d" else self.across + (8 if self.model == "2d" else 2)
+        if self.wall:  # a pipe: 8 more around, keeping a multiple of four, and one more through the wall
+            return Division(self.model, _even(1.5 * self.along), self.across + 8, self.order, self.wall + 1)
         return Division(self.model, _even(1.5 * self.along), _even(across), self.order)
 
     def unknowns(self):
         """About how many nodal displacements this division gives, before building it."""
         a, b, quadratic = self.along, self.across, self.order == 2
+        if self.wall:  # a pipe: rings of nodes around the wall, at every station along it
+            rings, around = self.wall + 1, b
+            if not quadratic:
+                return 3 * rings * around * (a + 1)
+            corners = rings * around * (a + 1)
+            midsides = (self.wall * around + rings * around) * (a + 1) + rings * around * a
+            return 3 * (corners + midsides)
         if self.model == "1d":
             return (2 * a + 1) if quadratic else (a + 1)
         if self.model == "2d":
@@ -230,6 +261,12 @@ class Division:
             return mesh.bar(shape.length, self.along, self.order)
         if self.model == "2d":
             return mesh.rectangle(shape.length, shape.height, _even(self.along), _even(self.across), self.order)
+        if shape.kind == "pipe":
+            try:
+                return mesh.pipe(shape.length, shape.height, shape.thickness, _even(self.along), self.wall,
+                                 self.across, self.order)
+            except ValueError as exc:
+                raise ProblemError(str(exc)) from None
         if shape.kind == "round bar":
             core, rings = _even(self.across / 3), max(2, self.across // 4)
             return mesh.round_bar(shape.length, shape.height, _even(self.along), core, rings, self.order)
@@ -239,6 +276,9 @@ class Division:
     def describe(self):
         words = {"1d": "one-dimensional bar", "2d": "two-dimensional continuum (plane stress)",
                  "3d": "three-dimensional continuum"}[self.model]
+        if self.wall:
+            return (f"{words}, {self.along} elements along, {self.across} around, {self.wall} through the wall, "
+                    f"order {self.order}")
         return f"{words}, {self.along} elements along, {self.across} across, order {self.order}"
 
 
@@ -288,7 +328,7 @@ class Model:
         elastic = fem.Elastic(self.values["elastic_modulus"], self.values.get("poisson_ratio", 0.0),
                               self.values["density"], plane)
         section = {"1d": self.shape.area, "3d": 1.0}.get(
-            division.model, self.shape.chord if self.shape.kind == "round bar" else self.shape.width
+            division.model, self.shape.chord if self.shape.kind in ("round bar", "pipe") else self.shape.width
         )
         self.body = fem.Body(grid, elastic, section)
         self.supports = self._supports(described.get("supports"))
