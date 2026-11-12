@@ -80,12 +80,9 @@ is no longer the professor's interface and is due to be removed.
 - The LLM never does arithmetic. It reads the documents, writes the description of a
   problem, and explains. Deterministic Python computes, and writes the report the
   professor reads; no model retypes a number.
-- Nothing on the agent may use or offer Newtonian mechanics or textbook beam formulas.
-  A beam is solved on the formulation's Eq. 14: by default with 3d Timoshenko beam
-  elements (`tools/umt/beam.py`: Timoshenko kinematics in the weak form, fibre
-  sections with a TSI at every fibre), which the professor asked for on 2026-11-11,
-  or meshed as a continuum in 1d, 2d or 3d (`tools/umt/fem.py`). What his documents
-  say about Newton they may still quote, when asked.
+- Nothing on the agent may use or offer Newtonian mechanics or classical beam theory.
+  A beam is a body meshed as a continuum (`tools/umt/fem.py`, the formulation's
+  Eq. 14). What his documents say about Newton they may still quote, when asked.
 - Every UMT result passes plain-Python checks (`tools/umt/problem.py`): rigid
   translation, physical mass, equilibrium or the energy balance of Eq. (18), and a
   finer mesh. It does not yet have a second-model review: that is reported as SKIPPED.
@@ -118,10 +115,8 @@ is no longer the professor's interface and is due to be removed.
   professor draws it on his computer. A distribution is read from the report's
   "Along the span" table, never filled in: on 2026-11-06, with no such table, the
   model invented a TSI and stress profile along a beam from a linear moment.
-- Since 2026-11-11 the agent solves every round or rectangular bar with Timoshenko
-  elements unless asked for a continuum ("3d" or "2d"); a 7 m beam takes 0.5 s against
-  65 s in the 3d continuum, which agrees within 0.7%, and pure bending fatigue is
-  within 1% of the fibre section. 3d meshes are sized so that a solution and its finer-mesh check fit
+- Since 2026-11-11 the agent models every round or rectangular bar in 3d unless asked
+  for 2d. 3d meshes are sized so that a solution and its finer-mesh check fit
   (`problem.MAX_UNKNOWNS`, 8 across a rectangle, 2 more across for the check): time
   to factor, not memory, is what grows. Fatigue reuses the factorization between
   blocks and assembles K_k only to factor it (`fatigue.Nearby`), which took a 3d

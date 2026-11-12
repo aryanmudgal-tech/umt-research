@@ -9,7 +9,7 @@ Two other files stay the source of truth as the work goes on: [CLAUDE.md](CLAUDE
 - **What it is:** a chat agent that Prof. Cemal Basaran (University at Buffalo) uses for his research on unified mechanics theory (UMT). He types into a chat page in the Google Cloud console. The agent answers from his four documents, solves problems with the UMT finite element equations, hands back checked reports, gives the solver's own code, draws graphs into his Google Drive, and reads pictures and documents from a Drive folder he shares with it.
 - **Where it runs:** Google Agent Platform (formerly Vertex AI), in the professor's Google Cloud project `gen-lang-client-0841593868`, as agent id `3441449679584231424` in `us-central1`. The model is Gemini 3.8 Flash.
 - **Three rules that everything else follows:**
-  1. **UMT only.** Nothing on the agent may use or offer Newtonian mechanics or textbook beam formulas. The professor asked for this on 30 October 2026 and treats any slip as a defect. A beam is solved on his Eq. (14): by default with 3d Timoshenko beam elements, which he asked for on 11 November 2026 (his equation with Timoshenko kinematics, and a TSI at every fibre of every section), or meshed as a continuum.
+  1. **UMT only.** Nothing on the agent may use or offer Newtonian mechanics or classical beam theory. A beam is a body meshed as a continuum. The professor asked for this on 30 October 2026 and treats any slip as a defect.
   2. **The model never computes a number.** It reads documents, writes the description of a problem, and explains. Plain Python solves, checks and writes the report, and the report reaches the professor word for word without passing through the model.
   3. **Real money.** The project's billing is the professor's. Ask before any deploy or any change in the cloud, and keep the cost settings as they are.
 
@@ -37,7 +37,7 @@ https://console.cloud.google.com/agent-platform/runtimes/locations/us-central1/a
 Things he asks, and what he gets:
 
 - **A question about UMT** ("What does Eq. (4.35) say?"): the agent opens the right sections, then answers with the document, equation number, section and page.
-- **A problem** ("A 7 m DP600 beam, 300 mm square, simply supported, 75 kN at midspan, find the stress"): solved with Timoshenko beam elements unless he asks for a continuum ("3d" or "2d"), and answered with the solver's report, with a results table, an "Along the span" table, the values used and where each came from, and the checks it passed.
+- **A problem** ("A 7 m DP600 beam, 300 mm square, simply supported, 75 kN at midspan, find the stress"): solved as a 3d body unless he asks for 2d, and answered with the solver's report, with a results table, an "Along the span" table, the values used and where each came from, and the checks it passed.
 - **Fatigue**: cycles to crack initiation under two readings, A and B (section 15 explains why both are shown).
 - **"Plot the TSI" or "plot the stress"**: the pictures are drawn on the server and saved in his Google Drive, in My Drive > `UMT agent graphs`, one folder per request. The reply links to the folder and to each picture.
 - **"Give me the code"**: the solver's own files, character for character, or a part of them (an equation, a function, a file).
@@ -113,7 +113,7 @@ What the deployed agent is made of:
 | `beam_agent/agent.py` | The agent: tools, callbacks, the instruction |
 | `beam_agent/requirements.txt` | Libraries the server installs, pinned to the versions the tests run on |
 | `beam_agent/.agent_engine_config.json` | Cost settings: 0 instances kept running, at most 1, 2 CPUs, 8 GiB |
-| `tools/umt/` | The UMT solver: `elements.py`, `mesh.py`, `fem.py` (Eqs. 9 to 21, the continuum), `beam.py` (3d Timoshenko beam elements with fibre sections), `entropy.py`, `fatigue_beam.py`, `fatigue.py`, `problem.py` (description to checked report) |
+| `tools/umt/` | The UMT solver: `elements.py`, `mesh.py`, `fem.py` (Eqs. 9 to 21), `entropy.py`, `fatigue_beam.py`, `fatigue.py`, `problem.py` (description to checked report) |
 | `agent/reference/` | The four documents in Markdown |
 | `agent/umt_reference.py` | Reading, searching and citation checking for those documents |
 | `agent/calculator.py`, `agent/plain_math.py`, `agent/config.py` | Calculator, LaTeX to text, model and connection settings |
@@ -132,7 +132,7 @@ Tools for us, not shipped:
 | `scripts/build_umt_reference.py` | Rebuilt the document Markdown from the sources |
 | `scripts/probe_models.py` | Lists which Gemini models answer |
 | `reference_sources/` | The original documents (PDF, DOCX) and the 50-question chapter quiz |
-| `evals/` | 1,388 offline tests |
+| `evals/` | 1,370 offline tests |
 
 Older work, kept in the repository but not on the agent: the bridge-beam pipeline (`agent/orchestrator.py`, `agent/verifier.py`, `agent/gates.py`, `agent/run_phase1.py`, `tools/fem/`, `tools/rc_design/` and the other `tools/` folders), `equations/`, `spike/`, and the old website (`web/`, `Dockerfile`, `deploy/cloudrun.sh`). The deploy never ships these, and a test fails if it ever does.
 
@@ -161,7 +161,7 @@ Older work, kept in the repository but not on the agent: the bridge-beam pipelin
    ```
 
 5. **`.env`** (optional): copy `.env.example` to `.env` and add a Gemini API key. Only the old pipeline and website use it. The deployed agent reaches Gemini through the project itself and needs no key. Never commit `.env`.
-6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,388 passed in about four minutes.
+6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,370 passed in about four minutes.
 
 ## 7. Making a change: code, tests, commit, push
 
@@ -305,7 +305,7 @@ The thing to avoid is a setting that keeps an instance running around the clock.
 | 5 Nov | Code hand-over: the full program (10 files, 2,488 lines) or any part, character for character. Deployed |
 | 6 Nov | He asked for plots four times and the agent once invented a distribution: the "Along the span" table, the plot code hand-over, then pictures drawn on the server as Cloud Storage links. Deployed |
 | 9 Nov | Reading pictures and documents from a shared Drive folder, and saving graphs to his Drive. Deployed |
-| 11 Nov | The professor asked for a 3d Timoshenko beam element: built on his Eq. (14) with fibre sections and made the default, beside the 1d, 2d and 3d continuum models (a 7 m beam in 0.5 s against 65 s, within 0.7%). Also a larger server (2 CPUs, 8 GiB), 3d continuum meshes sized to fit with their finer-mesh check, fatigue that reuses its factorization (a 3d run from 266 s without an answer to 38 s), plots drawn from the solution just made |
+| 11 Nov | 3d by default: a larger server (2 CPUs, 8 GiB), 3d meshes sized to fit with their finer-mesh check, fatigue that reuses its factorization (a 3d run from 266 s without an answer to 38 s), plots drawn from the solution just made |
 
 ## 14. Things that went wrong, and what we learned
 
