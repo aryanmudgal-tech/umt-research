@@ -132,3 +132,11 @@ def test_the_colour_levels_hold_every_value_even_one_that_is_the_same_everywhere
     levels = plot._levels(values)
     assert levels[0] < values.min() and values.max() < levels[-1]
     assert np.all(np.diff(levels) > 0)
+
+
+def test_a_pipe_in_3d_is_drawn_from_its_wall(tmp_path):
+    pipe = {**BAR, "shape": {"type": "pipe", "length": 0.025, "outer_diameter": 0.0064, "thickness": 0.001},
+            "model": "3d", "mesh": {"along": 6, "across": 12, "wall": 2}}
+    out = plot.problem.solve(pipe)
+    saved = plot.draw_all(out["fields"], "DP600 pipe", tmp_path)
+    assert len(saved) == 4 and pictures(tmp_path) == sorted(path.name for _, path in saved)
