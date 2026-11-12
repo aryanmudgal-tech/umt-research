@@ -278,8 +278,8 @@ class Supports:
         self.values = np.empty(0)
 
     def fix(self, nodes, direction, value=0.0):
-        """Hold these nodes at `value` along one axis (0, 1 or 2), or a beam's turn (3, 4 or 5). Returns self."""
-        added = np.asarray(nodes, dtype=int) * getattr(self.body, "per_node", self.body.dim) + direction
+        """Hold these nodes at `value` along one axis (0, 1 or 2). Returns self."""
+        added = np.asarray(nodes, dtype=int) * self.body.dim + direction
         dofs = np.concatenate([self.dofs, added])
         values = np.concatenate([self.values, np.full(len(added), float(value))])
         self.dofs, first = np.unique(dofs, return_index=True)
