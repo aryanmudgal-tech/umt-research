@@ -113,7 +113,7 @@ What the deployed agent is made of:
 | `beam_agent/agent.py` | The agent: tools, callbacks, the instruction |
 | `beam_agent/requirements.txt` | Libraries the server installs, pinned to the versions the tests run on |
 | `beam_agent/.agent_engine_config.json` | Cost settings: 0 instances kept running, at most 1, 2 CPUs, 8 GiB |
-| `tools/umt/` | The UMT solver: `elements.py`, `mesh.py`, `fem.py` (Eqs. 9 to 21), `entropy.py`, `fatigue_beam.py`, `fatigue.py`, `problem.py` (description to checked report) |
+| `tools/umt/` | The UMT solver: `elements.py`, `mesh.py` (bars, rectangles, boxes, round bars and pipes), `fem.py` (Eqs. 9 to 21), `entropy.py`, `fatigue_beam.py`, `fatigue.py`, `problem.py` (description to checked report) |
 | `agent/reference/` | The four documents in Markdown |
 | `agent/umt_reference.py` | Reading, searching and citation checking for those documents |
 | `agent/calculator.py`, `agent/plain_math.py`, `agent/config.py` | Calculator, LaTeX to text, model and connection settings |
@@ -132,7 +132,7 @@ Tools for us, not shipped:
 | `scripts/build_umt_reference.py` | Rebuilt the document Markdown from the sources |
 | `scripts/probe_models.py` | Lists which Gemini models answer |
 | `reference_sources/` | The original documents (PDF, DOCX) and the 50-question chapter quiz |
-| `evals/` | 1,370 offline tests |
+| `evals/` | 1,385 offline tests |
 
 Older work, kept in the repository but not on the agent: the bridge-beam pipeline (`agent/orchestrator.py`, `agent/verifier.py`, `agent/gates.py`, `agent/run_phase1.py`, `tools/fem/`, `tools/rc_design/` and the other `tools/` folders), `equations/`, `spike/`, and the old website (`web/`, `Dockerfile`, `deploy/cloudrun.sh`). The deploy never ships these, and a test fails if it ever does.
 
@@ -161,7 +161,7 @@ Older work, kept in the repository but not on the agent: the bridge-beam pipelin
    ```
 
 5. **`.env`** (optional): copy `.env.example` to `.env` and add a Gemini API key. Only the old pipeline and website use it. The deployed agent reaches Gemini through the project itself and needs no key. Never commit `.env`.
-6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,370 passed in about four minutes.
+6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,385 passed in about five minutes.
 
 ## 7. Making a change: code, tests, commit, push
 
@@ -305,6 +305,7 @@ The thing to avoid is a setting that keeps an instance running around the clock.
 | 5 Nov | Code hand-over: the full program (10 files, 2,488 lines) or any part, character for character. Deployed |
 | 6 Nov | He asked for plots four times and the agent once invented a distribution: the "Along the span" table, the plot code hand-over, then pictures drawn on the server as Cloud Storage links. Deployed |
 | 9 Nov | Reading pictures and documents from a shared Drive folder, and saving graphs to his Drive. Deployed |
+| 12 Nov | A pipe (circular hollow section) on hex20 bricks, which the professor asked for in the chat; the 3d Timoshenko beam element built the day before was taken out, since he does not want one; the agent no longer quotes its own instructions as his Formulation |
 | 11 Nov | 3d by default: a larger server (2 CPUs, 8 GiB), 3d meshes sized to fit with their finer-mesh check, fatigue that reuses its factorization (a 3d run from 266 s without an answer to 38 s), plots drawn from the solution just made |
 
 ## 14. Things that went wrong, and what we learned
@@ -340,7 +341,7 @@ The thing to avoid is a setting that keeps an instance running around the clock.
 **Known limits:**
 
 - In 3d, the time to solve grows fast with the elements across a section: 8 across a 7 m beam take seconds, 12 take about two minutes on a laptop. Readings A and B run one after the other; running them side by side would save about a fifth of a fatigue run and needs separate processes, so it was left out.
-- The solver covers small-strain elastic bodies, and fatigue under a fully reversed load of constant amplitude. There is no hollow cylinder or internal pressure load yet (a boiler problem was refused for this reason), and no plasticity beyond the fatigue model.
+- The solver covers small-strain elastic bodies, and fatigue under a fully reversed load of constant amplitude. A pipe can be solved since 12 November, but not yet a pressure inside it: a traction here is one fixed vector, and a pressure acts square to the curved wall everywhere (a boiler problem was refused for this). There is no plasticity beyond the fatigue model.
 - Near end moments the TSI in fatigue depends on the mesh, because a fixed stress pattern cannot shed load there.
 - The second-model review of results is not built; every report says SKIPPED.
 

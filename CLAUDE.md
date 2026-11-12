@@ -122,4 +122,12 @@ is no longer the professor's interface and is due to be removed.
   blocks and assembles K_k only to factor it (`fatigue.Nearby`), which took a 3d
   run from 266 s without an answer to 38 s. A plot of the problem just solved is
   drawn from that solution (`agent._SOLVED`), not solved again.
+- A pipe (circular hollow section) is a shape of its own since 2026-11-12, at the
+  professor's request: `mesh.pipe` makes hex20 bricks over the ring, numbered as the
+  other sections are, with midside nodes on the circles; its pins hold the wall where
+  the centre lines cross it, since a pipe has no centre. A 3d Timoshenko beam element
+  was built on 2026-11-11 and taken out the next day: he does not want one.
+- The instruction is not one of his documents: a live answer quoted its sentence about
+  beams as "Formulation, Section 6, p. 4". The citation check catches numbers only,
+  so the instruction forbids quoting itself as his words.
 - Reports are preliminary engineering for research and teaching — not a sealed design.
