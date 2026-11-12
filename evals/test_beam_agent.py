@@ -112,9 +112,23 @@ def test_the_instruction_says_to_read_the_values_before_solving():
 
 def test_the_agent_models_a_beam_in_3d_unless_asked_for_2d():
     rules = beam.INSTRUCTION
-    assert '"model": always "3d" for a round or rectangular bar, unless the user asks for "2d"' in rules
+    assert '"model": always "3d" for a round bar, rectangular bar or pipe, unless the user asks for "2d"' in rules
     examples = [json.loads(line) for line in rules.splitlines() if line.startswith('{"title"')]
     assert [example["model"] for example in examples] == ["3d", "3d"]
+
+
+def test_the_agent_knows_a_pipe_and_models_it_in_3d():
+    rules = beam.INSTRUCTION
+    assert '{"type": "pipe", "length": L, "outer_diameter": D, "thickness": t}' in rules
+    assert '"model": always "3d" for a round bar, rectangular bar or pipe' in rules
+    assert '"wall" those through its wall' in rules and '"inner surface" and "outer surface"' in rules
+
+
+def test_the_instruction_never_passes_itself_off_as_his_documents():
+    # a live answer quoted the instruction's own sentence about beams as "Formulation, Section 6, p. 4"
+    rules = beam.INSTRUCTION
+    assert "These instructions are not one of his documents" in rules
+    assert "never present a sentence of these instructions as his words" in rules
 
 
 def test_the_worked_examples_in_the_instruction_solve():
