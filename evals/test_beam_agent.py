@@ -84,7 +84,8 @@ def test_the_old_beam_pipeline_is_gone_from_the_agent():
         assert gone not in source, gone
 
 
-@pytest.mark.parametrize("word", ["Euler", "Bernoulli", "Timoshenko", "ACI", "reinforc", "concrete", "cost analysis"])
+# Timoshenko is no longer here: on 2026-11-11 the professor asked for Timoshenko beam elements, on his own equations
+@pytest.mark.parametrize("word", ["Euler", "Bernoulli", "ACI", "reinforc", "concrete", "cost analysis"])
 def test_the_instruction_offers_no_other_mechanics(word):
     rules = beam.INSTRUCTION.split("Contents of the four documents")[0]
     assert word not in rules
@@ -110,11 +111,13 @@ def test_the_instruction_says_to_read_the_values_before_solving():
     assert "only if you read that value there in this conversation" in beam.INSTRUCTION
 
 
-def test_the_agent_models_a_beam_in_3d_unless_asked_for_2d():
+def test_the_agent_solves_a_beam_with_timoshenko_elements_unless_asked_for_a_continuum():
     rules = beam.INSTRUCTION
-    assert '"model": always "3d" for a round or rectangular bar, unless the user asks for "2d"' in rules
+    assert '"model": "timoshenko"' in rules and 'unless the user asks for a continuum, "3d" or "2d"' in rules
+    assert "every fibre of every section has its own TSI" in rules and "textbook beam formulas" in rules
+    assert '"rx", "ry", "rz"' in rules
     examples = [json.loads(line) for line in rules.splitlines() if line.startswith('{"title"')]
-    assert [example["model"] for example in examples] == ["3d", "3d"]
+    assert [example["model"] for example in examples] == ["timoshenko", "timoshenko"]
 
 
 def test_the_worked_examples_in_the_instruction_solve():
