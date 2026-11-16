@@ -688,8 +688,9 @@ def _fatigue(model, checks, results, notes):
         _result(results, f"cycles to crack initiation, reading {reading}", life, shown)
         where = run["failed_at"]
         if where is not None:
-            _result(results, f"where the crack starts, reading {reading}", [float(c) for c in where],
-                    f"x = {where[0] * 1e3:.3g} mm, y = {where[1] * 1e3:.3g} mm")
+            # as many coordinates as the body has: a crack in a bar of one dimension has only its x
+            place = ", ".join(f"{axis} = {c * 1e3:.3g} mm" for axis, c in zip("xyz", where))
+            _result(results, f"where the crack starts, reading {reading}", [float(c) for c in where], place)
         _result(results, f"largest TSI, reading {reading}", last["max_index"], f"{last['max_index']:.3g}")
         _result(results, f"largest carried stress at the end, reading {reading}", last["max_carried"], _mpa(last["max_carried"]))
         _result(results, f"temperature at the end, reading {reading}", last["temperature"], f"{last['temperature']:.1f} K")

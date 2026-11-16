@@ -551,3 +551,14 @@ def test_a_thick_wall_gets_more_layers_through_it():
 def test_a_pipe_wall_that_cannot_be_is_refused():
     out = P.solve(pipe_problem(shape={"type": "pipe", "length": 1.0, "outer_diameter": 0.1, "thickness": 0.06}))
     assert "thinner than its radius" in out["error"]
+
+
+def test_a_crack_in_a_one_dimensional_bar_is_reported_where_it_is():
+    # the report asked for the crack's y, which a bar of one dimension has not, and the solver stopped
+    area = math.pi * 0.0032**2
+    out = P.solve({"title": "DP600 specimen", "shape": {"type": "bar", "length": 0.01, "area": area}, "model": "1d",
+                   "material": {"name": "DP600"}, "supports": "cantilever",
+                   "loads": [{"type": "axial", "force": 300e6 * area}], "analysis": {"type": "fatigue", "frequency": 30}})
+    assert out["passed"] is True
+    assert re.search(r"\| Where the crack starts, reading A \| x = [\d.]+ mm \|", out["report"])
+    assert "139,9" in out["report"].split("Cycles to crack initiation, reading A")[1].split("\n")[0]  # the paper's 1.4e5
