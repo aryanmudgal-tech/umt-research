@@ -132,7 +132,7 @@ Tools for us, not shipped:
 | `scripts/build_umt_reference.py` | Rebuilt the document Markdown from the sources |
 | `scripts/probe_models.py` | Lists which Gemini models answer |
 | `reference_sources/` | The original documents (PDF, DOCX) and the 50-question chapter quiz |
-| `evals/` | 1,423 offline tests |
+| `evals/` | 1,422 offline tests |
 
 Older work, kept in the repository but not on the agent: the bridge-beam pipeline (`agent/orchestrator.py`, `agent/verifier.py`, `agent/gates.py`, `agent/run_phase1.py`, `tools/fem/`, `tools/rc_design/` and the other `tools/` folders), `equations/`, `spike/`, and the old website (`web/`, `Dockerfile`, `deploy/cloudrun.sh`). The deploy never ships these, and a test fails if it ever does.
 
@@ -161,7 +161,7 @@ Older work, kept in the repository but not on the agent: the bridge-beam pipelin
    ```
 
 5. **`.env`** (optional): copy `.env.example` to `.env` and add a Gemini API key. Only the old pipeline and website use it. The deployed agent reaches Gemini through the project itself and needs no key. Never commit `.env`.
-6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,423 passed in about six minutes.
+6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,422 passed in about six minutes.
 
 ## 7. Making a change: code, tests, commit, push
 
