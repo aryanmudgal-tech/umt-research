@@ -131,6 +131,25 @@ def test_the_instruction_never_passes_itself_off_as_his_documents():
     assert "never present a sentence of these instructions as his words" in rules
 
 
+def test_the_agent_makes_an_sn_curve_on_a_specimen_in_uniform_stress():
+    rules = beam.INSTRUCTION
+    assert "STRESS AMPLITUDE AGAINST CYCLES" in rules and '"type": "sn_curve"' in rules
+    assert '{"type": "bar", "length": L, "area": A} in "1d"' in rules and "no \"loads\"" in rules
+    assert "read off Fig. 17, which are approximate" in rules
+
+
+def test_an_axial_specimen_in_3d_is_never_held_as_a_cantilever():
+    # live, a held end gave 358 MPa under a nominal 300 and a failed finer mesh
+    assert 'takes "supports": "axial", never "cantilever"' in beam.INSTRUCTION
+    assert '"axial" (a specimen pulled along its axis, its section free to contract)' in beam.INSTRUCTION
+
+
+def test_the_agent_leaves_the_choice_of_reading_to_the_professor():
+    # live, the agent told him as a fact that Lee & Basaran (2022) uses reading B
+    rules = beam.INSTRUCTION
+    assert "Do not say which reading Lee & Basaran (2022) uses" in rules and "the choice is his" in rules
+
+
 def test_the_worked_examples_in_the_instruction_solve():
     # a broken example would teach the model the wrong form
     examples = [json.loads(line) for line in beam.INSTRUCTION.splitlines() if line.startswith('{"title"')]
