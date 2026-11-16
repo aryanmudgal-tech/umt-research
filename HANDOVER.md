@@ -1,6 +1,6 @@
 # Handover: the UMT agent for Prof. Basaran
 
-This file is for whoever takes over this project from me (Aryan). After reading it you should know what the agent does, how it is built, how a change goes from code to GitHub to the live agent on Google's Agent Platform, what it costs, what went wrong along the way, and what is still open. It describes the state on 12 November 2026.
+This file is for whoever takes over this project from me (Aryan). After reading it you should know what the agent does, how it is built, how a change goes from code to GitHub to the live agent on Google's Agent Platform, what it costs, what went wrong along the way, and what is still open. It describes the state on 16 November 2026.
 
 Two other files stay the source of truth as the work goes on: [CLAUDE.md](CLAUDE.md) holds the working agreements (and is what Claude Code reads at the start of every session), and the code itself. [README.md](README.md) is out of date: it still describes the older bridge-beam pipeline.
 
@@ -132,7 +132,7 @@ Tools for us, not shipped:
 | `scripts/build_umt_reference.py` | Rebuilt the document Markdown from the sources |
 | `scripts/probe_models.py` | Lists which Gemini models answer |
 | `reference_sources/` | The original documents (PDF, DOCX) and the 50-question chapter quiz |
-| `evals/` | 1,385 offline tests |
+| `evals/` | 1,407 offline tests |
 
 Older work, kept in the repository but not on the agent: the bridge-beam pipeline (`agent/orchestrator.py`, `agent/verifier.py`, `agent/gates.py`, `agent/run_phase1.py`, `tools/fem/`, `tools/rc_design/` and the other `tools/` folders), `equations/`, `spike/`, and the old website (`web/`, `Dockerfile`, `deploy/cloudrun.sh`). The deploy never ships these, and a test fails if it ever does.
 
@@ -161,7 +161,7 @@ Older work, kept in the repository but not on the agent: the bridge-beam pipelin
    ```
 
 5. **`.env`** (optional): copy `.env.example` to `.env` and add a Gemini API key. Only the old pipeline and website use it. The deployed agent reaches Gemini through the project itself and needs no key. Never commit `.env`.
-6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,385 passed in about five minutes.
+6. **Check:** `.venv/bin/python -m pytest evals/ -q` should report 1,407 passed in about seven minutes.
 
 ## 7. Making a change: code, tests, commit, push
 
@@ -305,6 +305,7 @@ The thing to avoid is a setting that keeps an instance running around the clock.
 | 5 Nov | Code hand-over: the full program (10 files, 2,488 lines) or any part, character for character. Deployed |
 | 6 Nov | He asked for plots four times and the agent once invented a distribution: the "Along the span" table, the plot code hand-over, then pictures drawn on the server as Cloud Storage links. Deployed |
 | 9 Nov | Reading pictures and documents from a shared Drive folder, and saving graphs to his Drive. Deployed |
+| 16 Nov | An S-N curve like Figs. 16 and 17 of Lee & Basaran (2022): a sweep of stress amplitudes on a uniform specimen (the paper's printed lives within 3 %), drawn with the tests of Torabian et al. (2017) read off Fig. 17 (approximate); supports for an axial specimen; a crash of 1d fatigue fixed; the agent no longer states which reading the paper uses |
 | 12 Nov | A pipe (circular hollow section) on hex20 bricks, which the professor asked for in the chat; the 3d Timoshenko beam element built the day before was taken out, since he does not want one; the agent no longer quotes its own instructions as his Formulation |
 | 11 Nov | 3d by default: a larger server (2 CPUs, 8 GiB), 3d meshes sized to fit with their finer-mesh check, fatigue that reuses its factorization (a 3d run from 266 s without an answer to 38 s), plots drawn from the solution just made |
 

@@ -127,6 +127,17 @@ is no longer the professor's interface and is due to be removed.
   other sections are, with midside nodes on the circles; its pins hold the wall where
   the centre lines cross it, since a pipe has no centre. A 3d Timoshenko beam element
   was built on 2026-11-11 and taken out the next day: he does not want one.
+- An S-N curve (stress amplitude against cycles to crack initiation, Figs. 16-17 of
+  Lee & Basaran (2022)) is the analysis `sn_curve` since 2026-11-16: fatigue at each
+  amplitude in turn, pulled along the axis, on a 1d bar of the specimen's area (the
+  stress is uniform, as in the paper's tests; twelve amplitudes in about 2 s; it gives
+  the paper's printed 85,000 / 140,000 / 360,000 cycles within 3 %). The drawing adds
+  the tests of Torabian et al. (2017), read off Fig. 17 by Aryan's choice and marked
+  approximate (`tools/umt/fatigue_tests.py`). A specimen pulled along its axis in 2d
+  or 3d takes `"supports": "axial"`: held as a cantilever, the paper's specimen showed
+  358 MPa under a nominal 300 and failed its finer mesh.
+- The agent must not say which reading Lee & Basaran (2022) uses: live it told the
+  professor "reading B" as a fact. The paper can be read either way; it is his call.
 - The instruction is not one of his documents: a live answer quoted its sentence about
   beams as "Formulation, Section 6, p. 4". The citation check catches numbers only,
   so the instruction forbids quoting itself as his words.
