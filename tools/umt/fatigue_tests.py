@@ -13,7 +13,7 @@ alone, and wherever they are shown they are said to be read off the figure.
 The three lives the paper does print, for its own UMT model, are kept beside them.
 """
 
-SOURCE = "tests of Torabian et al. (2017), read off Lee & Basaran (2022), Fig. 17 (approximate)"
+SOURCE = "Torabian et al. (2017), read off Lee & Basaran (2022), Fig. 17 (approximate)"
 CONDITIONS = "DP600 steel, fully reversed tension-compression at 30 Hz, no pre-strain"
 PRINTED_SOURCE = "Lee & Basaran (2022), Section 4, p. 9"
 

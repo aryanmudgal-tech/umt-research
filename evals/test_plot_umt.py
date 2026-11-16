@@ -140,3 +140,20 @@ def test_a_pipe_in_3d_is_drawn_from_its_wall(tmp_path):
     out = plot.problem.solve(pipe)
     saved = plot.draw_all(out["fields"], "DP600 pipe", tmp_path)
     assert len(saved) == 4 and pictures(tmp_path) == sorted(path.name for _, path in saved)
+
+
+def test_an_sn_curve_is_drawn_with_the_tests_of_fig_17_beside_it(tmp_path):
+    out = plot.problem.solve({"title": "DP600 specimen", "shape": {"type": "bar", "length": 0.01, "area": 3.2e-5},
+                              "model": "1d", "material": {"name": "DP600"}, "supports": "cantilever",
+                              "analysis": {"type": "sn_curve", "frequency": 30, "amplitudes": [330e6, 300e6, 275e6, 255e6]}})
+    saved = plot.draw_all(out["fields"], "DP600 specimen", tmp_path)
+    assert [what for what, _ in saved] == ["stress amplitude against cycles to crack initiation"]
+    assert pictures(tmp_path) == ["stress_amplitude_against_cycles.png"]
+
+
+def test_an_sn_curve_is_drawn_from_the_command_line(tmp_path):
+    done = draw(tmp_path, {"title": "DP600 specimen", "shape": {"type": "bar", "length": 0.01, "area": 3.2e-5},
+                           "model": "1d", "material": {"name": "DP600"}, "supports": "cantilever",
+                           "analysis": {"type": "sn_curve", "frequency": 30, "amplitudes": [300e6, 275e6]}})
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert pictures(tmp_path / "plots") == ["stress_amplitude_against_cycles.png"]

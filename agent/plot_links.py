@@ -69,9 +69,9 @@ def pictures(description, upload=None, drive=None, solve=problem.solve):
     out = solve(description)
     if "error" in out:
         return {"error": out["error"]}
-    if not out["fields"]["maps"]:
+    if not out["fields"]["maps"] and not out["fields"].get("sn"):
         return {"error": "this analysis keeps no stress or TSI over the body, so there is nothing to draw: "
-                         "pictures are made for static and fatigue solutions"}
+                         "pictures are made for static, fatigue and S-N solutions"}
     described = json.loads(description) if isinstance(description, str) else description
     title = described.get("title") or "UMT finite element solution"
     refused = None

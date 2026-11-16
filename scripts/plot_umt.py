@@ -152,6 +152,57 @@ def draw_history(fields, title, folder):
     return _save(figure, _file(folder, "largest TSI against cycles"))
 
 
+def draw_sn(fields, title, folder):
+    """Stress amplitude against cycles to crack initiation, as Figs. 16 and 17 of Lee & Basaran (2022) draw it.
+
+    Each reading's lives, and a straight line through them that turns flat at the endurance
+    limit; beside them, for DP600 at 30 Hz, the tests of Torabian et al. (2017) read off that
+    paper's Fig. 17 (approximate) and the three lives it prints.
+    """
+    sn = fields["sn"]
+    amplitudes = np.array(sn["amplitudes"]) / 1e6
+    endurance = sn["endurance"] / 1e6
+    figure, axes = plt.subplots(figsize=(10, 6))
+    looks = {"A": dict(marker="o", color="tab:blue"), "B": dict(marker="s", color="tab:orange", mfc="none")}
+    for reading, lives in sn["lives"].items():
+        cracked = [(n, a) for n, a in zip(lives, amplitudes) if n is not None]
+        if cracked:
+            axes.semilogx(*zip(*cracked), ls="none", ms=7, label=f"UMT, reading {reading}", **looks[reading])
+        fit = sn["fits"].get(reading)
+        if fit:
+            a, b = fit[0] / 1e6, fit[1] / 1e6
+            knee = 10 ** ((endurance - a) / b)
+            start = min(n for n, _ in cracked)
+            axes.semilogx([start, knee, 1e11], [a + b * np.log10(start), endurance, endurance],
+                          color=looks[reading]["color"], lw=1.6, ls="-" if reading == "A" else "--",
+                          label=f"line through the lives, reading {reading}; knee at {knee:.3g} cycles")
+    reference = sn.get("reference")
+    if reference:
+        kinds = {"single crack": dict(marker="^", color="navy", mfc="navy"),
+                 "multiple cracks": dict(marker="^", color="navy", mfc="white"),
+                 "run-out": dict(marker="^", color="cornflowerblue", mfc="lightsteelblue")}
+        for kind, look in kinds.items():
+            points = [(n, s / 1e6) for s, n, k in reference["tests"] if k == kind]
+            axes.semilogx(*zip(*points), ls="none", ms=8, label=f"30 Hz test, {kind}", **look)
+        printed = np.array(reference["printed"])
+        axes.semilogx(printed[:, 1], printed[:, 0] / 1e6, "k*", ms=12,
+                      label="lives printed by Lee & Basaran (2022), Section 4, p. 9")
+        axes.text(0.01, -0.13, f"Tests: {reference['tests_source']}. {reference['conditions']}.",
+                  transform=axes.transAxes, fontsize=8, color="0.3")
+    axes.axhline(endurance, color="tab:red", lw=0.8, ls=":")
+    axes.text(2e9, endurance + 1.2, f"endurance limit {endurance:.4g} MPa: no degradation below it",
+              color="tab:red", fontsize=9, ha="center")
+    low = min(float(amplitudes.min()), endurance)
+    axes.set_xlim(1e4, 1e11)
+    axes.set_ylim(min(250.0, low - 5), max(340.0, float(amplitudes.max()) + 5))
+    axes.set_xlabel("cycles to crack initiation, N")
+    axes.set_ylabel("stress amplitude (MPa)")
+    axes.grid(alpha=0.3, which="both")
+    axes.legend(fontsize=8, loc="upper right")
+    axes.set_title(f"{title}\nstress amplitude against cycles to crack initiation, at {sn['frequency']:.4g} Hz")
+    return _save(figure, _file(folder, "stress amplitude against cycles"))
+
+
 def draw_all(fields, title, folder):
     """Every picture of a solution, saved in folder: [(what it shows, path)], or [] if it keeps nothing to draw."""
     saved = []
@@ -161,6 +212,8 @@ def draw_all(fields, title, folder):
     if fields["histories"]:
         history = draw_history(fields, f"{title}\nlargest TSI against cycles", folder)
         saved.append(("largest TSI against cycles", history))
+    if fields.get("sn"):
+        saved.append(("stress amplitude against cycles to crack initiation", draw_sn(fields, title, folder)))
     return saved
 
 
@@ -176,9 +229,9 @@ def main() -> int:
         return 2
     print(out["report"])
     fields = out["fields"]
-    if not fields["maps"]:
+    if not fields["maps"] and not fields.get("sn"):
         print("\nThis analysis keeps no stress or TSI over the body, so there is nothing to draw: "
-              "pictures are made for static and fatigue solutions.")
+              "pictures are made for static, fatigue and S-N solutions.")
         return 0 if out["passed"] else 1
     folder = Path(sys.argv[2]) if len(sys.argv) == 3 else description.parent / "plots"
     folder.mkdir(parents=True, exist_ok=True)

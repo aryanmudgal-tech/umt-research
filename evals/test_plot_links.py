@@ -151,3 +151,11 @@ def test_a_lapsed_weekly_permission_is_named_in_plain_words():
     assert out["place"] == "bucket"
     assert ("Google Drive did not take them (the weekly permission to save in Google Drive has run out and "
             "needs renewing), so they are in the project's storage.") in plot_links.text(out)
+
+
+def test_an_sn_curve_comes_back_as_one_picture():
+    curve = {"title": "DP600 specimen", "shape": {"type": "bar", "length": 0.01, "area": 3.2e-5}, "model": "1d",
+             "material": {"name": "DP600"}, "supports": "cantilever",
+             "analysis": {"type": "sn_curve", "frequency": 30, "amplitudes": [300e6, 275e6]}}
+    out = plot_links.pictures(curve, upload=Bucket())
+    assert [p["shows"] for p in out["pictures"]] == ["stress amplitude against cycles to crack initiation"]
