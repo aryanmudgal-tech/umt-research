@@ -203,6 +203,20 @@ def draw_sn(fields, title, folder):
     return _save(figure, _file(folder, "stress amplitude against cycles"))
 
 
+def draw_curve(fields, name, title, folder):
+    """One quantity against another, as Lee & Basaran (2022) draw the entropy of vacancies in Figs. 2 and 3."""
+    curve = fields["curve"]
+    figure, axes = plt.subplots(figsize=(8, 5))
+    axes.plot(curve["x"], curve["series"][name], color="tab:blue", lw=2)
+    axes.ticklabel_format(axis="y", style="sci", scilimits=(0, 0), useMathText=True)
+    axes.set_xlabel(curve["x_label"])
+    axes.set_ylabel(curve["y_label"])
+    axes.set_xlim(float(curve["x"][0]), float(curve["x"][-1]))
+    axes.grid(alpha=0.3)
+    axes.set_title(f"{title}\n{name} against {curve['x_label'].split(' (')[0]}")
+    return _save(figure, _file(folder, f"{name} against {curve['x_label'].split(' (')[0]}"))
+
+
 def draw_all(fields, title, folder):
     """Every picture of a solution, saved in folder: [(what it shows, path)], or [] if it keeps nothing to draw."""
     saved = []
@@ -214,6 +228,9 @@ def draw_all(fields, title, folder):
         saved.append(("largest TSI against cycles", history))
     if fields.get("sn"):
         saved.append(("stress amplitude against cycles to crack initiation", draw_sn(fields, title, folder)))
+    for name in (fields.get("curve") or {}).get("series", {}):
+        against = fields["curve"]["x_label"].split(" (")[0]
+        saved.append((f"{name} against {against}", draw_curve(fields, name, title, folder)))
     return saved
 
 
@@ -229,7 +246,7 @@ def main() -> int:
         return 2
     print(out["report"])
     fields = out["fields"]
-    if not fields["maps"] and not fields.get("sn"):
+    if not fields["maps"] and not fields.get("sn") and not fields.get("curve"):
         print("\nThis analysis keeps no stress or TSI over the body, so there is nothing to draw: "
               "pictures are made for static, fatigue and S-N solutions.")
         return 0 if out["passed"] else 1

@@ -157,3 +157,20 @@ def test_an_sn_curve_is_drawn_from_the_command_line(tmp_path):
                            "analysis": {"type": "sn_curve", "frequency": 30, "amplitudes": [300e6, 275e6]}})
     assert done.returncode == 0, done.stderr[-1500:]
     assert pictures(tmp_path / "plots") == ["stress_amplitude_against_cycles.png"]
+
+
+def test_the_entropy_of_vacancies_is_drawn_one_mechanism_to_a_picture(tmp_path):
+    out = plot.problem.solve({"title": "Vacancies", "material": {"name": "DP600"},
+                              "analysis": {"type": "vacancy_entropy", "mechanism": "both"}})
+    saved = plot.draw_all(out["fields"], "Vacancies", tmp_path)
+    assert [what for what, _ in saved] == ["configurational entropy against temperature",
+                                           "vibrational entropy against temperature"]
+    assert pictures(tmp_path) == ["configurational_entropy_against_temperature.png",
+                                  "vibrational_entropy_against_temperature.png"]
+
+
+def test_the_entropy_of_vacancies_is_drawn_from_the_command_line(tmp_path):
+    done = draw(tmp_path, {"title": "Vacancies", "material": {"name": "DP600"},
+                           "analysis": {"type": "vacancy_entropy", "mechanism": "configurational"}})
+    assert done.returncode == 0, done.stderr[-1500:]
+    assert pictures(tmp_path / "plots") == ["configurational_entropy_against_temperature.png"]

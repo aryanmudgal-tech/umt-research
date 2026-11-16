@@ -159,3 +159,9 @@ def test_an_sn_curve_comes_back_as_one_picture():
              "analysis": {"type": "sn_curve", "frequency": 30, "amplitudes": [300e6, 275e6]}}
     out = plot_links.pictures(curve, upload=Bucket())
     assert [p["shows"] for p in out["pictures"]] == ["stress amplitude against cycles to crack initiation"]
+
+
+def test_the_entropy_of_vacancies_comes_back_as_its_pictures():
+    out = plot_links.pictures({"title": "Vacancies", "material": {"name": "DP600"},
+                               "analysis": {"type": "vacancy_entropy", "mechanism": "configurational"}}, upload=Bucket())
+    assert [p["shows"] for p in out["pictures"]] == ["configurational entropy against temperature"]
