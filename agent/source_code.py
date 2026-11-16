@@ -33,6 +33,8 @@ FILES = (
                                   "work and fitted starting TSI from here"),
     ("tools/umt/fatigue.py", "fatigue on the finite element equations: the TSI of every point driven by the entropy "
                              "of Lee & Basaran (2022)"),
+    ("tools/umt/fatigue_tests.py", "the DP600 fatigue tests read off Lee & Basaran (2022), Fig. 17, to stand beside an "
+                                   "S-N curve"),
     ("tools/umt/problem.py", "one problem from its description to a checked report"),
     ("scripts/solve_umt.py", "runs a description saved in a file"),
     ("scripts/plot_umt.py", "draws the TSI and the stress of a problem as pictures; needs matplotlib as well"),

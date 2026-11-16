@@ -32,6 +32,9 @@ A description that cannot be solved comes back as {"error": sentence}.
                   {"type": "transient", "duration": T, "steps": n, "load_in_time": "sin(2*pi*30*t)"},
                   {"type": "fatigue", "frequency": 30, "reading": "A" or "B" or "both",
                    "seed": Phi_0, "critical": 0.995, "max_cycles": 1e9},
+                  {"type": "sn_curve", "frequency": 30, "amplitudes": [330e6, ...] (optional), and the
+                   options of fatigue}: the specimen pulled along its axis at each stress amplitude in turn,
+                   for stress amplitude against cycles to crack initiation (leave the loads out),
       "sources":  {"E": "Lee & Basaran (2022), Table 2, p. 5"} (optional)
     }
 
@@ -48,13 +51,14 @@ The loads of a fatigue analysis are the amplitudes of a fully reversed cycle.
 import ast
 import json
 import math
+import time
 import operator
 from dataclasses import dataclass, fields
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-from tools.umt import entropy, fatigue, fem, mesh
+from tools.umt import fatigue_tests, entropy, fatigue, fem, mesh
 
 FUNCTIONS = {
     "exp": np.exp, "ln": np.log, "log": np.log, "log10": np.log10, "sqrt": np.sqrt, "abs": np.abs,
@@ -78,6 +82,10 @@ MAX_UNKNOWNS = 130_000
 MAX_STEPS = 20_000
 MAX_CHANGING_STEPS = 2_000  # steps that must factor the stiffness again each time
 FATIGUE_SECONDS = 150.0  # for one reading; the chat cannot wait much longer
+SN_SECONDS = 240.0  # for a whole S-N curve, every amplitude and reading together
+# Stress amplitudes of an S-N curve unless the description gives its own: the span of Lee & Basaran's Fig. 16,
+# closer together near the micro yield stress where the life grows fastest, and one below it
+SN_AMPLITUDES = (330e6, 320e6, 310e6, 300e6, 290e6, 280e6, 275e6, 270e6, 266e6, 264e6, 262e6, 255e6)
 MESH_DISPLACEMENT = 0.01  # how much a finer mesh may move the result
 MESH_STRESS = 0.02  # a peak stress wanders by about 1 % as the Gauss points shift against the surface
 MESH_FATIGUE_STRESS = 0.01  # tighter, because a fatigue life answers strongly to the stress
@@ -452,6 +460,12 @@ class Model:
                 raise ProblemError(f"unknown load {kind!r}: use uniform, point, end moment, axial, traction or body")
         return total
 
+    def axial_force(self, total):
+        """f_ext of a pull along the axis, total in N, spread evenly over the right end."""
+        t = np.zeros(self.dim)
+        t[0] = total / self._end_area()
+        return self.body.traction(self.body.mesh.sets["right end"], t)
+
     def _end_area(self):
         return float(self.body.traction(self.body.mesh.sets["right end"], np.eye(self.dim)[0]).sum())
 
@@ -719,7 +733,98 @@ def _fatigue(model, checks, results, notes):
     return {"stress": float(_peaks(model, solved.d, 0.0)[0].max())}
 
 
-_ANALYSES = {"static": _static, "vibration": _vibration, "transient": _transient, "fatigue": _fatigue}
+def _straight_line(stresses, lives):
+    """S = a + b log10 N through the lives that ended in a crack, by least squares: (a, b), or None."""
+    pairs = [(s, n) for s, n in zip(stresses, lives) if n is not None]
+    if len(pairs) < 2:
+        return None
+    slope, intercept = np.polyfit(np.log10([n for _, n in pairs]), [s for s, _ in pairs], 1)
+    return float(intercept), float(slope)
+
+
+def _sn_curve(model, checks, results, notes):
+    """Stress amplitude against cycles to crack initiation: fatigue at each amplitude in turn, pulled along the axis."""
+    described, analysis = model.described, model.described["analysis"]
+    if described.get("dissipation") or described.get("phi_k") not in (None, 0, 0.0):
+        raise ProblemError("an S-N curve starts each run from its starting TSI with no dissipation: leave phi_k and "
+                           "dissipation out")
+    if any(not isinstance(load, dict) or load.get("type") != "axial" for load in described.get("loads") or []):
+        raise ProblemError("an S-N curve pulls the specimen along its axis at each stress amplitude: leave the loads out")
+    material = model.entropy_material()
+    frequency = _number(analysis, "frequency", "an S-N curve")
+    amplitudes = analysis.get("amplitudes", SN_AMPLITUDES)
+    if not isinstance(amplitudes, (list, tuple)) or not 2 <= len(amplitudes) <= 20 or not all(
+            isinstance(a, (int, float)) and not isinstance(a, bool) and a > 0 for a in amplitudes):
+        raise ProblemError("the amplitudes of an S-N curve are 2 to 20 stress amplitudes in Pa, each above zero")
+    amplitudes = sorted((float(a) for a in amplitudes), reverse=True)
+    wanted = analysis.get("reading", "both")
+    readings = {"both": ("A", "B"), "A": ("A",), "B": ("B",)}.get(wanted)
+    if readings is None:
+        raise ProblemError(f'unknown reading {wanted!r}: use "A", "B" or "both"')
+    area = model.shape.area
+    unit = model.axial_force(1.0)  # f_ext of 1 N along the axis
+    began = time.monotonic()
+    lives = {reading: [] for reading in readings}
+    stopped = []
+    for amplitude in amplitudes:
+        for reading in readings:
+            left = SN_SECONDS - (time.monotonic() - began)
+            if left <= 0:
+                lives[reading].append(None)
+                stopped.append(amplitude)
+                continue
+            source = fatigue.MicroPlasticSource(
+                material, reading, seed=analysis.get("seed"),
+                critical=float(analysis.get("critical", entropy.PAPER_CRITICAL)), macro_yield=model.macro_yield or math.inf)
+            run = fatigue.fatigue(model.body, unit * amplitude * area, model.supports, source, frequency,
+                                  max_cycles=float(analysis.get("max_cycles", 1e11)), max_seconds=min(FATIGUE_SECONDS, left))
+            if run["cycles_to_failure"] is None and "time limit" in (run["run_out_reason"] or ""):
+                stopped.append(amplitude)
+            lives[reading].append(run["cycles_to_failure"])
+    endurance = material.micro_yield
+    fits = {reading: _straight_line(amplitudes, lives[reading]) for reading in readings}
+    model.fields["sn"] = {"amplitudes": amplitudes, "lives": lives, "endurance": endurance, "fits": fits,
+                          "frequency": frequency, "reference": fatigue_tests.for_test((described.get("material") or {}).get("name"), frequency)}
+    _result(results, "endurance limit: the micro yield stress, below which no point degrades", endurance, _mpa(endurance))
+    for reading, fit in fits.items():
+        if fit is None:
+            continue
+        a, b = fit
+        knee = 10 ** ((endurance - a) / b)
+        _result(results, f"straight line through the lives, reading {reading}", [a, b],
+                f"S = {_mpa(a)} − {_mpa(-b)} × log₁₀ N")
+        _result(results, f"knee of that line at the endurance limit, reading {reading}", knee, f"{knee:,.3g} cycles")
+    if stopped:
+        notes.append(f"The time allowed for the curve ran out: amplitudes from {_mpa(max(stopped))} down show no crack "
+                     "because they were not run to the end. A one-dimensional bar runs each amplitude in well under a second.")
+    notes.append("Each amplitude is a fully reversed pull along the axis, the stress the same over the section, as in the "
+                 "tension-compression tests of Lee & Basaran (2022).")
+    if model.fields["sn"]["reference"]:
+        notes.append("The drawing of this curve also shows the tests of Torabian et al. (2017), read off Lee & Basaran "
+                     "(2022), Fig. 17, and so approximate, and the three lives that paper prints in Section 4, p. 9.")
+    solved = fem.static(model.body, unit * amplitudes[0] * area, model.supports, phi_k=0.0)
+    _equilibrium_check(model, unit * amplitudes[0] * area, solved, checks)
+    _rigid_checks(model, checks)
+    return {"stress": float(_peaks(model, solved.d, 0.0)[0].max())}
+
+
+def _sn_table(model):
+    """Stress amplitude against cycles to crack initiation, as the S-N curve has them."""
+    sn = model.fields.get("sn")
+    if not sn:
+        return []
+    readings = list(sn["lives"])
+    lines = ["", "**Stress amplitude against cycles to crack initiation**", "",
+             "| Stress amplitude | " + " | ".join(f"Cycles, reading {r}" for r in readings) + " |",
+             "|---" * (len(readings) + 1) + "|"]
+    for k, amplitude in enumerate(sn["amplitudes"]):
+        shown = [f"{sn['lives'][r][k]:,.0f}" if sn["lives"][r][k] is not None else "no crack" for r in readings]
+        lines.append(f"| {_mpa(amplitude)} | " + " | ".join(shown) + " |")
+    return lines
+
+
+_ANALYSES = {"static": _static, "vibration": _vibration, "transient": _transient, "fatigue": _fatigue,
+             "sn_curve": _sn_curve}
 
 
 def _mesh_check(described, division, first, solver, checks):
@@ -728,16 +833,17 @@ def _mesh_check(described, division, first, solver, checks):
     if finer.unknowns() > MAX_UNKNOWNS:
         checks.append({"name": "finer mesh", "status": "skipped", "detail": "a finer mesh would not fit on this machine"})
         return
-    if solver is _fatigue:
+    if solver in (_fatigue, _sn_curve):
         model = Model(described, finer)
-        force = model.force()
+        force = model.force() if solver is _fatigue else model.axial_force(
+            max((described["analysis"].get("amplitudes") or SN_AMPLITUDES)) * model.shape.area)
         solved = fem.static(model.body, force, model.supports, phi_k=0.0)
         second = {"stress": float(_peaks(model, solved.d, 0.0)[0].max())}
     else:
         second = solver(Model(described, finer), [], [], [])
     changes = {name: abs(second[name] / first[name] - 1) for name in first if first[name]}
     limits = {"displacement": MESH_DISPLACEMENT, "frequency": MESH_DISPLACEMENT,
-              "stress": MESH_FATIGUE_STRESS if solver is _fatigue else MESH_STRESS}
+              "stress": MESH_FATIGUE_STRESS if solver in (_fatigue, _sn_curve) else MESH_STRESS}
     ok = all(change <= limits[name] for name, change in changes.items())
     detail = ", ".join(f"{name} moves {100 * change:.2f}%" for name, change in changes.items())
     checks.append({"name": "finer mesh", "status": _status(ok), "detail": f"on {finer.along} by {finer.across}: {detail}"})
@@ -749,6 +855,8 @@ def _solved_equation(model, analysis):
         "vibration": "without load, Kk φ = ω²M φ",
         "transient": "through time",
         "fatigue": "under a fully reversed load, with Φk built up by the entropy of Lee & Basaran (2022)",
+        "sn_curve": "under a fully reversed pull along the axis at each stress amplitude in turn, with Φk built up by "
+                    "the entropy of Lee & Basaran (2022)",
     }
     linear = bool(model.described.get("dissipation"))
     number = "Formulation, Eq. (17)" if linear else "Formulation, Eq. (14)"
@@ -788,7 +896,7 @@ def _values_table(model):
             rows.append((word, _plain(described[key]), key))
     for name, value in (described.get("parameters") or {}).items():
         rows.append((name, _plain(value), name))
-    if (described.get("analysis") or {}).get("type") == "fatigue":
+    if (described.get("analysis") or {}).get("type") in ("fatigue", "sn_curve"):
         v = model.values
         rows += [
             ("Micro yield stress", _mpa(v["micro_yield"]), "micro_yield"),
@@ -849,10 +957,11 @@ def _report(model, analysis, results, checks, notes, passed):
               f"**Supports:** {supports if isinstance(supports, str) else 'as listed'}"
               + (f" (from {supported_from})." if supported_from else "."),
               f"**Mesh:** {model.division.describe()}; {model.body.ndof:,} unknowns.", ""]
-    if analysis == "fatigue":
+    if analysis in ("fatigue", "sn_curve"):
         lines += ["**Driving stress of each reading.** " + "; ".join(READING_WORDS.values()) + ".", ""]
     lines += ["**Results**", "", "| Quantity | Value |", "|---|---|"]
     lines += [f"| {r['name'][0].upper() + r['name'][1:]} | {r['shown']} |" for r in results]
+    lines += _sn_table(model)
     lines += _span_table(model)
     lines += ["", "**Values used**", ""] + _values_table(model)
     lines += ["", "**Checks**", "", "| Check | Status | Detail |", "|---|---|---|"]
@@ -933,10 +1042,13 @@ def check(problem):
     try:
         described = _read(problem)
         analysis, _, _, model = _build(described)
-        model.force()
-        if analysis == "fatigue":
+        if analysis == "sn_curve":  # it makes its own pull along the axis at each amplitude
+            model.axial_force(1.0)
+        else:
+            model.force()
+        if analysis in ("fatigue", "sn_curve"):
             model.entropy_material()
-            _number(described["analysis"], "frequency", "a fatigue analysis")
+            _number(described["analysis"], "frequency", f"a {'fatigue analysis' if analysis == 'fatigue' else 'S-N curve'}")
     except _UNSOLVABLE as exc:
         return str(exc)
     return None

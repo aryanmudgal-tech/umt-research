@@ -577,3 +577,56 @@ def test_an_axial_specimen_is_free_to_contract_so_its_stress_is_the_nominal_one(
     assert out["passed"] is True
     largest = float(re.search(r"\| Largest carried stress \| ([\d.]+) MPa \|", out["report"]).group(1))
     assert largest == pytest.approx(300.0, rel=2e-3)
+
+
+# ------------------------------------------------------------- an S-N curve: stress amplitude against cycles
+
+
+def specimen(**analysis):
+    area = math.pi * 0.0032**2
+    return {"title": "DP600 specimen", "shape": {"type": "bar", "length": 0.01, "area": area}, "model": "1d",
+            "material": {"name": "DP600"}, "supports": "cantilever",
+            "analysis": {"type": "sn_curve", "frequency": 30, **analysis}}
+
+
+def test_an_sn_curve_runs_each_amplitude_and_gives_the_papers_printed_lives():
+    out = P.solve(specimen())
+    assert out["passed"] is True
+    sn = out["fields"]["sn"]
+    lives = dict(zip(sn["amplitudes"], sn["lives"]["A"]))
+    # Lee & Basaran (2022), Section 4, p. 9: 8.5e4, 1.4e5 and 3.6e5 cycles at 325, 300 and 275 MPa
+    assert lives[300e6] == pytest.approx(1.4e5, rel=0.01) and lives[275e6] == pytest.approx(3.6e5, rel=0.03)
+    assert sn["lives"]["B"][sn["amplitudes"].index(300e6)] == pytest.approx(1.4e5, rel=0.01)
+    assert lives[255e6] is None  # below the micro yield stress nothing degrades: no crack
+    report = out["report"]
+    assert "**Stress amplitude against cycles to crack initiation**" in report and "| 255 MPa | no crack | no crack |" in report
+    assert "| Endurance limit: the micro yield stress, below which no point degrades | 260 MPa |" in report
+    assert "| Micro yield stress | 260 MPa |" in report  # the fatigue values used are listed, as for a fatigue run
+
+
+def test_the_curve_is_fitted_with_a_line_that_meets_the_endurance_limit_at_its_knee():
+    out = P.solve(specimen(amplitudes=[330e6, 300e6, 275e6, 265e6], reading="A"))
+    a, b = out["fields"]["sn"]["fits"]["A"]
+    assert b < 0  # the life grows as the amplitude falls
+    knee = next(r["value"] for r in out["results"] if r["name"].startswith("knee"))
+    assert 5e5 < knee < 2e6  # Lee & Basaran's Fig. 16 puts the knee near 10^6 cycles
+    assert list(out["fields"]["sn"]["lives"]) == ["A"]
+
+
+def test_the_tests_of_fig_17_go_with_a_dp600_curve_at_30_hz_only():
+    assert P.solve(specimen(amplitudes=[300e6, 275e6]))["fields"]["sn"]["reference"]["tests"]
+    assert P.solve(specimen(amplitudes=[300e6, 275e6], frequency=20))["fields"]["sn"]["reference"] is None
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"loads": [{"type": "uniform", "per_length": 1.0}]}, "leave the loads out"),
+    ({"analysis": {"type": "sn_curve", "frequency": 30, "amplitudes": [300e6]}}, "2 to 20 stress amplitudes"),
+    ({"phi_k": 0.2}, "leave phi_k and dissipation out"),
+])
+def test_an_sn_curve_that_cannot_be_run_says_why(change, words):
+    assert words in P.solve({**specimen(), **change})["error"]
+
+
+def test_an_sn_curve_is_checked_before_it_is_drawn():
+    assert P.check(specimen()) is None
+    assert "micro_yield" in P.check({**specimen(), "material": {"E": 210e9, "nu": 0.3, "density": 7894}})
