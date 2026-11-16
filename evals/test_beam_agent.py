@@ -138,6 +138,12 @@ def test_the_agent_makes_an_sn_curve_on_a_specimen_in_uniform_stress():
     assert "read off Fig. 17, which are approximate" in rules
 
 
+def test_the_agent_makes_the_entropy_of_vacancies_and_never_scales_it():
+    rules = beam.INSTRUCTION
+    assert "ENTROPY OF VACANCIES AGAINST TEMPERATURE" in rules and '"type": "vacancy_entropy"' in rules
+    assert "no shape, supports or loads" in rules and "never scale the curve to match" in rules
+
+
 def test_an_axial_specimen_in_3d_is_never_held_as_a_cantilever():
     # live, a held end gave 358 MPa under a nominal 300 and a failed finer mesh
     assert 'takes "supports": "axial", never "cantilever"' in beam.INSTRUCTION
