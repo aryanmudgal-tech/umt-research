@@ -136,6 +136,12 @@ is no longer the professor's interface and is due to be removed.
   approximate (`tools/umt/fatigue_tests.py`). A specimen pulled along its axis in 2d
   or 3d takes `"supports": "axial"`: held as a cantilever, the paper's specimen showed
   358 MPa under a nominal 300 and failed its finer mesh.
+- The entropy of vacancies against temperature (Figs. 2-3 of Lee & Basaran (2022)) is
+  the analysis `vacancy_entropy`, with no body (`tools/umt/vacancy_entropy.py`): Eqs.
+  (9), (11) and (13) with Table 1 as printed. Eq. (13) gives back the concentrations
+  printed in Eq. (14), but the entropies come out some sixty times the paper's Table 3
+  (8.0e-6 against about 1e-7 J K^-1 m^-3 at 398 K): the paper does not say what lattice
+  sites or units its figures use. The report says so, and the curve is never scaled.
 - The agent must not say which reading Lee & Basaran (2022) uses: live it told the
   professor "reading B" as a fact. The paper can be read either way; it is his call.
 - The instruction is not one of his documents: a live answer quoted its sentence about
