@@ -334,6 +334,33 @@ def simply_supported(body):
     return supports
 
 
+def held_along(body):
+    """Supports for a specimen pulled along its axis, free to contract as it is pulled.
+
+    The left end is held along the span only, so its section narrows and widens
+    with the load as the rest does; holding the whole end, as a cantilever does,
+    stops that and puts a false hot spot at the corner (seen live: 358 MPa under a
+    nominal 300 MPa, and a finer mesh moved it by 10 %). One point near the centre
+    of that end is held sideways, and one more point on the vertical centre line
+    against twisting, which stops every rigid motion and carries no load.
+    """
+    mesh, supports = body.mesh, Supports(body)
+    left = mesh.sets["left end"]
+    supports.fix(left, 0)
+    if body.dim == 1:
+        return supports
+    X = mesh.nodes[left]
+    anchor = left[[int(np.argmin(np.abs(X[:, 1:]).sum(axis=1)))]]
+    for direction in range(1, body.dim):
+        supports.fix(anchor, direction)
+    if body.dim == 3:
+        size = np.abs(mesh.nodes[:, 1:]).max()
+        upright = left[np.abs(X[:, 2]) <= 1e-9 * size]  # on the vertical centre line, z = 0
+        far = upright[[int(np.argmax(np.abs(mesh.nodes[upright, 1] - mesh.nodes[anchor[0], 1])))]]
+        supports.fix(far, 2)
+    return supports
+
+
 def _factor(matrix):
     return sparse_linalg.splu(matrix.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0)
 

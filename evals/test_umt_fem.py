@@ -540,3 +540,15 @@ def test_the_supports_stop_a_rotation_only_if_they_can():
     bar = fem.Body(msh.bar(1.0, 2), STEEL)
     assert fem.Supports(bar).fix(bar.mesh.sets["left end"], 0).restrains_the_body()
     assert not fem.Supports(bar).restrains_the_body()
+
+
+def test_a_specimen_held_along_its_axis_is_restrained_without_holding_its_section():
+    from tools.umt import mesh as msh
+
+    for grid in (msh.bar(1.0, 4), msh.rectangle(1.0, 0.1, 8, 4), msh.box(1.0, 0.1, 0.1, 6, 4, 4),
+                 msh.round_bar(1.0, 0.1, 6, 2, 2), msh.pipe(1.0, 0.1, 0.01, 6, 2, 8)):
+        body = fem.Body(grid, fem.Elastic(200e9, 0.3, 7850.0))
+        supports = fem.held_along(body)
+        assert supports.restrains_the_body(), grid.kind.name
+        sideways = supports.dofs[supports.dofs % body.dim != 0]
+        assert len(sideways) <= 3  # no more than the rigid motions need: the section stays free to contract

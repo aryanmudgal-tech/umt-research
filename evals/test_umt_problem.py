@@ -562,3 +562,18 @@ def test_a_crack_in_a_one_dimensional_bar_is_reported_where_it_is():
     assert out["passed"] is True
     assert re.search(r"\| Where the crack starts, reading A \| x = [\d.]+ mm \|", out["report"])
     assert "139,9" in out["report"].split("Cycles to crack initiation, reading A")[1].split("\n")[0]  # the paper's 1.4e5
+
+
+@pytest.mark.parametrize("shape, model", [
+    ({"type": "round bar", "length": 0.01, "diameter": 0.0064}, "3d"),
+    ({"type": "rectangular bar", "length": 0.02, "height": 0.004, "width": 0.004}, "2d"),
+    ({"type": "pipe", "length": 0.02, "outer_diameter": 0.0064, "thickness": 0.001}, "3d"),
+])
+def test_an_axial_specimen_is_free_to_contract_so_its_stress_is_the_nominal_one(shape, model):
+    # a cantilever's held end stopped the section contracting: 358 MPa under a nominal 300, and a failed finer mesh
+    area = P.Shape.read(shape).area
+    out = P.solve({"title": "specimen", "shape": shape, "model": model, "material": {"E": 210e9, "nu": 0.3, "density": 7894},
+                   "supports": "axial", "loads": [{"type": "axial", "force": 300e6 * area}], "analysis": {"type": "static"}})
+    assert out["passed"] is True
+    largest = float(re.search(r"\| Largest carried stress \| ([\d.]+) MPa \|", out["report"]).group(1))
+    assert largest == pytest.approx(300.0, rel=2e-3)

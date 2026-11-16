@@ -17,7 +17,8 @@ A description that cannot be solved comes back as {"error": sentence}.
       "material": {"E": 210e9, "nu": 0.3, "density": 7894} or {"name": "DP600"}; fatigue also
                   needs hardening_modulus, specific_heat, thermal_time, micro_yield,
                   defect_fraction and molar_mass (macro_yield is optional),
-      "supports": "simply supported" or "cantilever" or [{"on": "left end", "fix": ["x", "y"]}],
+      "supports": "simply supported" or "cantilever" or "axial" (a specimen pulled along its axis, free to
+                  contract) or [{"on": "left end", "fix": ["x", "y"]}],
       "loads":    [{"type": "uniform", "per_length": 98800, "direction": "-y", "from": 0, "to": L},
                    {"type": "point", "force": F, "direction": "-y", "at": x, "over": length},
                    {"type": "end moment", "moment": M}, {"type": "axial", "force": N},
@@ -341,13 +342,15 @@ class Model:
         body, sets = self.body, self.body.mesh.sets
         if described == "simply supported":
             return fem.simply_supported(body)
+        if described == "axial":
+            return fem.held_along(body)
         if described == "cantilever":
             supports = fem.Supports(body)
             for direction in range(self.dim):
                 supports.fix(sets["left end"], direction)
             return supports
         if isinstance(described, str):
-            raise ProblemError(f"unknown supports {described!r}: use simply supported, cantilever or a list")
+            raise ProblemError(f"unknown supports {described!r}: use simply supported, cantilever, axial or a list")
         if not described:
             raise ProblemError("the description needs its supports")
         supports = fem.Supports(body)
