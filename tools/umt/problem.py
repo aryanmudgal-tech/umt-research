@@ -35,6 +35,9 @@ A description that cannot be solved comes back as {"error": sentence}.
                   {"type": "sn_curve", "frequency": 30, "amplitudes": [330e6, ...] (optional), and the
                    options of fatigue}: the specimen pulled along its axis at each stress amplitude in turn,
                    for stress amplitude against cycles to crack initiation (leave the loads out),
+                  {"type": "vacancy_entropy", "mechanism": "configurational" or "vibrational" or "both",
+                   "from": 298, "to": 398}: the entropy of the vacancies in a steel against temperature,
+                   Lee & Basaran (2022) Figs. 2 and 3 (no shape, supports or loads; material DP600),
       "sources":  {"E": "Lee & Basaran (2022), Table 2, p. 5"} (optional)
     }
 
@@ -58,7 +61,7 @@ from dataclasses import dataclass, fields
 import numpy as np
 from scipy.spatial import cKDTree
 
-from tools.umt import fatigue_tests, entropy, fatigue, fem, mesh
+from tools.umt import fatigue_tests, vacancy_entropy, entropy, fatigue, fem, mesh
 
 FUNCTIONS = {
     "exp": np.exp, "ln": np.log, "log": np.log, "log10": np.log10, "sqrt": np.sqrt, "abs": np.abs,
@@ -975,13 +978,73 @@ def _build(described):
     analysis = (described.get("analysis") or {}).get("type", "static")
     solver = _ANALYSES.get(analysis)
     if solver is None:
-        raise ProblemError(f"unknown analysis {analysis!r}: use {', '.join(_ANALYSES)}")
+        raise ProblemError(f"unknown analysis {analysis!r}: use {', '.join(_ANALYSES)} or vacancy_entropy")
     shape = Shape.read(described.get("shape"))
     division = Division.read(shape, described.get("model", shape.default_model()), described.get("mesh"))
     return analysis, solver, division, Model(described, division)
 
 
+def _vacancy_temperatures(described):
+    """(mechanisms, temperatures) of a curve of vacancy entropy against temperature, or ProblemError why not."""
+    if (described.get("material") or {}).get("name", "DP600") != "DP600":
+        raise ProblemError("the entropy of vacancies takes the values of Lee & Basaran (2022), Table 1, for steel: "
+                           'give "material": {"name": "DP600"}')
+    analysis = described["analysis"]
+    wanted = analysis.get("mechanism", "both")
+    mechanisms = {"both": ("configurational", "vibrational")}.get(wanted, (wanted,))
+    if any(m not in vacancy_entropy.MECHANISMS for m in mechanisms):
+        raise ProblemError(f'unknown mechanism {wanted!r}: use "configurational", "vibrational" or "both"')
+    start, end = float(analysis.get("from", vacancy_entropy.ROOM)), float(analysis.get("to", 398.0))
+    if not 0 < start < end:
+        raise ProblemError("the temperatures run from a lower one to a higher one, in K, both above zero")
+    return mechanisms, np.linspace(start, end, 101)
+
+
+def _vacancy_entropy(described):
+    """The entropy of the vacancies against temperature, as Lee & Basaran (2022) draw it in Figs. 2 and 3."""
+    mechanisms, T = _vacancy_temperatures(described)
+    series = {f"{m} entropy": vacancy_entropy.MECHANISMS[m](T, T[0]) for m in mechanisms}
+    title = described.get("title") or "Entropy of the vacancies against temperature"
+    entropy = lambda value: f"{value:.3g} J K⁻¹ m⁻³"
+    results = [{"name": f"{name} at {T[-1]:g} K, from {T[0]:g} K", "value": float(values[-1]), "shown": entropy(values[-1])}
+               for name, values in series.items()]
+    results += [{"name": f"equilibrium vacancy concentration at {t:g} K", "value": float(vacancy_entropy.concentration(t)),
+                 "shown": f"{vacancy_entropy.concentration(t):.3g}"} for t in (T[0], T[-1])]
+    printed = {t: (float(vacancy_entropy.concentration(t)), c) for t, c in vacancy_entropy.PRINTED_CONCENTRATIONS.items()}
+    ok = all(abs(found / given - 1) < 0.01 for found, given in printed.values())
+    checks = [{"name": "the vacancy concentrations of Eq. (14)", "status": _status(ok),
+               "detail": "; ".join(f"{found:.3g} at {t:g} K, printed {given:.3g}" for t, (found, given) in printed.items())},
+              {"name": "independent review by a second model", "status": "skipped",
+               "detail": "SKIPPED: this result has not been reviewed by a second model"}]
+    notes = [f"Table 3 of Lee & Basaran (2022) gives the configurational entropy as about "
+             f"{vacancy_entropy.TABLE_3['configurational']:.0e} J K⁻¹ m⁻³ and the vibrational as about "
+             f"{vacancy_entropy.TABLE_3['vibrational']:.0e}. Evaluated from its Eqs. (9), (11) and (13) with Table 1 as "
+             f"printed, the changes from 298 K to 398 K are {entropy(vacancy_entropy.configurational(398.0))} and "
+             f"{entropy(vacancy_entropy.vibrational(398.0))}, some sixty times more. The paper does not say what number "
+             "of lattice sites or units its figures use, so these values follow the printed equations."]
+    lines = [f"**{title}**", "", "**Checked: every check below that ran has passed.**" if ok else
+             "**NOT VERIFIED: the vacancy concentrations of Eq. (14) failed. Do not rely on these numbers.**", "",
+             "**Solved:** Lee & Basaran (2022), Eq. (13) for the equilibrium vacancy concentration, with Eq. (9) for "
+             "the configurational and Eq. (11) for the vibrational entropy, each measured from the lowest temperature.",
+             "", "**Results**", "", "| Quantity | Value |", "|---|---|"]
+    lines += [f"| {r['name'][0].upper() + r['name'][1:]} | {r['shown']} |" for r in results]
+    lines += ["", "**Against temperature**", "", "| Temperature | " + " | ".join(n.capitalize() for n in series) + " |",
+              "|---" * (len(series) + 1) + "|"]
+    for k in range(0, len(T), 10):
+        lines.append(f"| {T[k]:.4g} K | " + " | ".join(entropy(v[k]) for v in series.values()) + " |")
+    lines += ["", "**Values used**", "", "| Quantity | Value | From |", "|---|---|---|"]
+    lines += [f"| {name} | {value} | {vacancy_entropy.SOURCE} |" for name, value in vacancy_entropy.ROWS]
+    lines += ["", "**Checks**", "", "| Check | Status | Detail |", "|---|---|---|"]
+    lines += [f"| {c['name'][0].upper() + c['name'][1:]} | {c['status'].upper()} | {c['detail']} |" for c in checks]
+    lines += ["", "**Notes**", ""] + [f"- {note}" for note in notes]
+    fields = {"maps": {}, "histories": {},
+              "curve": {"x": T, "x_label": "temperature (K)", "y_label": "entropy (J K⁻¹ m⁻³)", "series": series}}
+    return {"passed": ok, "results": results, "checks": checks, "notes": notes, "fields": fields, "report": "\n".join(lines)}
+
+
 def _solve(described):
+    if (described.get("analysis") or {}).get("type") == "vacancy_entropy":
+        return _vacancy_entropy(described)
     analysis, solver, division, model = _build(described)
     checks, results, notes = [], [], []
     first = solver(model, checks, results, notes)
@@ -1041,6 +1104,9 @@ def check(problem):
     """
     try:
         described = _read(problem)
+        if (described.get("analysis") or {}).get("type") == "vacancy_entropy":
+            _vacancy_temperatures(described)
+            return None
         analysis, _, _, model = _build(described)
         if analysis == "sn_curve":  # it makes its own pull along the axis at each amplitude
             model.axial_force(1.0)

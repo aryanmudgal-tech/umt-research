@@ -630,3 +630,42 @@ def test_an_sn_curve_that_cannot_be_run_says_why(change, words):
 def test_an_sn_curve_is_checked_before_it_is_drawn():
     assert P.check(specimen()) is None
     assert "micro_yield" in P.check({**specimen(), "material": {"E": 210e9, "nu": 0.3, "density": 7894}})
+
+
+# ------------------------------------------------------------- entropy of vacancies against temperature (Figs. 2-3)
+
+
+def vacancies(**analysis):
+    return {"title": "Entropy of the vacancies", "material": {"name": "DP600"},
+            "analysis": {"type": "vacancy_entropy", **analysis}}
+
+
+def test_the_entropy_of_vacancies_is_solved_with_no_body_and_checked_against_eq_14():
+    out = P.solve(vacancies(mechanism="configurational"))
+    assert out["passed"] is True
+    report = out["report"]
+    assert "| The vacancy concentrations of Eq. (14) | PASS |" in report
+    assert "| Configurational entropy at 398 K, from 298 K | 8.02e-06 J K⁻¹ m⁻³ |" in report
+    assert "| Vacancy formation energy for iron | 1.08 eV | Lee & Basaran (2022), Table 1 |" in report
+    assert "Table 3 of Lee & Basaran (2022) gives the configurational entropy as about 1e-07" in report  # the gap, said
+    assert list(out["fields"]["curve"]["series"]) == ["configurational entropy"]
+
+
+def test_both_mechanisms_come_by_default_from_room_temperature():
+    out = P.solve(vacancies())
+    assert list(out["fields"]["curve"]["series"]) == ["configurational entropy", "vibrational entropy"]
+    assert out["fields"]["curve"]["x"][0] == 298.0 and out["fields"]["curve"]["x"][-1] == 398.0
+
+
+@pytest.mark.parametrize("described, words", [
+    ({**vacancies(), "material": {"name": "steel"}}, "Table 1"),
+    (vacancies(mechanism="diffusion"), "unknown mechanism"),
+    (vacancies(**{"from": 400, "to": 300}), "lower one to a higher one"),
+])
+def test_an_entropy_curve_that_cannot_be_made_says_why(described, words):
+    assert words in P.solve(described)["error"]
+    assert words in P.check(described)
+
+
+def test_an_entropy_curve_is_checked_before_it_is_drawn():
+    assert P.check(vacancies()) is None

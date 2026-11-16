@@ -33,6 +33,8 @@ FILES = (
                                   "work and fitted starting TSI from here"),
     ("tools/umt/fatigue.py", "fatigue on the finite element equations: the TSI of every point driven by the entropy "
                              "of Lee & Basaran (2022)"),
+    ("tools/umt/vacancy_entropy.py", "the configurational and vibrational entropy of vacancies against temperature, "
+                                     "Lee & Basaran (2022) Eqs. (9), (11) and (13)"),
     ("tools/umt/fatigue_tests.py", "the DP600 fatigue tests read off Lee & Basaran (2022), Fig. 17, to stand beside an "
                                    "S-N curve"),
     ("tools/umt/problem.py", "one problem from its description to a checked report"),
