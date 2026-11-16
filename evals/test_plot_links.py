@@ -165,3 +165,11 @@ def test_the_entropy_of_vacancies_comes_back_as_its_pictures():
     out = plot_links.pictures({"title": "Vacancies", "material": {"name": "DP600"},
                                "analysis": {"type": "vacancy_entropy", "mechanism": "configurational"}}, upload=Bucket())
     assert [p["shows"] for p in out["pictures"]] == ["configurational entropy against temperature"]
+
+
+def test_the_notes_of_the_report_go_back_to_the_model_with_the_pictures():
+    # live, asked why a curve differed from the paper, the agent solved again only to read the notes
+    out = plot_links.pictures({"title": "Vacancies", "material": {"name": "DP600"},
+                               "analysis": {"type": "vacancy_entropy", "mechanism": "configurational"}}, upload=Bucket())
+    assert any("Table 3 of Lee & Basaran (2022)" in note for note in out["notes"])
+    assert "Table 3" not in plot_links.text(out)  # the professor reads the links; the notes are for the model

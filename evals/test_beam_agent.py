@@ -138,6 +138,10 @@ def test_the_agent_makes_an_sn_curve_on_a_specimen_in_uniform_stress():
     assert "read off Fig. 17, which are approximate" in rules
 
 
+def test_a_question_about_a_result_is_answered_from_its_notes_without_solving_again():
+    assert "answer in a few sentences from the notes of its report or of its pictures" in beam.INSTRUCTION
+
+
 def test_the_agent_makes_the_entropy_of_vacancies_and_never_scales_it():
     rules = beam.INSTRUCTION
     assert "ENTROPY OF VACANCIES AGAINST TEMPERATURE" in rules and '"type": "vacancy_entropy"' in rules

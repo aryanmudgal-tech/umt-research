@@ -58,7 +58,11 @@ def _folder(title):
 
 
 def pictures(description, upload=None, drive=None, solve=problem.solve):
-    """{"title", "passed", "place", "pictures": [{"shows", "link"}]}, or {"error"} saying why there are none.
+    """{"title", "passed", "notes", "place", "pictures": [{"shows", "link"}]}, or {"error"} saying why there are none.
+
+    The notes of the solution's report go back to the model, which never sees the report of a plot, so that it
+    can answer a question about the result in words: live, asked why a curve differed from the paper, it solved
+    the problem again only to read them.
 
     solve(description) gives the solution to draw, with every check of its report; the agent passes one
     that keeps the problems it has just solved, so that a plot of one is not solved a second time.
@@ -79,7 +83,7 @@ def pictures(description, upload=None, drive=None, solve=problem.solve):
         saved = _drawing().draw_all(out["fields"], title, Path(drawn))
         if drive:
             try:
-                return {"title": title, "passed": out["passed"], **drive(title, saved)}
+                return {"title": title, "passed": out["passed"], "notes": out["notes"], **drive(title, saved)}
             except drive_graphs.NotSetUp:
                 pass
             except drive_graphs.Lapsed as exc:
@@ -97,7 +101,7 @@ def pictures(description, upload=None, drive=None, solve=problem.solve):
         except Exception as exc:  # the model gets a sentence, and offers the code instead
             return {"error": f"the pictures were drawn but could not be saved for the user to open: "
                              f"{type(exc).__name__}: {exc}"}
-    kept = {"title": title, "passed": out["passed"], "place": "bucket", "pictures": found}
+    kept = {"title": title, "passed": out["passed"], "notes": out["notes"], "place": "bucket", "pictures": found}
     return {**kept, "drive_refused": refused} if refused else kept
 
 
