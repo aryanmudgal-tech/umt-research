@@ -42,6 +42,12 @@ def test_more_memory_than_a_3d_solution_needs_is_refused():
     assert deploy.cheap_settings_problems({**GOOD, "resource_limits": {"cpu": "2"}})
 
 
+def test_files_sent_in_the_chat_go_to_the_professors_private_bucket():
+    # a gs:// address is what ADK reads as a Cloud Storage store; memory:// would lose them
+    assert deploy.FILE_STORE == "gs://umt-chat-files-gen-lang-client-0841593868"
+    assert "artifact_service_uri=FILE_STORE" in (REPO / "deploy" / "agent_platform.py").read_text()
+
+
 def test_the_container_is_moved_to_the_tested_python():
     old, new = deploy.BASE_IMAGE
     assert old.endswith("3.11-slim") and new.endswith("3.12-slim")

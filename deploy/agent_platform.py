@@ -57,6 +57,12 @@ SHIPPED = (
 # 3.11; the pinned numpy and scipy need 3.12, the version the tests run on.
 BASE_IMAGE = ("FROM python:3.11-slim", "FROM python:3.12-slim")
 
+# Where the agent keeps files sent to it in the chat. Left unset, ADK keeps them in
+# the server's memory, and the Playground's "Upload local file" stays greyed out
+# (seen 2026-11-30); a bucket is the permanent store ADK offers. The bucket is
+# private, in the professor's project, and deletes what it holds after 30 days.
+FILE_STORE = "gs://umt-chat-files-gen-lang-client-0841593868"
+
 
 def gcloud(*args) -> str:
     return subprocess.run(["gcloud", *args], check=True, capture_output=True, text=True).stdout.strip()
@@ -144,6 +150,7 @@ def main(argv=None) -> int:
             # passed explicitly: left unset, ADK names the agent after its folder
             display_name=config["display_name"],
             description=config["description"],
+            artifact_service_uri=FILE_STORE,
             extra_packages=stage(staged),
         )
     return 0
