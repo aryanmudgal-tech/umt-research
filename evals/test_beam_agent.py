@@ -444,9 +444,9 @@ def test_the_instruction_sends_plots_to_the_pictures_or_the_drawing_code_and_nev
 def test_the_agent_knows_its_graphs_go_to_his_drive_folder():
     # live on 2026-11-30, asked to put graphs in "UMT agent graphs", it said its Drive access was read-only
     rules = beam.INSTRUCTION
-    assert "GRAPHS IN HIS GOOGLE DRIVE" in rules and 'inside his folder "UMT agent graphs"' in rules
-    assert "never say that you cannot write to his Drive or that your Drive access is read-only" in rules
-    assert 'if he names another folder, say that the pictures go to "UMT agent graphs"' in rules
+    assert "GRAPHS IN HIS GOOGLE DRIVE" in rules and "You can make graph files in his Drive, in any chat" in rules
+    assert 'inside "UMT agent graphs"' in rules and "go ahead with plot_pictures" in rules
+    assert 'If he names a different folder, make them anyway' in rules
     assert '"UMT agent graphs"' in beam.plot_pictures.__doc__
 
 
