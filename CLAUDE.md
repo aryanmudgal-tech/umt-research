@@ -98,6 +98,11 @@ is no longer the professor's interface and is due to be removed.
   identity (`service-83244058244@gcp-sa-aiplatform-re.iam.gserviceaccount.com`) as
   Viewer (`agent/drive_files.py`): pictures and PDFs reach the model as they are,
   Google Docs as PDFs, Word files as text and pictures.
+- The Playground's own "Upload local file" (the + beside its chat box) stays greyed
+  out for this agent. On 2026-11-30 the agent was given a Cloud Storage file store
+  (`gs://umt-chat-files-gen-lang-client-0841593868`, private, files deleted after 30
+  days; `FILE_STORE` in the deploy script) to test whether that turns it on: it did
+  not, and Google does not say why. Pictures come in through Drive.
 - The Playground cannot show pictures. Asked for a plot, the agent solves the problem
   again on the server and draws it with `scripts/plot_umt.py` (`agent/plot_links.py`).
   The PNGs go to the professor's Google Drive, in a folder of their own inside "UMT
@@ -106,7 +111,12 @@ is no longer the professor's interface and is due to be removed.
   given once with `deploy/drive_permission.py` and kept in Secret Manager
   (`umt-drive-graphs`). Everything on the Google side is in his name, not Aryan's.
   The app stays in Google's Testing status by Aryan's choice, so the permission lapses
-  after 7 days: rerun `deploy/drive_permission.py` weekly (no redeploy needed).
+  after 7 days: Aryan reruns `python3 deploy/drive_permission.py "<client JSON>"` weekly
+  and nothing else (no redeploy; the server rereads the newest permission when the old
+  one fails). The client JSON is in `~/Documents/05 Personal/Security-Keys-REVIEW/`; a
+  launcher in `UMT-Research/deploy/` lets the same command run from the parent folder.
+  Asked for graphs in his Drive, in any chat, the agent makes them with plot_pictures:
+  on 2026-11-30 it told him its Drive access was read-only, because nothing said so.
   Without it, or if Drive refuses, they go to the bucket
   `umt-plots-gen-lang-client-0841593868` with a link to each. The bucket is not public. Each link names the professor's
   account (`?authuser=`): a browser with several accounts signed in opens a storage
