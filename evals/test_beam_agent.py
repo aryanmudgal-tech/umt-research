@@ -441,6 +441,15 @@ def test_the_instruction_sends_plots_to_the_pictures_or_the_drawing_code_and_nev
     assert "except in what show_code and plot_code show" in rules
 
 
+def test_the_agent_knows_its_graphs_go_to_his_drive_folder():
+    # live on 2026-11-30, asked to put graphs in "UMT agent graphs", it said its Drive access was read-only
+    rules = beam.INSTRUCTION
+    assert "GRAPHS IN HIS GOOGLE DRIVE" in rules and 'inside his folder "UMT agent graphs"' in rules
+    assert "never say that you cannot write to his Drive or that your Drive access is read-only" in rules
+    assert 'if he names another folder, say that the pictures go to "UMT agent graphs"' in rules
+    assert '"UMT agent graphs"' in beam.plot_pictures.__doc__
+
+
 def test_a_picture_from_the_professor_goes_to_the_model_with_his_words():
     figure = types.Part(inline_data=types.Blob(mime_type="image/png", data=b"\x89PNG\r\n\x1a\n"))
     request = LlmRequest(contents=[types.Content(role="user", parts=[types.Part(text="Solve the beam shown."), figure])])
