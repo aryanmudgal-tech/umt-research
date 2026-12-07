@@ -201,3 +201,27 @@ def section_summary(run):
     from umt_beam import summary
     config = {"geometry": {"length": 1.0}, "analysis": {"type": "dynamic"}}
     return summary(config, run.pb, run)
+
+
+def test_the_released_specimen_does_not_depend_on_the_vibration_step():
+    """The review's cube (E0 = 200 MPa, nu = 0, mu_S = 80 MPa, tau = 0.01 s, 0.2 MPa end traction):
+    the old five-step preload lasted 5 dt, so dt = 0.001 and 0.01 s released different specimens."""
+    params = SteelParameters(E0=200e6, nu=0.0, relaxation=[Relaxation("S", 80e6, 0.01)],
+                             micro=Microplastic(enabled=False))
+    mesh = extrude(section.rectangle(1.0, 1.0, 0.5), np.array([0.0, 0.5, 1.0]))
+    loads = [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}]
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+    first = [solve(pb, {"type": "dynamic", "dt": dt, "steps": 1, "initial": "release",
+                        "preload": {"ramp": 0.05, "hold": 0.02}}, monitor=(1.0, 0, 0)).history[0]
+             for dt in (1e-3, 1e-2)]
+    assert first[0]["ux"] == first[1]["ux"] and first[0]["stored"] == first[1]["stored"]
+    assert first[0]["kinetic"] == 0
+
+
+def test_the_beams_own_weight_stays_on_after_the_release():
+    loads = [{"kind": "gravity"}]
+    pb = Problem(bar(1.0, 4), SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}], loads)
+    run = solve(pb, {"type": "dynamic", "dt": 1e-4, "steps": 20, "initial": "release"}, monitor=(1.0, 0, 0))
+    sag = np.array([r["uy"] for r in run.history])
+    assert sag[0] < 0
+    assert np.abs(sag - sag[0]).max() < 1e-6 * abs(sag[0])  # nothing was removed, so nothing moves

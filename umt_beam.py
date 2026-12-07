@@ -1734,22 +1734,30 @@ class Run:
             self._tell(n, steps, n * dt)
         return self
 
-    def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False):
+    def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False, preload=None):
         pb, model = self.pb, self.pb.model
         if not (dt > 0 and steps >= 1 and beta > 0 and gamma >= 0):
             raise ValueError("a dynamic analysis needs dt > 0, at least one step, beta > 0 and gamma >= 0")
         a0, a1 = 1 / (beta * dt ** 2), gamma / (beta * dt)
         free = pb.free
-        if release:  # held still under the loads, which are then taken away at t = 0
-            pre = 5
+        if release:
+            # held still under the loads, which are then taken away at t = 0. The preload has its own
+            # physical clock (ramp, then hold, in its own steps; the material evolves on it), so the
+            # specimen released is the same whatever the vibration step. The beam's own weight stays.
+            pre = {"ramp": 1.0, "hold": 0.0, "steps": 10, **(preload or {})}
+            n_pre = int(pre["steps"])
+            if not (pre["ramp"] > 0 and pre["hold"] >= 0 and n_pre >= 1):
+                raise ValueError("the preload needs a positive ramp time, a hold time not below 0 and steps")
             self._record(0.0, np.zeros(model.ndof))
-            for n in range(1, pre + 1):
-                self.static_step(0.0, dt, scale=n / pre, key=("preload", dt), still=True)
+            for n in range(1, n_pre + 1):
+                self.static_step(0.0, pre["ramp"] / n_pre, scale=n / n_pre, key=("preload", "ramp"), still=True)
+            for n in range(n_pre if pre["hold"] > 0 else 0):
+                self.static_step(0.0, pre["hold"] / n_pre, scale=1.0, key=("preload", "hold"), still=True)
             self.history.clear()
             self.peak, self.baseline = None, None
             self.work, self.losses, self.viscous_excess = 0.0, {k: 0.0 for k in LOSSES}, 0.0
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
-            f0, self._last_ref, self._last_trans = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
+            f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"], 1.0, ("gravity",))
         else:
             f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"])
         self.fext = f0
@@ -1762,8 +1770,8 @@ class Run:
         self.lu = None
         for n in range(1, steps + 1):
             t = n * dt
-            if release:
-                fixed = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
+            if release:  # only the beam's own weight, which is a physical load, stays
+                fixed = pb.loads.at(t, self.state["gc"], 1.0, ("gravity",))
             else:
                 fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"])
             dp = self.d + dt * self.v + (0.5 - beta) * dt ** 2 * self.a
@@ -1800,14 +1808,15 @@ class Run:
 
 def solve(problem, analysis, monitor=None, progress=None):
     """Run the analysis described by a dict: {"type": "static", "duration", "steps"} or
-    {"type": "dynamic", "dt", "steps", "beta", "gamma", "initial": "rest" | "release"}."""
+    {"type": "dynamic", "dt", "steps", "beta", "gamma", "initial": "rest" | "release",
+    "preload": {"ramp": s, "hold": s, "steps": n}} (the preload only for a release)."""
     started = clock.time()
     run = Run(problem, analysis, monitor, progress)
     if analysis["type"] == "static":
         run.static(analysis["duration"], analysis["steps"])
     elif analysis["type"] == "dynamic":
         run.dynamic(analysis["dt"], analysis["steps"], analysis.get("beta", 0.25), analysis.get("gamma", 0.5),
-                    analysis.get("initial", "rest") == "release")
+                    analysis.get("initial", "rest") == "release", analysis.get("preload"))
     else:
         raise ValueError(f"unknown analysis type {analysis['type']!r}")
     run.seconds = clock.time() - started
@@ -2663,6 +2672,12 @@ def ask_analysis(q, support_kind):
         a["initial"] = q.choice("Start:", [
             ("rest", "at rest, then loaded by the time functions"),
             ("release", "held still under the loads, which are removed at t = 0 (free vibration)")], "rest")
+        if a["initial"] == "release":
+            q.say("  before t = 0 the loads come on slowly and may be held; the material relaxes meanwhile, and "
+                  "the beam's own weight stays on after the release")
+            a["preload"] = {"ramp": q.positive("Time the loads take to come on", 1.0, "s"),
+                            "hold": q.number("Time they are held before the release", 0.0, "s", low=0),
+                            "steps": 10}
         a["dt"] = q.positive("Time step dt", 1e-4, "s")
         a["steps"] = q.number("Number of steps", 200, integer=True, low=1)
     return a
