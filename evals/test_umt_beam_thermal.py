@@ -18,11 +18,12 @@ def elastic(**thermal):
 def test_the_convecting_surface_is_the_whole_outer_surface():
     """int h N dA over the outline carried along the length and the two ends, holes included."""
     length = 0.6
-    shapes = [(section.rectangle(0.04, 0.08, 0.02), 2 * (0.04 + 0.08)),
-              (section.i_section(0.2, 0.1, 0.012, 0.008, 0.01), 4 * 0.1 + 2 * 0.2 - 2 * 0.008),
-              (section.box(0.2, 0.3, 0.02, 0.01, 0.02), 2 * (0.2 + 0.3) + 2 * (0.18 + 0.26))]
+    shapes = [(section.rectangle(0.04, 0.08, 0.01), 2 * (0.04 + 0.08), [(0.04, 0.02)]),
+              (section.i_section(0.2, 0.1, 0.012, 0.008, 0.01), 4 * 0.1 + 2 * 0.2 - 2 * 0.008, None),
+              (section.box(0.2, 0.3, 0.02, 0.01, 0.02), 2 * (0.2 + 0.3) + 2 * (0.18 + 0.26),
+               [(0.15, 0.1), (0.13, 0.09)])]
     params = elastic()
-    for shape, perimeter in shapes:
+    for shape, perimeter, faces in shapes:
         mesh = extrude(shape, stations(length, 3))
         field = ThermalField(Model(mesh, params.rho0), params, {"surfaces": "convection", "h": 2.0})
         area = shape.properties()["area"]
@@ -30,6 +31,13 @@ def test_the_convecting_surface_is_the_whole_outer_surface():
         assert math.isclose(field.H.sum(), 2.0 * surface, rel_tol=1e-9)
         capacity = params.rho0 * params.thermal.specific_heat
         assert math.isclose(field.C.sum(), capacity * area * length, rel_tol=1e-10)
+        if faces:  # every node the surface touches is on an outer face (y, z: half depth, half width)
+            touched = np.unique(field.H.tocoo().row)
+            x, y, z = mesh.nodes[touched].T
+            on = np.isclose(x, 0) | np.isclose(x, length)
+            for half_y, half_z in faces:
+                on |= np.isclose(np.abs(y), half_y) | np.isclose(np.abs(z), half_z)
+            assert on.all()
         conduction = field.L - field.H
         assert np.abs(conduction @ np.ones(field.n)).max() < 1e-9 * np.abs(conduction).max()
         # a linear temperature carries the conductivity times its gradient: K T = surface flux only
