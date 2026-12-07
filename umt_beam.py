@@ -1771,7 +1771,7 @@ def summary(config, problem, run):
               f"{run.factorizations} factorizations", ""]
     lines += [f"Results at t = {last['time']:.6g} s"]
     if "uy" in last:
-        monitor = pb.mesh.nodes[run.monitor]
+        monitor = np.round(pb.mesh.nodes[run.monitor], 9) + 0.0  # no rounding noise such as 2.8e-17
         lines.append(f"  monitor node at ({monitor[0]:.4g}, {monitor[1]:.4g}, {monitor[2]:.4g}) m: "
                      f"u = ({last['ux']:.4e}, {last['uy']:.4e}, {last['uz']:.4e}) m")
         if run.peak is not None:
@@ -1857,7 +1857,7 @@ def plot_all(folder, problem, run):
     if "uy" in h[0]:
         fig, ax = plt.subplots(figsize=(7, 4))
         _lines(ax, t, [(f"u{c}", 1e3 * np.array([r[f"u{c}"] for r in h])) for c in "xyz"])
-        node = problem.mesh.nodes[run.monitor]
+        node = np.round(problem.mesh.nodes[run.monitor], 9) + 0.0
         ax.set_title(f"Displacement of the node at x = {node[0]:.3g} m, y = {node[1]:.3g} m, z = {node[2]:.3g} m",
                      color=TEXT, loc="left", fontsize=10)
         _style(ax, "time (s)", "displacement (mm)")
