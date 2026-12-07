@@ -244,24 +244,40 @@ class SteelPoint:
         z = _candidate(e1, zeta_n, t, np.zeros(len(e1)))
         over = _norm(z) > Z * (1 + 1e-12)
         if np.any(over):
+            # On the ball the multiplier lam enters through c = 1 + lam: with b = e - c zeta_n, the
+            # minimiser is z = [t zeta_n + (|b| - t) e / c] / |b|, a plane problem in (e, zeta_n), so
+            # the root |z(c)| = Z is bracketed and bisected on scalars alone.
             idx = np.flatnonzero(over)
             e, zn, tt = e1[idx], zeta_n[idx], t[idx]
-            sub = lambda lam: _candidate(e, zn, tt, lam)
-            lo = np.zeros(len(idx))
-            hi = np.maximum(1.0, _norm(e) / Z)
+            ee, ez, zz = (np.einsum("pi,pi->p", e, e), np.einsum("pi,pi->p", e, zn),
+                          np.einsum("pi,pi->p", zn, zn))
+
+            def reach2(c):
+                B = np.sqrt(np.maximum(ee - 2 * c * ez + c * c * zz, 0.0))
+                slide = B > tt
+                Bs = np.where(slide, B, 1.0)
+                r2 = (tt ** 2 * zz + 2 * tt * (Bs - tt) * ez / c + (Bs - tt) ** 2 * ee / c ** 2) / Bs ** 2
+                return np.where(slide, r2, zz)
+
+            Z2 = Z * Z
+            lo = np.ones(len(idx))
+            hi = np.maximum(2.0, 1.0 + 2.0 * np.sqrt(ee) / Z)
             for _ in range(200):
-                still = _norm(sub(hi)) > Z
+                still = reach2(hi) > Z2
                 if not still.any():
                     break
                 hi = np.where(still, 2 * hi, hi)
-            for _ in range(100):
+            for _ in range(64):
                 mid = 0.5 * (lo + hi)
-                out = _norm(sub(mid)) > Z
+                out = reach2(mid) > Z2
                 lo, hi = np.where(out, mid, lo), np.where(out, hi, mid)
-            zz = sub(hi)
-            reach = _norm(zz)
-            zz *= np.minimum(1.0, Z / np.maximum(reach, 1e-300))[:, None]  # rounding: stay in the ball
-            z[idx] = zz
+            B = np.sqrt(np.maximum(ee - 2 * hi * ez + hi * hi * zz, 0.0))
+            slide = B > tt
+            Bs = np.where(slide, B, 1.0)
+            out = np.where(slide[:, None], (tt[:, None] * zn + ((Bs - tt) / hi)[:, None] * e) / Bs[:, None], zn)
+            reach = _norm(out)
+            out *= np.minimum(1.0, Z / np.maximum(reach, 1e-300))[:, None]  # rounding: stay in the ball
+            z[idx] = out
         return z
 
     # ------------------------------------------------------------------ the step

@@ -43,6 +43,9 @@ class Model:
             raise ValueError("an element is turned inside out (non-positive Jacobian)")
         self.G = np.einsum("qnd,eqdi->eqni", dN, np.linalg.inv(J))  # dN/dX (e, q, 20, 3)
         self.w = det * w  # (e, q)
+        E, Q = self.w.shape
+        self._Gt = np.ascontiguousarray(self.G.transpose(0, 1, 3, 2).reshape(E, Q * 3, 20))  # rows (q, i)
+        self._GtT = np.ascontiguousarray(self._Gt.transpose(0, 2, 1))
         self.points = np.einsum("qn,eni->eqi", self.N, X)  # Gauss point positions
         self.edofs = (3 * mesh.elements[:, :, None] + np.arange(3)).reshape(len(mesh.elements), 60)
         self._pattern()
@@ -75,7 +78,8 @@ class Model:
     def strains(self, d):
         """Engineering strains (e*q, 6) at every Gauss point from nodal values d (ndof,)."""
         u = d[self.edofs].reshape(-1, 20, 3)
-        H = np.einsum("eqni,enj->eqji", self.G, u)  # H[j, i] = du_j / dX_i
+        E, Q = self.w.shape
+        H = (self._Gt @ u).reshape(E, Q, 3, 3)  # H[e, q, i, j] = du_j / dX_i
         eps = np.stack([H[..., 0, 0], H[..., 1, 1], H[..., 2, 2],
                         H[..., 1, 2] + H[..., 2, 1], H[..., 0, 2] + H[..., 2, 0], H[..., 0, 1] + H[..., 1, 0]],
                        axis=-1)
@@ -89,7 +93,8 @@ class Model:
         S[..., 1, 2] = S[..., 2, 1] = s[..., 3]
         S[..., 0, 2] = S[..., 2, 0] = s[..., 4]
         S[..., 0, 1] = S[..., 1, 0] = s[..., 5]
-        f = np.einsum("eqji,eqni,eq->enj", S, self.G, self.w).reshape(-1, 60)
+        E, Q = self.w.shape
+        f = (self._GtT @ (S * self.w[..., None, None]).reshape(E, Q * 3, 3)).reshape(-1, 60)
         return np.bincount(self.edofs.ravel(), weights=f.ravel(), minlength=self.ndof)
 
     def stiffness(self, D):
