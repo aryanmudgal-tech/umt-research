@@ -2256,6 +2256,10 @@ def summary(config, problem, run):
                   f"{_fmt(excess, 'J')} ({excess / viscous:.2e}) exceeds the integrator's viscous work: the "
                   "histories use the path heat, the balance the work; a large share means the time step "
                   "does not resolve the motion"]
+    checks = [r["yield_check"] for r in h if "yield_check" in r]
+    if checks:
+        lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
+                  "(at most 1: every point admissible)"]
     if "heat_generated" in last:
         generated, worst_heat = last["heat_generated"], max(abs(r["heat_defect"]) for r in h)
         lines += ["", "Heat balance, spec Eq. (27)",
@@ -2265,10 +2269,6 @@ def summary(config, problem, run):
                   f"  largest imbalance over the run {worst_heat:.3e} J",
                   f"  conduction loss int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: its "
                   "entropy is in Phi_c and the physical entropy"]
-    checks = [r["yield_check"] for r in h if "yield_check" in r]
-    if checks:
-        lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
-                  "(at most 1: every point admissible)"]
     audits = [r for r in h if "impulse_audit_nodes" in r]
     if audits:
         worst = {k: max(r[k] for r in audits) for k in audits[0] if k.startswith("impulse_audit")}
