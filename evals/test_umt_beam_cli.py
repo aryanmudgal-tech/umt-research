@@ -112,6 +112,15 @@ def test_a_whole_session_asks_for_everything_and_writes_the_results(tmp_path, mo
     with open(again / "history.csv") as handle:
         assert list(csv.DictReader(handle)) == rows
 
+    # run as a notebook cell runs it (Colab, Jupyter): no SystemExit shown as an exception at the end
+    import runpy
+    import types
+    monkeypatch.setitem(sys.modules, "ipykernel", types.ModuleType("ipykernel"))
+    monkeypatch.setattr(sys, "argv", ["umt_beam.py", "--input", str(folder / "inputs.json"),
+                                      "--output", str(tmp_path / "cell")])
+    runpy.run_path(sys.modules["umt_beam"].__file__, run_name="__main__")
+    assert (tmp_path / "cell" / "history.csv").exists()
+
 
 def row(console, label):
     """The number of the material-table row that carries label, in the latest table shown."""

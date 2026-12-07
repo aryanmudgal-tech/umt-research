@@ -2670,4 +2670,6 @@ def main(argv=None, ask=input, say=print):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    status = main()
+    if "ipykernel" not in sys.modules:  # a notebook cell (Colab, Jupyter) shows any exit as an exception
+        sys.exit(status)
