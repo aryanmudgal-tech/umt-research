@@ -834,7 +834,9 @@ class SteelPoint:
         mean_rate: price the viscous loss at the mean of the committed and new rates (the
         exact work of the trapezoidal Newmark step) instead of the end rate.
         Returns (stress paired with engineering strain (P, 6), new state, per-point
-        energies in J/m^3 over the step, end stored energy gk Psi_0 (P,)).
+        energies in J/m^3 over the step (with microplasticity also "yield_ratio", the
+        end-of-step |X| / (sqrt(2/3) sigma_y), at most 1 when admissible), end stored energy
+        gk Psi_0 (P,)).
         """
         p = self.p
         if not dt > 0:
@@ -873,27 +875,39 @@ class SteelPoint:
             zeta1[:, l] = self._pinning(e1, state["zeta"][:, l], b.strength, r, b.saturation)
             losses["pinning"] += gk_n * r * _norm(zeta1[:, l] - state["zeta"][:, l])
 
-        # microplasticity: radial return at the step-start active fraction, Eqs. (35)-(37)
-        pbar1 = state["pbar"].copy()
-        q_mu0 = np.zeros(P)
-        if p.micro.enabled:
-            m = p.micro
-            f_n = p.active_fraction(phi_k_n)
-            stiff = p.h_acc(f_n) + m.hardening
-            X = 2 * p.mu0 * e1 - (stiff / f_n)[:, None] * state["pbar"]
-            nX = _norm(X)
-            ry = math.sqrt(2 / 3) * m.yield_stress
-            dgamma = f_n / stiff * np.maximum(nX - ry, 0.0)
-            flowing = dgamma > 0
-            pbar1[flowing] += (dgamma[flowing] / nX[flowing])[:, None] * X[flowing]
-            q_mu0 = ry * dgamma
-
-        # stiffness index from the frozen-source substep, Eq. (63)
-        a = p.alpha * q_mu0 / rhoT
+        # stiffness index from the frozen-source substep, Eq. (63), for a microplastic heat q (P,)
         bchi = p.alpha * p.reaction_power * dt / rhoT
         h = -math.expm1(-bchi) / bchi if bchi > 0 else 1.0
-        log_term = np.log1p(a * gk_n * h)
-        gk1 = gk_n * math.exp(-bchi) / (1 + a * gk_n * h)
+
+        def stiffness_index(q):
+            a = p.alpha * q / rhoT
+            return gk_n * math.exp(-bchi) / (1 + a * gk_n * h), np.log1p(a * gk_n * h)
+
+        # microplasticity: radial return, Eqs. (35)-(37), at the END-of-step active fraction. f
+        # depends on Phi_k, which the step's own friction and reaction change, so the return is
+        # repeated with f(Phi_k,n+1) until f stops changing: the end state then lies on the yield
+        # surface of the end state (one pass at f(Phi_k,n) left it outside when Phi_k moved a lot)
+        pbar1 = state["pbar"].copy()
+        q_mu0 = np.zeros(P)
+        gk1, log_term = stiffness_index(q_mu0)
+        if p.micro.enabled:
+            m = p.micro
+            ry = math.sqrt(2 / 3) * m.yield_stress
+            f = p.active_fraction(1 - gk1)  # no friction yet: the reaction alone
+            for _ in range(60):
+                stiff = p.h_acc(f) + m.hardening
+                X = 2 * p.mu0 * e1 - (stiff / f)[:, None] * state["pbar"]
+                nX = _norm(X)
+                dgamma = f / stiff * np.maximum(nX - ry, 0.0)
+                q_mu0 = ry * dgamma
+                gk1, log_term = stiffness_index(q_mu0)
+                f_next = p.active_fraction(1 - gk1)
+                done = np.abs(f_next - f).max() <= 1e-14 * m.f_max
+                f = f_next
+                if done:
+                    break
+            flowing = dgamma > 0
+            pbar1[flowing] += (dgamma[flowing] / nX[flowing])[:, None] * X[flowing]
         dsk = (bchi + log_term) / p.alpha
         losses["microplastic"] = rhoT / p.alpha * log_term
         q_chi = p.reaction_power * dt
@@ -928,6 +942,9 @@ class SteelPoint:
         losses["release"] = np.maximum(gk_n * self._free_energy(*mid, f_n) - gk1 * self._free_energy(*mid, f_1), 0)
 
         stored = gk1 * self._free_energy(e1_m, xi1, zeta1, pbar1, f_1)
+        if p.micro.enabled:  # end-of-step yield check: |X| / (sqrt(2/3) sigma_y) <= 1 is admissible
+            X1 = 2 * p.mu0 * e1 - ((p.h_acc(f_1) + p.micro.hardening) / f_1)[:, None] * pbar1
+            losses["yield_ratio"] = _norm(X1) / (math.sqrt(2 / 3) * p.micro.yield_stress)
         dsphys = (q_o + losses["microplastic"] + q_chi + losses["release"]) / rhoT
         new = {
             "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1,
@@ -1448,6 +1465,7 @@ class Run:
         self.lu, self.lu_key = None, None
         self.newton_iterations = 0
         self.factorizations = 0
+        self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
         self.history = []
         self.peak = None
 
@@ -1525,6 +1543,8 @@ class Run:
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
+        if "yield_ratio" in losses:
+            self.yield_check = float(losses["yield_ratio"].max())
         self.J_ref += 0.5 * dt * (self._last_ref + ref)
         self.J_tr += 0.5 * dt * (self._last_trans + trans)
         self._last_ref, self._last_trans = ref, trans
@@ -1551,6 +1571,7 @@ class Run:
             "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "von_mises_max": float(von_mises(self.stress).max()),
+            **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
             "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],
             "J_ref_x": self.J_ref[0], "J_ref_y": self.J_ref[1], "J_ref_z": self.J_ref[2],
             "J_tr_x": self.J_tr[0], "J_tr_y": self.J_tr[1], "J_tr_z": self.J_tr[2],
@@ -1813,6 +1834,10 @@ def summary(config, problem, run):
     scale = max(abs(last["work"]), last["stored"] + last["kinetic"], last["lost"], 1e-300)
     worst = max(abs(r["energy_defect"]) for r in h)
     lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play)"]
+    checks = [r["yield_check"] for r in h if "yield_check" in r]
+    if checks:
+        lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
+                  "(at most 1: every point admissible)"]
     if any(r.get(f"J_ref_{c}") for r in h for c in "xyz"):
         lines += ["", "Reference impulse channels, spec Eq. (3)",
                   f"  J_ref = ({last['J_ref_x']:.4e}, {last['J_ref_y']:.4e}, {last['J_ref_z']:.4e}) N s, "

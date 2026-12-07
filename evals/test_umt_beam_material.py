@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from umt_beam import (Microplastic, Pinning, Relaxation, SteelParameters, SteelPoint,
-                               benchmark_parameters)
+                      benchmark_parameters, deviator, mandel_strain)
 
 OFF = Microplastic(enabled=False)
 
@@ -222,3 +222,21 @@ def test_very_slow_relaxation_keeps_its_heat():
                         rel_tol=1e-9)
     # the branch barely moves: xi = v dt^2 / (2 tau) to leading order
     assert math.isclose(state["xi"][0, 0, 5], v * dt ** 2 / (2 * tau), rel_tol=1e-6)
+
+
+def test_microplastic_return_is_admissible_when_phi_k_moves_a_lot_in_one_step():
+    """A strong structural reaction moves Phi_k, hence the active fraction f, within the step: the
+    return at the start-of-step f left the driving force at 1.89 times the yield threshold."""
+    p = SteelParameters(micro=Microplastic(True, 155e6, 1e9, 0.10, 0.20, "seeded"), reaction_power=3.4e9)
+    point = SteelPoint(p)
+    dt = 0.1
+    eps = shear(3e-3)
+    s, state, losses, _ = point.update(point.initial_state(1), shear(0), eps, eps / dt, dt)
+    assert state["gk"][0] < 0.5  # Phi_k above one half after a single step
+    f1 = p.active_fraction(1 - state["gk"])[0]
+    e = deviator(mandel_strain(eps))
+    X = 2 * p.mu0 * e - (p.h_acc(f1) + 1e9) / f1 * state["pbar"]
+    assert math.isclose(np.linalg.norm(X), math.sqrt(2 / 3) * 155e6, rel_tol=1e-9)
+    assert math.isclose(losses["yield_ratio"][0], 1.0, rel_tol=1e-9)
+    # the friction and the reaction both reach the stiffness history, Eq. (63)
+    assert losses["microplastic"][0] > 0
