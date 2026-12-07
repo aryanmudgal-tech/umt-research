@@ -1284,6 +1284,134 @@ class Model:
 
 
 # ==================================================================================================
+# Temperature field
+# ==================================================================================================
+# The temperature field of spec Section 10, when it is switched on.
+#
+# Temperature is a nodal unknown on the same 20-node mesh, with the weak form of spec Eq. (27):
+#   int w rho0 c T' dV0 + int grad w . k_h grad T dV0
+#     = int w [H_irr + T (d_T sigma_rev) : eps' + T Psi_TZ . Z'] dV0 - int w q_n dA0.
+# H_irr is every mechanical loss of the step (relaxation, pinning, microplastic, lattice, eddy
+# and stiffness release; the structural reaction power is externally driven and heats nothing
+# here). With the thermal strain alpha_T (T - T0) I of manuscript Eq. (14) the reversible
+# source is -3 alpha_T gk K0 T0 tr eps' + 3 T0 K0 alpha_T theta Phi_k', linearised about T0 as
+# the spec says. rho0 c is the fixed-strain heat capacity, entered as the total, so no
+# mechanical correction is subtracted from it again (the spec's calibration remark). The
+# Crank-Nicolson rule takes the step's own heat, so the heat the field receives is exactly
+# what the mechanics releases. The field is solved for the rise u = T - T0 above the initial
+# temperature, so a rise of a thousandth of a kelvin is not lost in the rounding of 298 K. The
+# outer surfaces are insulated, or convect to surroundings held at the initial temperature. With no external heating every gradient comes from the
+# deformation, so its Fourier entropy k_h |grad T|^2 / T^2 (manuscript Eq. 41) advances Phi_c
+# as well as the physical entropy (spec Eq. 11, Sigma_q,vib = Sigma_q).
+
+class ThermalField:
+    """Nodal temperature rises u = T - T0: the capacity and conduction matrices, the surfaces, the step."""
+
+    def __init__(self, model, params, boundary=None):
+        th = params.thermal
+        self.model = model
+        self.T0 = params.temperature
+        self.rho0 = params.rho0
+        self.alpha_T = th.expansion
+        self.k = th.conductivity
+        self.theta = 0.5  # Crank-Nicolson: second order, like the mechanics
+        boundary = boundary or {}
+        self.surfaces = boundary.get("surfaces", "insulated")
+        if self.surfaces not in ("insulated", "convection"):
+            raise ValueError("the outer surfaces are 'insulated' or 'convection'")
+        self.h = float(boundary.get("h", 0.0)) if self.surfaces == "convection" else 0.0
+        if self.h < 0:
+            raise ValueError("the heat transfer coefficient cannot be negative")
+        self.elements = model.mesh.elements
+        self.n = len(model.mesh.nodes)
+        capacity = params.rho0 * th.specific_heat
+        self.C = self._assemble(capacity * np.einsum("eq,qa,qb->eab", model.w, model.N, model.N))
+        K = self._assemble(self.k * np.einsum("eq,eqai,eqbi->eab", model.w, model.G, model.G))
+        self.H = self._surfaces()
+        self.L = (K + self.H).tocsr()
+        self._lu, self._dt = None, None
+
+    def _assemble(self, blocks, elements=None):
+        E = self.elements if elements is None else elements
+        rows = np.repeat(E, E.shape[1], axis=1).ravel()
+        cols = np.tile(E, (1, E.shape[1])).ravel()
+        return sp.coo_matrix((blocks.ravel(), (rows, cols)), shape=(self.n, self.n)).tocsr()
+
+    def _surfaces(self):
+        """int h N N dA over the outer surface: the outline carried along the length, and the two ends."""
+        n, mesh = self.n, self.model.mesh
+        if self.h == 0:
+            return sp.csr_matrix((n, n))
+        cells = mesh.section_cells
+        m, layers = len(cells), len(mesh.stations) - 1
+        corners = cells[:, :4]
+        pairs = np.sort(np.stack([corners, np.roll(corners, -1, axis=1)], axis=-1), axis=-1)  # (m, 4 edges, 2)
+        keys, counts = np.unique(pairs.reshape(-1, 2), axis=0, return_counts=True)
+        outline = {tuple(key) for key, count in zip(keys, counts) if count == 1}
+        faces = []
+        # quad edges 0-1, 1-2, 2-3, 3-0 lie on the hex faces eta = -1, xi = +1, eta = +1, xi = -1
+        for j, (axis, side) in enumerate([(1, -1), (0, 1), (1, 1), (0, -1)]):
+            ids = np.array([c for c in range(m) if tuple(pairs[c, j]) in outline], dtype=int)
+            if len(ids):
+                faces.append(((np.arange(layers)[:, None] * m + ids).ravel(), axis, side))
+        faces += [(np.arange(m), 2, -1), ((layers - 1) * m + np.arange(m), 2, 1)]  # the ends
+        x, w = gauss_1d(3)
+        A, B = np.meshgrid(x, x, indexing="ij")
+        W = np.outer(w, w).ravel()
+        H = sp.csr_matrix((n, n))
+        for elems, axis, side in faces:
+            free = [a for a in range(3) if a != axis]
+            points = np.zeros((9, 3))
+            points[:, free[0]], points[:, free[1]], points[:, axis] = A.ravel(), B.ravel(), side
+            N, dN = hex20(points)
+            X = mesh.nodes[self.elements[elems]]
+            t1 = np.einsum("qa,fai->fqi", dN[:, :, free[0]], X)
+            t2 = np.einsum("qa,fai->fqi", dN[:, :, free[1]], X)
+            dA = np.linalg.norm(np.cross(t1, t2), axis=-1) * W
+            H = H + self._assemble(self.h * np.einsum("fq,qa,qb->fab", dA, N, N), self.elements[elems])
+        return H.tocsr()
+
+    def gauss(self, u):
+        """A nodal field (n,) at every Gauss point (e*q,)."""
+        return np.einsum("qa,ea->eq", self.model.N, u[self.elements]).reshape(-1)
+
+    def gradient(self, u):
+        return np.einsum("eqai,ea->eqi", self.model.G, u[self.elements]).reshape(-1, 3)
+
+    def step(self, un, heat, dt):
+        """The rise at the end of a step from the rise at its start and the step's heat at each
+        Gauss point (J/m^3): Crank-Nicolson on C u' + (K + H) u = f, solved for the increment."""
+        if self._dt != dt:
+            self._lu = spla.splu((self.C + self.theta * dt * self.L).tocsc())
+            self._dt = dt
+        f = np.einsum("eq,qa->ea", self.model.w * heat.reshape(self.model.w.shape), self.model.N)
+        rhs = np.bincount(self.elements.ravel(), weights=f.ravel(), minlength=self.n) - dt * (self.L @ un)
+        return un + self._lu.solve(rhs)
+
+    def to_surroundings(self, un, u1, dt):
+        """Heat given to the surroundings over the step, dt int h (T - T0) dA (J)."""
+        if self.h == 0:
+            return 0.0
+        return dt * float((self.H @ (self.theta * u1 + (1 - self.theta) * un)).sum())
+
+    def stored(self, u, u_base):
+        """int rho0 c (u - u_base) dV0 (J)."""
+        return float((self.C @ (u - u_base)).sum())
+
+    def conduction_entropy(self, un, u1, dt):
+        """Fourier entropy per unit mass at every Gauss point over the step, J/(kg K): the
+        trapezoidal rule on k_h |grad T|^2 / T^2 (manuscript Eq. 41), divided by rho0."""
+        if self.k == 0:
+            return np.zeros(self.model.gauss_count)
+
+        def rate(u):
+            grad = self.gradient(u)
+            return self.k * np.einsum("pi,pi->p", grad, grad) / (self.T0 + self.gauss(u)) ** 2
+
+        return 0.5 * dt * (rate(un) + rate(u1)) / self.rho0
+
+
+# ==================================================================================================
 # Loads
 # ==================================================================================================
 # Loads on the beam and their variation in time.
@@ -1512,7 +1640,7 @@ def support_dofs(mesh, supports):
 
 
 class Problem:
-    def __init__(self, mesh, params, supports, loads):
+    def __init__(self, mesh, params, supports, loads, thermal=None):
         self.mesh = mesh
         self.params = params
         self.material = SteelPoint(params)
@@ -1522,6 +1650,7 @@ class Problem:
         self.fixed, self.support_groups = support_dofs(mesh, supports)
         self.free = np.setdiff1d(np.arange(self.model.ndof), self.fixed)
         self.supports = supports
+        self.thermal = thermal or {"surfaces": "insulated"}  # the outer surfaces, when T is solved
 
 
 class Run:
@@ -1549,10 +1678,79 @@ class Run:
         self.lu, self.lu_key = None, None
         self.newton_iterations = 0
         self.factorizations = 0
+        self.thermal = None
+        self.u = self.u_base = self.uq = None  # temperature rise at the nodes, its baseline, at Gauss points
+        if problem.params.thermal.enabled:
+            self.thermal = ThermalField(model, problem.params, problem.thermal)
+            self.u = np.zeros(len(problem.mesh.nodes))
+            self.uq = np.zeros(model.gauss_count)
+        self.u_trial, self.uq_trial = self.u, self.uq
+        self._reset_heat()
         self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
         self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
         self.history = []
         self.peak = None
+
+    def _reset_heat(self):
+        self.heat = {"generated": 0.0, "surroundings": 0.0}
+        self.exchange = 0.0  # mechanical energy turned into heat through the thermal strain
+        self.conduction = 0.0  # int int k_h |grad T|^2 / T dV dt: the conduction loss
+        self._heat_now = None
+        if self.u is not None:
+            self.u_base = self.u.copy()
+
+    # ------------------------------------------------------------------ temperature
+
+    @property
+    def T(self):
+        """Nodal temperatures, K (None when the analysis is isothermal)."""
+        return None if self.u is None else self.thermal.T0 + self.u
+
+    def _temperature(self, uq):
+        return None if uq is None else self.thermal.T0 + uq
+
+    def _mech(self, eps, uq):
+        """Mechanical strain: the thermal strain alpha_T (T - T0) I taken off (manuscript Eq. 14)."""
+        if uq is None:
+            return eps
+        out = eps.copy()
+        out[:, :3] -= (self.thermal.alpha_T * uq)[:, None]
+        return out
+
+    def _tangent(self, eps_n, eps, rate, dt, rate_factor):
+        return self.pb.material.tangent(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
+                                        rate, dt, rate_factor, temperature=self._temperature(self.uq_trial))
+
+    def _heat(self, trial, eps_n):
+        """The step's heat at every Gauss point, J/m^3 (spec Eq. 27): every mechanical loss plus the
+        reversible thermoelastic source, linearised about T0."""
+        eps, state, losses = trial[0], trial[3], trial[4]
+        th, K0 = self.thermal, self.pb.params.K0
+        gk0, gk1 = self.state["gk"], state["gk"]
+        theta = 0.5 * (self._mech(eps_n, self.uq)[:, :3].sum(axis=1) + self._mech(eps, self.uq_trial)[:, :3].sum(axis=1))
+        reversible = 3 * th.alpha_T * K0 * th.T0 * (
+            -0.5 * (gk0 + gk1) * (eps[:, :3].sum(axis=1) - eps_n[:, :3].sum(axis=1)) + theta * (gk0 - gk1))
+        return sum(losses[k] for k in LOSSES) + reversible
+
+    def _coupled(self, solve, d0, eps_n, dt):
+        """The step's displacement from solve(d0) -> (d, packed). With the temperature field on, the
+        heat equation and the displacement are solved in turn until the temperature settles: the
+        coupling is weak in steel, so a few rounds suffice, and the settled pair solves both."""
+        if self.thermal is None:
+            return solve(d0)
+        self.u_trial, self.uq_trial = self.u, self.uq
+        d = d0
+        for _ in range(30):
+            d, packed = solve(d)
+            heat = self._heat(packed[0], eps_n)
+            u_new = self.thermal.step(self.u, heat, dt)
+            change = np.abs(u_new - self.u_trial).max()
+            tolerance = 1e-8 * np.abs(u_new - self.u).max() + 1e-11 * self.thermal.T0
+            self.u_trial, self.uq_trial = u_new, self.thermal.gauss(u_new)
+            if change <= tolerance:
+                self._heat_now = heat
+                return d, packed
+        raise SolverError("the temperature and the displacement did not settle together; try a smaller time step")
 
     # ------------------------------------------------------------------ linear algebra
 
@@ -1576,8 +1774,13 @@ class Run:
             rate = np.zeros_like(eps)
         else:
             rate = model.strains(v) if v is not None else (eps - eps_n) / dt
-        stress, state, losses, stored = mat.update(self.state, eps_n, eps, rate, dt, mean_rate,
-                                                   "linear" if v is not None else "constant")
+        stress, state, losses, stored = mat.update(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
+                                                   rate, dt, mean_rate, "linear" if v is not None else "constant",
+                                                   self._temperature(self.uq_trial))
+        if self.thermal is not None:  # the Fourier entropy of the trial temperatures, spec Eq. (11)
+            ds = self.thermal.conduction_entropy(self.u, self.u_trial, dt)
+            state = {**state, "sc": state["sc"] + ds, "sphys": state["sphys"] + ds,
+                     "gc": state["gc"] * np.exp(-mat.p.alpha * ds)}
         return eps, rate, stress, state, losses, stored, model.internal_force(stress)
 
     def _newton(self, d0, residual, matrix, dt, key):
@@ -1632,6 +1835,18 @@ class Run:
         self.viscous_excess += model.volume_integral(losses["viscous_excess"])
         if "yield_ratio" in losses:
             self.yield_check = float(losses["yield_ratio"].max())
+        if self.thermal is not None:
+            th, p = self.thermal, self.pb.params
+            gk = 0.5 * (self.state["gk"] + state["gk"])
+            theta = 0.5 * (self._mech(self.eps, self.uq)[:, :3].sum(axis=1)
+                           + self._mech(eps, self.uq_trial)[:, :3].sum(axis=1))
+            # sigma : eps' = Psi' + losses + 3 alpha_T gk K0 theta T': the last term leaves the mechanics
+            self.exchange += model.volume_integral(3 * th.alpha_T * p.K0 * gk * theta * (self.uq_trial - self.uq))
+            self.heat["generated"] += model.volume_integral(self._heat_now)
+            self.heat["surroundings"] += th.to_surroundings(self.u, self.u_trial, dt)
+            ds = th.conduction_entropy(self.u, self.u_trial, dt)
+            self.conduction += model.volume_integral(p.rho0 * ds * (th.T0 + 0.5 * (self.uq + self.uq_trial)))
+            self.u, self.uq = self.u_trial, self.uq_trial
         self.J_ref += 0.5 * dt * (self._last_ref + ref)
         self.J_tr += 0.5 * dt * (self._last_trans + trans)
         self._last_ref, self._last_trans = ref, trans
@@ -1653,7 +1868,7 @@ class Run:
             "time": t,
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
             # Eq. (18) with the integrator's own viscous work; the histories take the path heat
-            "energy_defect": kinetic + stored - self.baseline - self.work + lost - self.viscous_excess,
+            "energy_defect": kinetic + stored - self.baseline - self.work + lost - self.viscous_excess + self.exchange,
             "viscous_heat_beyond_work": self.viscous_excess,
             **{f"loss_{k}": v for k, v in self.losses.items()},
             "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
@@ -1666,6 +1881,14 @@ class Run:
             "J_ref_x": self.J_ref[0], "J_ref_y": self.J_ref[1], "J_ref_z": self.J_ref[2],
             "J_tr_x": self.J_tr[0], "J_tr_y": self.J_tr[1], "J_tr_z": self.J_tr[2],
         }
+        if self.thermal is not None:
+            heat = self.thermal.stored(self.u, self.u_base)
+            T0 = self.thermal.T0
+            row.update({"T_min": T0 + float(self.u.min()), "T_max": T0 + float(self.u.max()),
+                        "T_mean": T0 + model.volume_mean(self.uq),
+                        "heat_generated": self.heat["generated"], "heat_to_surroundings": self.heat["surroundings"],
+                        "heat_stored": heat, "heat_defect": heat - self.heat["generated"] + self.heat["surroundings"],
+                        "thermoelastic_exchange": self.exchange, "conduction_loss": self.conduction})
         for i, dofs in enumerate(pb.support_groups):
             r = np.zeros(model.ndof)
             r[dofs] = reaction[dofs]
@@ -1742,10 +1965,10 @@ class Run:
 
         def matrix(d, packed):
             eps, rate = packed[0][0], packed[0][1]
-            D = pb.material.tangent(self.state, eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt)
-            return pb.model.stiffness(D)
+            return pb.model.stiffness(self._tangent(eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt))
 
-        d, (trial, (fext, ref, trans)) = self._newton(self.d, residual, matrix, dt, key or ("static", dt, still))
+        newton = (lambda d0: self._newton(d0, residual, matrix, dt, key or ("static", dt, still)))
+        d, (trial, (fext, ref, trans)) = self._coupled(newton, self.d, eps_n, dt)
         self._commit(t, d, np.zeros_like(d), np.zeros_like(d), trial, fext, ref, trans, dt)
 
     def static(self, duration, steps):
@@ -1781,6 +2004,7 @@ class Run:
             self.history.clear()
             self.peak, self.baseline = None, None
             self.work, self.losses, self.viscous_excess = 0.0, {k: 0.0 for k in LOSSES}, 0.0
+            self._reset_heat()
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
             f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"], 1.0, ("gravity",))
         else:
@@ -1819,11 +2043,11 @@ class Run:
 
             def matrix(d, packed):
                 (eps, rate, *_), *_ = packed
-                D = pb.material.tangent(self.state, eps_n, eps, rate, dt, a1)
-                return a0 * model.M + model.stiffness(D)
+                return a0 * model.M + model.stiffness(self._tangent(eps_n, eps, rate, dt, a1))
 
             guess = dp + beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
-            d, packed = self._newton(guess, residual, matrix, dt, ("dynamic", dt, beta, gamma))
+            newton = (lambda d0: self._newton(d0, residual, matrix, dt, ("dynamic", dt, beta, gamma)))
+            d, packed = self._coupled(newton, guess, eps_n, dt)
             trial, acc, vel, (fext, ref, trans) = packed
             self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
             self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
@@ -2826,7 +3050,7 @@ def build(config):
         positions.append(monitor[0])
     shape = build_section(g["section"])
     mesh = extrude(shape, stations(length, int(g["elements_along"]), positions))
-    return Problem(mesh, parameters(config["material"]), config["supports"], config["loads"])
+    return Problem(mesh, parameters(config["material"]), config["supports"], config["loads"], config.get("thermal"))
 
 
 def run_config(config, say=print, write=True):

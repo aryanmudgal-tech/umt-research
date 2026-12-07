@@ -1,0 +1,129 @@
+"""The temperature field of the 3-D beam program (spec Section 10): its matrices and surfaces, the
+thermoelastic (Kelvin) cooling of a bar pulled fast, the heat balance and the energy balance with
+the thermal strain, and the isothermal limit."""
+
+import math
+
+import numpy as np
+
+import umt_beam as section
+from umt_beam import Microplastic, Model, Problem, Relaxation, SteelParameters, Thermal, ThermalField
+from umt_beam import benchmark_parameters, extrude, solve, stations
+
+
+def elastic(**thermal):
+    return SteelParameters(micro=Microplastic(enabled=False), thermal=Thermal(enabled=True, **thermal))
+
+
+def test_the_convecting_surface_is_the_whole_outer_surface():
+    """int h N dA over the outline carried along the length and the two ends, holes included."""
+    length = 0.6
+    shapes = [(section.rectangle(0.04, 0.08, 0.02), 2 * (0.04 + 0.08)),
+              (section.i_section(0.2, 0.1, 0.012, 0.008, 0.01), 4 * 0.1 + 2 * 0.2 - 2 * 0.008),
+              (section.box(0.2, 0.3, 0.02, 0.01, 0.02), 2 * (0.2 + 0.3) + 2 * (0.18 + 0.26))]
+    params = elastic()
+    for shape, perimeter in shapes:
+        mesh = extrude(shape, stations(length, 3))
+        field = ThermalField(Model(mesh, params.rho0), params, {"surfaces": "convection", "h": 2.0})
+        area = shape.properties()["area"]
+        surface = perimeter * length + 2 * area
+        assert math.isclose(field.H.sum(), 2.0 * surface, rel_tol=1e-9)
+        capacity = params.rho0 * params.thermal.specific_heat
+        assert math.isclose(field.C.sum(), capacity * area * length, rel_tol=1e-10)
+        conduction = field.L - field.H
+        assert np.abs(conduction @ np.ones(field.n)).max() < 1e-9 * np.abs(conduction).max()
+        # a linear temperature carries the conductivity times its gradient: K T = surface flux only
+        x = mesh.nodes[:, 0]
+        interior = (x > 1e-9) & (x < length - 1e-9)
+        assert np.abs((conduction @ x)[interior]).max() < 1e-8 * np.abs(conduction @ x).max()
+    insulated = ThermalField(Model(mesh, params.rho0), params, {"surfaces": "insulated"})
+    assert insulated.H.nnz == 0
+
+
+def test_a_bar_pulled_fast_cools_by_the_kelvin_amount():
+    """Adiabatic uniaxial stress sigma: rho c dT = -3 alpha gk K0 T0 d(tr eps) with tr eps =
+    sigma / (3 gk K0) + 3 alpha dT, so dT = -alpha T0 sigma / (rho c + 9 alpha^2 gk K0 T0)."""
+    params = elastic()
+    sigma, b = 100e6, 0.05
+    mesh = extrude(section.rectangle(b, b, 0.025), stations(1.0, 20))  # the clamp is felt 0.5 m away on 10
+    loads = [{"kind": "point", "x": 1.0, "force": [sigma * b * b, 0, 0], "time": {"type": "ramp", "t_ramp": 1e-3}}]
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+    run = solve(pb, {"type": "static", "duration": 1e-3, "steps": 2})
+    th, gk = params.thermal, 1 - params.phi_k0
+    rho_c = params.rho0 * th.specific_heat
+    expected = -th.expansion * params.temperature * sigma / (rho_c + 9 * th.expansion ** 2 * gk * params.K0
+                                                             * params.temperature)
+    middle = run.T[mesh.station_nodes(mesh.station_index(0.5))] - params.temperature
+    assert np.allclose(middle, expected, rtol=1e-5, atol=0), (middle.min(), middle.max(), expected)
+    last = run.history[-1]
+    assert last["T_max"] < params.temperature
+    # the field's heat is the source it was given, to rounding
+    assert abs(last["heat_defect"]) < 1e-9 * abs(last["heat_generated"])
+    # elastic: the work goes into the stored energy and the thermoelastic exchange, nothing is lost
+    assert last["lost"] == 0 and last["thermoelastic_exchange"] < 0  # cooling gives energy back
+    assert abs(last["energy_defect"]) < 1e-6 * last["work"]
+
+
+def struck(params, steps=40, thermal=None):
+    mesh = extrude(section.rectangle(0.05, 0.1, 0.05), stations(1.0, 4))
+    loads = [{"kind": "point", "x": 1.0, "force": [0, -4e4, 0], "time": {"type": "half_sine", "t_d": 1e-3}}]
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads, thermal)
+    return solve(pb, {"type": "dynamic", "dt": 4e-3 / steps, "steps": steps}, monitor=(1.0, 0, 0))
+
+
+def test_the_heat_held_is_the_heat_generated_less_the_heat_given_off():
+    """A struck cantilever with temperature-dependent relaxation and lattice viscosity, convecting
+    to the surroundings: 1^T C (T - T_start) = int heat dV - int int h (T - T0) dA dt, to rounding."""
+    params = SteelParameters(relaxation=[Relaxation("one", 20e9, 2e-3, 30e3)], micro=Microplastic(enabled=False),
+                             eta_lattice=2e7, thermal=Thermal(enabled=True))
+    run = struck(params, thermal={"surfaces": "convection", "h": 5e4})
+    last = run.history[-1]
+    assert last["lost"] > 0 and last["T_max"] > params.temperature
+    assert last["heat_to_surroundings"] > 0
+    assert abs(last["heat_defect"]) < 1e-11 * max(abs(last["heat_generated"]), abs(last["heat_stored"]))
+    assert last["conduction_loss"] > 0
+    # Eq. (18) is no worse than without the temperature field (the relaxation's own step error)
+    params.thermal = Thermal(enabled=False)
+    alone = struck(params).history[-1]
+    assert abs(last["energy_defect"] - alone["energy_defect"]) < 1e-3 * abs(last["thermoelastic_exchange"])
+
+
+def test_the_energy_balance_closes_with_the_thermoelastic_exchange():
+    """Lattice viscosity alone closes Eq. (18) to the solver tolerance, and still does when part of
+    the work leaves the mechanics through the thermal strain."""
+    params = SteelParameters(micro=Microplastic(enabled=False), eta_lattice=2e7, thermal=Thermal(enabled=True))
+    last = struck(params).history[-1]
+    assert abs(last["thermoelastic_exchange"]) > 1e-5 * last["work"]
+    assert abs(last["energy_defect"]) < 1e-8 * last["work"]
+    # entropy: the losses and the Fourier conduction both generate it
+    assert last["entropy_generated"] > 0
+
+
+def test_without_thermal_expansion_an_elastic_beam_is_the_isothermal_one():
+    mesh = extrude(section.rectangle(0.05, 0.1, 0.05), stations(1.0, 4))
+    loads = [{"kind": "point", "x": 1.0, "force": [0, -1e4, 0], "time": {"type": "half_sine", "t_d": 1e-3}}]
+    runs = []
+    for thermal in (Thermal(enabled=False), Thermal(enabled=True, expansion=0.0)):
+        params = SteelParameters(micro=Microplastic(enabled=False), thermal=thermal)
+        pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+        runs.append(solve(pb, {"type": "dynamic", "dt": 2e-4, "steps": 10}, monitor=(1.0, 0, 0)))
+    assert [r["uy"] for r in runs[0].history] == [r["uy"] for r in runs[1].history]
+    assert np.all(runs[1].T == params.temperature)
+    assert "T_max" not in runs[0].history[-1] and "T_max" in runs[1].history[-1]
+
+
+def test_a_vibrating_elastic_beam_is_damped_by_its_own_heat_flow():
+    """Thermoelastic damping: an elastic beam with no mechanical loss, set vibrating, gives up
+    mechanical energy as heat through the thermal strain, and its conduction generates entropy."""
+    params = elastic(conductivity=5e3)  # a large conductivity brings the relaxation time near the period
+    mesh = extrude(section.rectangle(0.01, 0.01, 0.005), stations(0.2, 6))
+    loads = [{"kind": "point", "x": 0.2, "force": [0, -50.0, 0]}]
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+    run = solve(pb, {"type": "dynamic", "dt": 2e-4, "steps": 40, "initial": "release"}, monitor=(0.2, 0, 0))
+    first, last = run.history[0], run.history[-1]
+    assert last["lost"] == 0
+    assert last["thermoelastic_exchange"] > 0 and last["conduction_loss"] > 0
+    mechanical = last["kinetic"] + last["stored"]
+    assert mechanical < first["kinetic"] + first["stored"]
+    assert abs(last["energy_defect"]) < 1e-6 * first["stored"]
+    assert last["entropy_generated"] > 0 and last["phi_c_max"] > 0
