@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import scipy.sparse.linalg as spla
 
-from umt_beam import section
-from umt_beam.material import Microplastic, SteelParameters, SteelPoint
-from umt_beam.mesh import extrude, stations
-from umt_beam.model import Model
+import umt_beam as section
+from umt_beam import Microplastic, SteelParameters, SteelPoint
+from umt_beam import extrude, stations
+from umt_beam import Model
 
 ELASTIC = SteelParameters(micro=Microplastic(enabled=False))
 

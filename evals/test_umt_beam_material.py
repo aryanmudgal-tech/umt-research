@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from umt_beam.material import (Microplastic, Pinning, Relaxation, SteelParameters, SteelPoint,
+from umt_beam import (Microplastic, Pinning, Relaxation, SteelParameters, SteelPoint,
                                benchmark_parameters)
 
 OFF = Microplastic(enabled=False)

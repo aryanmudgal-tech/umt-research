@@ -1,12 +1,12 @@
-"""Shape functions and cross-sections of the 3-D beam program (umt_beam)."""
+"""Shape functions and cross-sections of the 3-D beam program (umt_beam.py)."""
 
 import math
 
 import numpy as np
 import pytest
 
-from umt_beam import section
-from umt_beam.elements import HEX20_NODES, QUAD8_NODES, gauss_hex, hex20, quad8
+import umt_beam as section
+from umt_beam import HEX20_NODES, QUAD8_NODES, gauss_hex, hex20, quad8
 
 
 @pytest.mark.parametrize("shape,nodes", [(hex20, HEX20_NODES), (quad8, QUAD8_NODES)])
@@ -88,7 +88,7 @@ def test_custom_polygon_with_a_hole_is_meshed_conformingly():
 
 def test_custom_rectilinear_polygon_uses_the_grid():
     outline = [(0, 0), (0, 0.2), (0.05, 0.2), (0.05, 0.05), (0.2, 0.05), (0.2, 0)]
-    s = section.build({"type": "custom", "outline": outline, "element_size": 0.025})
+    s = section.build_section({"type": "custom", "outline": outline, "element_size": 0.025})
     assert math.isclose(s.properties()["area"], 0.2 * 0.05 + 0.15 * 0.05, rel_tol=1e-12)
 
 

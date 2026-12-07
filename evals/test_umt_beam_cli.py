@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from umt_beam.cli import Prompter, main, parameters, parse_number
+from umt_beam import Prompter, main, parameters, parse_number
 
 
 def test_numbers_with_prefixed_units():

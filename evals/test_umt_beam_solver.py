@@ -6,10 +6,10 @@ import math
 import numpy as np
 import pytest
 
-from umt_beam import section
-from umt_beam.material import Microplastic, Relaxation, SteelParameters, benchmark_parameters
-from umt_beam.mesh import extrude, stations
-from umt_beam.solver import Problem, SolverError, solve
+import umt_beam as section
+from umt_beam import Microplastic, Relaxation, SteelParameters, benchmark_parameters
+from umt_beam import extrude, stations
+from umt_beam import Problem, SolverError, solve
 
 ELASTIC = dict(micro=Microplastic(enabled=False))
 

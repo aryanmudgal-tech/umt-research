@@ -1,0 +1,2486 @@
+"""UMT 3-D beam: a Galerkin finite element program for a beam of any cross-section, under
+static or dynamic loads, in Unified Mechanics Theory, with the ferritic-steel material law of
+the JMPS manuscript ("A mechanism-resolved thermodynamic fundamental equation for intrinsic
+vibrational damping in ferritic steel") and the finite element formulation of the "UMT FE
+Final Specification".
+
+The beam is a body: its cross-section is meshed into quadrilaterals and carried along the
+length into 20-node hexahedra (3 x 3 x 3 Gauss points). Physical displacement is the unknown;
+the mass is the ordinary consistent mass (spec Eq. 15); every recoverable stress is weighted
+by gk = 1 - Phi_k and none by gc = 1 - Phi_c (spec Eq. 7, manuscript Eq. 20); Phi_c and Phi_k
+follow their own entropy histories (spec Eqs. 10-11). Dynamic analyses use the implicit
+Newmark residual of spec Eqs. 23-25 with the endpoint strain rate.
+
+Run it and it asks for every material parameter, the geometry of the beam, its supports, its
+loads and the analysis:
+
+    python umt_beam.py                      # asks for everything
+    python umt_beam.py --input inputs.json  # reruns a saved set of answers without asking
+    python umt_beam.py --defaults           # takes every default (a quick demonstration)
+
+Units are SI; a value may carry a prefixed unit (200 GPa, 150 mm, 84.1 kJ/mol, 20 kN).
+Needs Python 3.9+, numpy and scipy; matplotlib for the plots (optional).
+"""
+
+import argparse
+import csv
+import datetime
+import json
+import math
+import re
+import sys
+import time as clock
+from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+
+
+# ==================================================================================================
+# Shape functions and Gauss rules
+# ==================================================================================================
+# Shape functions and Gauss rules for the 20-node hexahedron and the 8-node quadrilateral.
+#
+# The hexahedron numbers its nodes as VTK's quadratic hexahedron (cell type 25) does:
+# corners 0-3 on the face zeta = -1 counterclockwise, corners 4-7 above them on zeta = +1,
+# then the edge midpoints 8-11 (edges 0-1, 1-2, 2-3, 3-0), 12-15 (edges 4-5, 5-6, 6-7, 7-4)
+# and 16-19 (edges 0-4, 1-5, 2-6, 3-7). The quadrilateral numbers corners 0-3
+# counterclockwise, then the midpoints of edges 0-1, 1-2, 2-3 and 3-0.
+
+HEX20_NODES = np.array([
+    (-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
+    (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1),
+    (0, -1, -1), (1, 0, -1), (0, 1, -1), (-1, 0, -1),
+    (0, -1, 1), (1, 0, 1), (0, 1, 1), (-1, 0, 1),
+    (-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0),
+], dtype=float)
+
+QUAD8_NODES = np.array([
+    (-1, -1), (1, -1), (1, 1), (-1, 1),
+    (0, -1), (1, 0), (0, 1), (-1, 0),
+], dtype=float)
+
+
+def gauss_1d(order):
+    """Gauss-Legendre points and weights on [-1, 1]."""
+    return np.polynomial.legendre.leggauss(order)
+
+
+def gauss_hex(order=3):
+    """Tensor-product Gauss rule on the cube: points (q, 3), weights (q,)."""
+    x, w = gauss_1d(order)
+    points = np.array([(a, b, c) for c in x for b in x for a in x])
+    weights = np.array([wa * wb * wc for wc in w for wb in w for wa in w])
+    return points, weights
+
+
+def gauss_quad(order=3):
+    """Tensor-product Gauss rule on the square: points (q, 2), weights (q,)."""
+    x, w = gauss_1d(order)
+    points = np.array([(a, b) for b in x for a in x])
+    weights = np.array([wa * wb for wb in w for wa in w])
+    return points, weights
+
+
+def hex20(points):
+    """Shape functions N (q, 20) and their natural derivatives dN (q, 20, 3) at points (q, 3)."""
+    points = np.atleast_2d(points)
+    xi, eta, zeta = (points[:, i:i + 1] for i in range(3))
+    a, b, c = HEX20_NODES[:, 0], HEX20_NODES[:, 1], HEX20_NODES[:, 2]
+    N = np.empty((len(points), 20))
+    dN = np.empty((len(points), 20, 3))
+
+    corner = slice(0, 8)
+    ac, bc, cc = a[corner], b[corner], c[corner]
+    p, q, r = 1 + xi * ac, 1 + eta * bc, 1 + zeta * cc
+    s = xi * ac + eta * bc + zeta * cc - 2
+    N[:, corner] = p * q * r * s / 8
+    dN[:, corner, 0] = ac * q * r * (s + p) / 8
+    dN[:, corner, 1] = bc * p * r * (s + q) / 8
+    dN[:, corner, 2] = cc * p * q * (s + r) / 8
+
+    for node in range(8, 20):
+        if a[node] == 0:
+            u, du = 1 - xi[:, 0] ** 2, -2 * xi[:, 0]
+            v, w = 1 + eta[:, 0] * b[node], 1 + zeta[:, 0] * c[node]
+            N[:, node] = u * v * w / 4
+            dN[:, node] = np.column_stack([du * v * w, u * b[node] * w, u * v * c[node]]) / 4
+        elif b[node] == 0:
+            u, du = 1 - eta[:, 0] ** 2, -2 * eta[:, 0]
+            v, w = 1 + xi[:, 0] * a[node], 1 + zeta[:, 0] * c[node]
+            N[:, node] = u * v * w / 4
+            dN[:, node] = np.column_stack([a[node] * u * w, du * v * w, u * v * c[node]]) / 4
+        else:
+            u, du = 1 - zeta[:, 0] ** 2, -2 * zeta[:, 0]
+            v, w = 1 + xi[:, 0] * a[node], 1 + eta[:, 0] * b[node]
+            N[:, node] = u * v * w / 4
+            dN[:, node] = np.column_stack([a[node] * u * w, b[node] * u * v, du * v * w]) / 4
+    return N, dN
+
+
+def quad8(points):
+    """Shape functions N (q, 8) and natural derivatives dN (q, 8, 2) at points (q, 2)."""
+    points = np.atleast_2d(points)
+    xi, eta = points[:, 0:1], points[:, 1:2]
+    a, b = QUAD8_NODES[:, 0], QUAD8_NODES[:, 1]
+    N = np.empty((len(points), 8))
+    dN = np.empty((len(points), 8, 2))
+    ac, bc = a[:4], b[:4]
+    p, q = 1 + xi * ac, 1 + eta * bc
+    s = xi * ac + eta * bc - 1
+    N[:, :4] = p * q * s / 4
+    dN[:, :4, 0] = ac * q * (s + p) / 4
+    dN[:, :4, 1] = bc * p * (s + q) / 4
+    for node in range(4, 8):
+        if a[node] == 0:
+            u, du = 1 - xi[:, 0] ** 2, -2 * xi[:, 0]
+            v = 1 + eta[:, 0] * b[node]
+            N[:, node] = u * v / 2
+            dN[:, node] = np.column_stack([du * v, u * b[node]]) / 2
+        else:
+            u, du = 1 - eta[:, 0] ** 2, -2 * eta[:, 0]
+            v = 1 + xi[:, 0] * a[node]
+            N[:, node] = u * v / 2
+            dN[:, node] = np.column_stack([a[node] * u, du * v]) / 2
+    return N, dN
+
+
+# ==================================================================================================
+# Cross-sections
+# ==================================================================================================
+# Cross-sections of the beam, meshed into quadrilaterals in the (y, z) plane.
+#
+# y is vertical (up) and z is sideways. Every section is moved so that its centroid sits
+# at y = z = 0, which is the beam axis. Three meshers cover any section:
+#
+# - a conforming grid for rectilinear outlines (rectangle, box, I, T, channel, angle, and
+#   any custom polygon whose edges all run along y or z);
+# - a structured polar mesh for the solid circle and the tube, with the midside nodes of
+#   a quadratic mesh placed on the circles;
+# - a Delaunay mesh split into quadrilaterals for every other polygon, with holes.
+
+@dataclass(eq=False)
+class Section:
+    points: np.ndarray  # (n, 2) corner nodes, (y, z)
+    quads: np.ndarray  # (m, 4) counterclockwise in (y, z)
+    name: str = "section"
+    outlines: list = field(default_factory=list)  # closed polygons for drawing, in the same frame
+    circles: list = field(default_factory=list)  # radii whose edges are arcs about the centroid
+    shift: tuple = (0.0, 0.0)  # what was subtracted from the entered coordinates
+
+    def __post_init__(self):
+        self.points = np.asarray(self.points, dtype=float)
+        self.quads = np.asarray(self.quads, dtype=int)
+        a = self.points[self.quads]
+        signed = 0.5 * ((a[:, 2, 0] - a[:, 0, 0]) * (a[:, 3, 1] - a[:, 1, 1])
+                        - (a[:, 3, 0] - a[:, 1, 0]) * (a[:, 2, 1] - a[:, 0, 1]))
+        if np.any(np.abs(signed) < 1e-14 * max(np.abs(signed).max(), 1e-300)):
+            raise ValueError("the section mesh has a cell of zero area")
+        flip = signed < 0
+        self.quads[flip] = self.quads[flip][:, ::-1]
+
+    def quad8(self):
+        """Corner and midside nodes (n8, 2) and the 8-node cells (m, 8) of the quadratic section."""
+        edges = self.quads[:, [[0, 1], [1, 2], [2, 3], [3, 0]]].reshape(-1, 2)
+        pairs, inverse = np.unique(np.sort(edges, axis=1), axis=0, return_inverse=True)
+        middle = 0.5 * (self.points[pairs[:, 0]] + self.points[pairs[:, 1]])
+        for radius in self.circles:
+            ends = np.hypot(*self.points[pairs].transpose(2, 0, 1))  # (edges, 2)
+            on = np.all(np.abs(ends - radius) < 1e-9 * radius, axis=1)
+            reach = np.hypot(middle[on, 0], middle[on, 1])[:, None]
+            middle[on] *= radius / reach
+        n = len(self.points)
+        conn = np.hstack([self.quads, n + np.ravel(inverse).reshape(-1, 4)])
+        return np.vstack([self.points, middle]), conn
+
+    def properties(self):
+        """Area, and second moments about the centroidal axes, from the quadratic section mesh."""
+        nodes, conn = self.quad8()
+        xi, w = gauss_quad(4)
+        N, dN = quad8(xi)
+        xy = np.einsum("qn,enk->eqk", N, nodes[conn])
+        J = np.einsum("qnd,enk->eqkd", dN, nodes[conn])
+        dA = np.linalg.det(J) * w
+        y, z = xy[..., 0], xy[..., 1]
+        area = dA.sum()
+        return {
+            "area": area,
+            "centroid": ((y * dA).sum() / area, (z * dA).sum() / area),
+            "I_z": (y ** 2 * dA).sum(),  # bending in the x-y plane (about z)
+            "I_y": (z ** 2 * dA).sum(),  # bending in the x-z plane (about y)
+            "I_yz": (y * z * dA).sum(),
+            "polar": ((y ** 2 + z ** 2) * dA).sum(),
+            "depth": np.ptp(nodes[:, 0]),
+            "width": np.ptp(nodes[:, 1]),
+        }
+
+
+# ------------------------------------------------------------------ geometry helpers
+
+def polygon_area(vertices):
+    v = np.asarray(vertices, dtype=float)
+    return 0.5 * np.sum(v[:, 0] * np.roll(v[:, 1], -1) - np.roll(v[:, 0], -1) * v[:, 1])
+
+
+def inside(points, polygon):
+    """Even-odd test of points (n, 2) against a closed polygon (k, 2)."""
+    p = np.asarray(points, dtype=float)
+    v = np.asarray(polygon, dtype=float)
+    a, b = v, np.roll(v, -1, axis=0)
+    y, z = p[:, 0:1], p[:, 1:2]
+    crosses = ((a[:, 1] > z) != (b[:, 1] > z))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at = a[:, 0] + (z - a[:, 1]) * (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1])
+    return np.count_nonzero(crosses & (y < at), axis=1) % 2 == 1
+
+
+def _in_region(points, outer, holes):
+    keep = inside(points, outer)
+    for hole in holes:
+        keep &= ~inside(points, hole)
+    return keep
+
+
+def _distance_to_edges(points, polygons):
+    best = np.full(len(points), np.inf)
+    for poly in polygons:
+        a = np.asarray(poly, dtype=float)
+        b = np.roll(a, -1, axis=0)
+        d = b - a
+        length2 = np.maximum((d ** 2).sum(axis=1), 1e-300)
+        t = np.clip(((points[:, None, :] - a[None]) * d[None]).sum(axis=2) / length2, 0, 1)
+        nearest = a[None] + t[..., None] * d[None]
+        best = np.minimum(best, np.sqrt(((points[:, None, :] - nearest) ** 2).sum(axis=2)).min(axis=1))
+    return best
+
+
+def _check_polygon(vertices, what):
+    v = np.asarray(vertices, dtype=float)
+    if v.ndim != 2 or v.shape[1] != 2 or len(v) < 3:
+        raise ValueError(f"{what} needs at least three (y, z) vertices")
+    if abs(polygon_area(v)) <= 0:
+        raise ValueError(f"{what} encloses no area")
+    for i in range(len(v)):
+        for j in range(i + 2, len(v)):
+            if i == 0 and j == len(v) - 1:
+                continue
+            if _segments_cross(v[i], v[(i + 1) % len(v)], v[j], v[(j + 1) % len(v)]):
+                raise ValueError(f"{what} crosses itself (edges {i + 1} and {j + 1})")
+    return v
+
+
+def _segments_cross(p1, p2, q1, q2):
+    def orient(a, b, c):
+        return np.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+    return (orient(p1, p2, q1) * orient(p1, p2, q2) < 0) and (orient(q1, q2, p1) * orient(q1, q2, p2) < 0)
+
+
+def _rectilinear(polygons):
+    for poly in polygons:
+        v = np.asarray(poly, dtype=float)
+        d = np.roll(v, -1, axis=0) - v
+        scale = np.abs(v).max() + 1e-300
+        if not np.all((np.abs(d[:, 0]) < 1e-12 * scale) | (np.abs(d[:, 1]) < 1e-12 * scale)):
+            return False
+    return True
+
+
+def _centred(points, quads, name, outlines, circles=()):
+    """Move a section so its centroid is the origin."""
+    raw = Section(points, quads, name, [np.asarray(o, float) for o in outlines], list(circles))
+    cy, cz = raw.properties()["centroid"]
+    if circles:  # round sections are already centred; keep their arcs about the origin
+        cy = cz = 0.0
+    shift = np.array([cy, cz])
+    return Section(raw.points - shift, raw.quads, name, [o - shift for o in raw.outlines], list(circles),
+                   (float(cy), float(cz)))
+
+
+# ------------------------------------------------------------------ meshers
+
+def grid_mesh(outer, holes=(), size=None, name="section"):
+    """A conforming quadrilateral grid over a rectilinear outline with rectilinear holes."""
+    outer = _check_polygon(outer, "the outline")
+    holes = [_check_polygon(h, "a hole") for h in holes]
+    if not _rectilinear([outer, *holes]):
+        raise ValueError("grid_mesh needs edges that run along y or z")
+    every = np.vstack([outer, *holes])
+
+    def ticks(values):
+        cuts = np.unique(np.round(values, 12))
+        out = [cuts[0]]
+        for a, b in zip(cuts[:-1], cuts[1:]):
+            n = max(1, math.ceil((b - a) / size - 1e-9))
+            out.extend(np.linspace(a, b, n + 1)[1:])
+        return np.array(out)
+
+    ys, zs = ticks(every[:, 0]), ticks(every[:, 1])
+    Y, Z = np.meshgrid(ys, zs, indexing="ij")
+    points = np.column_stack([Y.ravel(), Z.ravel()])
+    number = lambda i, j: i * len(zs) + j
+    i, j = np.meshgrid(np.arange(len(ys) - 1), np.arange(len(zs) - 1), indexing="ij")
+    cells = np.column_stack([a.ravel() for a in (number(i, j), number(i + 1, j),
+                                                 number(i + 1, j + 1), number(i, j + 1))])
+    centres = points[cells].mean(axis=1)
+    cells = cells[_in_region(centres, outer, holes)]
+    used, cells = np.unique(cells, return_inverse=True)
+    return _centred(points[used], cells.reshape(-1, 4), name, [outer, *holes])
+
+
+def polygon_mesh(outer, holes=(), size=None, name="custom polygon"):
+    """Quadrilaterals over any simple polygon with holes: Delaunay triangles split in three."""
+    from scipy.spatial import Delaunay
+
+    outer = _check_polygon(outer, "the outline")
+    holes = [_check_polygon(h, "a hole") for h in holes]
+    region_area = abs(polygon_area(outer)) - sum(abs(polygon_area(h)) for h in holes)
+    if region_area <= 0:
+        raise ValueError("the holes take up the whole section")
+
+    for refine in (1, 2, 4):
+        spacing = size / refine
+        boundary = []
+        for poly in (outer, *holes):
+            for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+                n = max(1, math.ceil(np.hypot(*(b - a)) / spacing - 1e-9))
+                boundary.append(a + np.linspace(0, 1, n, endpoint=False)[:, None] * (b - a))
+        boundary = np.vstack(boundary)
+        lo, hi = outer.min(axis=0), outer.max(axis=0)
+        rows = np.arange(lo[0], hi[0] + size, size * math.sqrt(3) / 2)
+        lattice = np.vstack([np.column_stack([np.full_like(np.arange(lo[1], hi[1] + size, size), y),
+                                              np.arange(lo[1], hi[1] + size, size) + (0.5 * size if k % 2 else 0)])
+                             for k, y in enumerate(rows)])
+        lattice = lattice[_in_region(lattice, outer, holes)]
+        lattice = lattice[_distance_to_edges(lattice, [outer, *holes]) > 0.6 * size]
+        points = np.vstack([boundary, lattice])
+        triangles = Delaunay(points).simplices
+        centres = points[triangles].mean(axis=1)
+        triangles = triangles[_in_region(centres, outer, holes)]
+        a = points[triangles]
+        areas = 0.5 * np.abs((a[:, 1, 0] - a[:, 0, 0]) * (a[:, 2, 1] - a[:, 0, 1])
+                             - (a[:, 2, 0] - a[:, 0, 0]) * (a[:, 1, 1] - a[:, 0, 1]))
+        triangles = triangles[areas > 1e-12 * region_area]
+        if abs(areas.sum() - region_area) < 1e-9 * region_area:
+            break
+    else:
+        raise ValueError("could not mesh this polygon conformingly: make the element size "
+                         "smaller than its thinnest wall")
+
+    # split every triangle into three quadrilaterals at its centroid and edge midpoints
+    edges = triangles[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+    pairs, inverse = np.unique(np.sort(edges, axis=1), axis=0, return_inverse=True)
+    mids = 0.5 * (points[pairs[:, 0]] + points[pairs[:, 1]])
+    n, ne = len(points), len(pairs)
+    centres = points[triangles].mean(axis=1)
+    m = n + np.ravel(inverse).reshape(-1, 3)  # midpoint of edge 0-1, 1-2, 2-0
+    c = n + ne + np.arange(len(triangles))
+    t = triangles
+    quads = np.vstack([
+        np.column_stack([t[:, 0], m[:, 0], c, m[:, 2]]),
+        np.column_stack([t[:, 1], m[:, 1], c, m[:, 0]]),
+        np.column_stack([t[:, 2], m[:, 2], c, m[:, 1]]),
+    ])
+    return _centred(np.vstack([points, mids, centres]), quads, name, [outer, *holes])
+
+
+def custom(outer, holes=(), size=None, name="custom polygon"):
+    """Any polygon with holes: a grid if every edge runs along y or z, otherwise triangles split in three."""
+    polys = [np.asarray(outer, float), *[np.asarray(h, float) for h in holes]]
+    if _rectilinear(polys):
+        return grid_mesh(outer, holes, size, name)
+    return polygon_mesh(outer, holes, size, name)
+
+
+# ------------------------------------------------------------------ standard shapes
+
+def _positive(**values):
+    for key, value in values.items():
+        if not value > 0:
+            raise ValueError(f"{key} must be positive, got {value}")
+
+
+def rectangle(width, depth, size):
+    _positive(width=width, depth=depth, size=size)
+    h, b = depth / 2, width / 2
+    return grid_mesh([(-h, -b), (h, -b), (h, b), (-h, b)], (), size, "rectangle")
+
+
+def box(width, depth, flange_thickness, web_thickness, size):
+    """Hollow rectangle: walls of thickness flange_thickness at top and bottom, web_thickness at the sides."""
+    _positive(width=width, depth=depth, flange_thickness=flange_thickness, web_thickness=web_thickness, size=size)
+    if 2 * flange_thickness >= depth or 2 * web_thickness >= width:
+        raise ValueError("the walls of the box meet: make them thinner")
+    h, b = depth / 2, width / 2
+    hi, bi = h - flange_thickness, b - web_thickness
+    return grid_mesh([(-h, -b), (h, -b), (h, b), (-h, b)], [[(-hi, -bi), (hi, -bi), (hi, bi), (-hi, bi)]],
+                     size, "box")
+
+
+def i_section(depth, flange_width, flange_thickness, web_thickness, size):
+    _positive(depth=depth, flange_width=flange_width, flange_thickness=flange_thickness,
+              web_thickness=web_thickness, size=size)
+    if 2 * flange_thickness >= depth or web_thickness >= flange_width:
+        raise ValueError("the flanges of the I-section meet, or its web is wider than its flanges")
+    h, b, tf, tw = depth / 2, flange_width / 2, flange_thickness, web_thickness / 2
+    outline = [(-h, -b), (-h, b), (-h + tf, b), (-h + tf, tw), (h - tf, tw), (h - tf, b), (h, b), (h, -b),
+               (h - tf, -b), (h - tf, -tw), (-h + tf, -tw), (-h + tf, -b)]
+    return grid_mesh(outline, (), size, "I-section")
+
+
+def t_section(depth, flange_width, flange_thickness, web_thickness, size):
+    """A T with its flange on top."""
+    _positive(depth=depth, flange_width=flange_width, flange_thickness=flange_thickness,
+              web_thickness=web_thickness, size=size)
+    if flange_thickness >= depth or web_thickness >= flange_width:
+        raise ValueError("the flange of the T is as deep as the section, or its web is wider than its flange")
+    b, tw = flange_width / 2, web_thickness / 2
+    outline = [(0, -tw), (0, tw), (depth - flange_thickness, tw), (depth - flange_thickness, b), (depth, b),
+               (depth, -b), (depth - flange_thickness, -b), (depth - flange_thickness, -tw)]
+    return grid_mesh(outline, (), size, "T-section")
+
+
+def channel(depth, flange_width, flange_thickness, web_thickness, size):
+    """A channel (C) with its web at the back (small z) and its flanges toward +z."""
+    _positive(depth=depth, flange_width=flange_width, flange_thickness=flange_thickness,
+              web_thickness=web_thickness, size=size)
+    if 2 * flange_thickness >= depth or web_thickness >= flange_width:
+        raise ValueError("the flanges of the channel meet, or its web is as wide as its flanges")
+    d, b, tf, tw = depth, flange_width, flange_thickness, web_thickness
+    outline = [(0, 0), (0, b), (tf, b), (tf, tw), (d - tf, tw), (d - tf, b), (d, b), (d, 0)]
+    return grid_mesh(outline, (), size, "channel")
+
+
+def angle(depth, width, thickness, size):
+    """An equal or unequal angle (L): vertical leg of length depth, horizontal leg of length width."""
+    _positive(depth=depth, width=width, thickness=thickness, size=size)
+    if thickness >= min(depth, width):
+        raise ValueError("the legs of the angle are thinner than its thickness")
+    t = thickness
+    outline = [(0, 0), (0, width), (t, width), (t, t), (depth, t), (depth, 0)]
+    return grid_mesh(outline, (), size, "angle")
+
+
+def circle(diameter, size):
+    """A solid round bar: a square core and four curved blocks, with no singular cell at the centre."""
+    _positive(diameter=diameter, size=size)
+    radius = diameter / 2
+    core = max(2, 2 * math.ceil(0.42 * radius / size))
+    rings = max(1, math.ceil(0.58 * radius / size))
+    half = 0.42 * radius
+    ticks = np.linspace(-1.0, 1.0, core + 1)
+    grid = np.array([(half * a, half * b) for b in ticks for a in ticks])
+    cells = [((core + 1) * j + i, (core + 1) * j + i + 1, (core + 1) * (j + 1) + i + 1, (core + 1) * (j + 1) + i)
+             for j in range(core) for i in range(core)]
+    points = [grid]
+    start = len(grid)
+    across = np.sin(0.5 * np.pi * np.arange(rings + 1) / rings)
+    for side in range(4):
+        turn = side * math.pi / 2
+        c, s = math.cos(turn), math.sin(turn)
+        inner = np.column_stack([np.full(core + 1, half), half * ticks]) @ np.array([[c, s], [-s, c]])
+        theta = ticks * math.pi / 4 + turn
+        outer = radius * np.column_stack([np.cos(theta), np.sin(theta)])
+        block = (inner[None] + across[:, None, None] * (outer - inner)[None]).reshape(-1, 2)
+        points.append(block)
+        cells += [(start + (core + 1) * j + i, start + (core + 1) * (j + 1) + i,
+                   start + (core + 1) * (j + 1) + i + 1, start + (core + 1) * j + i + 1)
+                  for j in range(rings) for i in range(core)]
+        start += len(block)
+    points = np.vstack(points)
+    _, first, inverse = np.unique(np.round(points / radius, 9), axis=0, return_index=True, return_inverse=True)
+    cells = np.ravel(inverse)[np.array(cells)]
+    angles = np.linspace(0, 2 * math.pi, 129)[:-1]
+    outline = radius * np.column_stack([np.cos(angles), np.sin(angles)])
+    return _centred(points[first], cells, "circle", [outline], [radius])
+
+
+def tube(diameter, thickness, size):
+    """A circular hollow section: layers through the wall and a multiple of four sectors around it."""
+    _positive(diameter=diameter, thickness=thickness, size=size)
+    outer = diameter / 2
+    inner = outer - thickness
+    if not inner > 0:
+        raise ValueError("the wall of the tube must be thinner than its radius")
+    layers = max(1, math.ceil(thickness / size - 1e-9))
+    sectors = 4 * max(2, math.ceil(math.pi * (outer + inner) / (4 * size)))
+    radii = np.linspace(inner, outer, layers + 1)
+    theta = 2 * math.pi * np.arange(sectors) / sectors
+    points = np.column_stack([np.outer(radii, np.cos(theta)).ravel(), np.outer(radii, np.sin(theta)).ravel()])
+    number = lambda i, j: i * sectors + j % sectors
+    cells = np.array([(number(i, j), number(i + 1, j), number(i + 1, j + 1), number(i, j + 1))
+                      for i in range(layers) for j in range(sectors)])
+    angles = np.linspace(0, 2 * math.pi, 129)[:-1]
+    ring = np.column_stack([np.cos(angles), np.sin(angles)])
+    return _centred(points, cells, "tube", [outer * ring, inner * ring], list(radii))
+
+
+SHAPES = {
+    "rectangle": (rectangle, ["width", "depth"]),
+    "box": (box, ["width", "depth", "flange_thickness", "web_thickness"]),
+    "circle": (circle, ["diameter"]),
+    "tube": (tube, ["diameter", "thickness"]),
+    "I": (i_section, ["depth", "flange_width", "flange_thickness", "web_thickness"]),
+    "T": (t_section, ["depth", "flange_width", "flange_thickness", "web_thickness"]),
+    "channel": (channel, ["depth", "flange_width", "flange_thickness", "web_thickness"]),
+    "angle": (angle, ["depth", "width", "thickness"]),
+}
+
+
+def build_section(spec):
+    """A section from its description: {"type": ..., the dimensions..., "element_size": ...}."""
+    kind = spec["type"]
+    size = float(spec["element_size"])
+    if kind == "custom":
+        return custom(spec["outline"], spec.get("holes", []), size)
+    if kind not in SHAPES:
+        raise ValueError(f"unknown section type {kind!r}")
+    make, names = SHAPES[kind]
+    return make(*[float(spec[n]) for n in names], size)
+
+
+# ==================================================================================================
+# The ferritic-steel material point
+# ==================================================================================================
+# The ferritic-steel material point of the JMPS manuscript, at every Gauss point at once.
+#
+# Equation numbers are the manuscript's (Sections 4, 5 and 8). Strains enter in engineering
+# order (exx, eyy, ezz, gyz, gxz, gxy) and stresses leave paired with them; inside, both are
+# Mandel vectors, so that the dot product of two of them is the tensor contraction.
+#
+# One step from the committed state at t_n to t_n + dt, at fixed temperature:
+#
+# - relaxation branches (Snoek C and N, reduced dislocation drag, ...): exact update along a
+#   linear strain path, Eq. (59), with tau = tau_ref exp[(H/R)(1/T - 1/T_ref)] gk^q, Eq. (27);
+# - bounded pinning branches (magnetic walls, dislocation breakaway): the constrained
+#   incremental minimisation of Eq. (60), with r = r0 gk^q;
+# - microplasticity: the homogenised radial return of Eqs. (35)-(37), with the active fraction
+#   f(Phi_k) of Eq. (16) held at its step-start value;
+# - the stiffness index from the closed-form frozen-source substep, Eq. (63), and the impulse
+#   index from Eqs. (10)/(57); gk multiplies every recoverable stress, gc none, Eq. (20);
+# - lattice and eddy viscosities, Eqs. (40) and (47), with the strain rate the caller supplies;
+# - the stiffness-release energy of Eq. (62), counted once in the physical ledger.
+
+R_GAS = 8.314462618  # J/(mol K)
+ROOT2 = math.sqrt(2.0)
+_SHEAR = np.array([1.0, 1.0, 1.0, 1 / ROOT2, 1 / ROOT2, 1 / ROOT2])
+_ONES = np.array([1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+
+
+def mandel_strain(eng):
+    """Engineering strain (..., 6) to the Mandel vector."""
+    return eng * _SHEAR
+
+
+def voigt_stress(mandel):
+    """Mandel stress (..., 6) to the stress paired with engineering strain."""
+    return mandel * _SHEAR
+
+
+def deviator(m):
+    return m - (m[..., :3].sum(axis=-1, keepdims=True) / 3.0) * _ONES
+
+
+def _norm(v):
+    return np.sqrt(np.einsum("...i,...i->...", v, v))
+
+
+@dataclass
+class Relaxation:
+    """One-time-scale relaxation branch, Eqs. (27)-(28) and (32)."""
+    name: str
+    strength: float  # mu_j, Pa (shear modulus units)
+    tau_ref: float  # s, at T_ref
+    enthalpy: float = 0.0  # H_j, J/mol
+    exponent: float = 0.0  # q_j in tau = ... gk^q
+
+
+@dataclass
+class Pinning:
+    """Bounded rate-independent pinning branch, Eqs. (33)-(34) and (38)."""
+    name: str
+    strength: float  # G_l, Pa
+    threshold: float  # r_l0, Pa
+    saturation: float  # Z_l, strain
+    exponent: float = 0.0  # q_l in r = r0 gk^q
+
+
+@dataclass
+class Microplastic:
+    """Homogenised localized microplasticity, Eqs. (16)-(18), (21) and (35)-(37)."""
+    enabled: bool = True
+    yield_stress: float = 155e6  # sigma_y^mu, Pa
+    hardening: float = 1.0e9  # H, Pa
+    f_max: float = 0.10
+    seed: float = 0.20  # a0
+    activation: str = "seeded"  # "seeded": f = f_max[a0 + (1 - a0) Phi_k]; "fixed": f = f_max a0
+
+
+@dataclass
+class SteelParameters:
+    E0: float = 200e9
+    nu: float = 0.30
+    rho0: float = 7800.0
+    temperature: float = 298.0  # K, uniform and constant
+    T_ref: float = 298.0  # K, reference of the relaxation times
+    molar_mass: float = 0.05585  # M_s, kg/mol
+    relaxation: list = field(default_factory=list)
+    pinning: list = field(default_factory=list)
+    micro: Microplastic = field(default_factory=Microplastic)
+    eta_lattice: float = 0.0  # Pa s, Eq. (47)
+    eta_eddy: float = 0.0  # Pa s, Eq. (40)
+    reaction_power: float = 0.0  # D_chi, W/m^3, structural reaction power
+    phi_c0: float = 0.0  # initial impulse index
+    phi_k0: float = 0.0  # initial stiffness index
+
+    @property
+    def K0(self):
+        return self.E0 / (3 * (1 - 2 * self.nu))
+
+    @property
+    def mu0(self):
+        return self.E0 / (2 * (1 + self.nu))
+
+    @property
+    def mu_b(self):
+        """Eq. (15): the shear modulus left after the branch strengths."""
+        return self.mu0 - sum(b.strength for b in self.relaxation) - sum(b.strength for b in self.pinning)
+
+    @property
+    def alpha(self):
+        return self.molar_mass / R_GAS
+
+    @property
+    def eshelby(self):
+        """b of Eq. (17)."""
+        return 6 * (self.K0 + 2 * self.mu0) / (5 * (3 * self.K0 + 4 * self.mu0))
+
+    def h_acc(self, f):
+        return 2 * self.mu0 * (1 - self.eshelby) * (1 - f)
+
+    def active_fraction(self, phi_k):
+        m = self.micro
+        if m.activation == "fixed":
+            return m.f_max * m.seed + 0 * phi_k
+        return m.f_max * (m.seed + (1 - m.seed) * phi_k)
+
+    def relaxation_times(self, gk):
+        """tau_j (P, branches) at the material temperature and stiffness integrity gk (P,)."""
+        if not self.relaxation:
+            return np.zeros((len(gk), 0))
+        ref = np.array([b.tau_ref for b in self.relaxation])
+        H = np.array([b.enthalpy for b in self.relaxation])
+        q = np.array([b.exponent for b in self.relaxation])
+        arrhenius = np.exp(H / R_GAS * (1 / self.temperature - 1 / self.T_ref))
+        return ref * arrhenius * gk[:, None] ** q
+
+    def validate(self):
+        problems = []
+        if not self.E0 > 0:
+            problems.append("Young's modulus must be positive")
+        if not -1 < self.nu < 0.5:
+            problems.append("Poisson's ratio must lie between -1 and 0.5")
+        for name in ("rho0", "temperature", "T_ref", "molar_mass"):
+            if not getattr(self, name) > 0:
+                problems.append(f"{name} must be positive")
+        for name in ("eta_lattice", "eta_eddy", "reaction_power"):
+            if getattr(self, name) < 0:
+                problems.append(f"{name} cannot be negative")
+        for name in ("phi_c0", "phi_k0"):
+            if not 0 <= getattr(self, name) < 1:
+                problems.append(f"{name} must be at least 0 and below 1")
+        for b in self.relaxation:
+            if not (b.strength > 0 and b.tau_ref > 0):
+                problems.append(f"relaxation branch {b.name}: strength and relaxation time must be positive")
+        for b in self.pinning:
+            if not (b.strength > 0 and b.threshold >= 0 and b.saturation > 0):
+                problems.append(f"pinning branch {b.name}: strength and saturation must be positive, "
+                                "the threshold not negative")
+        if self.E0 > 0 and -1 < self.nu < 0.5 and not self.mu_b > 0:
+            problems.append(f"the branch strengths add up to more than the shear modulus mu0 = {self.mu0:.4g} Pa "
+                            "(Eq. 15 needs mu_b > 0)")
+        m = self.micro
+        if m.enabled:
+            if not (m.yield_stress > 0 and m.hardening >= 0):
+                problems.append("microplasticity: the microscopic yield stress must be positive, "
+                                "the hardening not negative")
+            if not (0 < m.f_max < 1 and 0 < m.seed <= 1):
+                problems.append("microplasticity: need 0 < f_max < 1 and 0 < a0 <= 1")
+            if m.activation not in ("seeded", "fixed"):
+                problems.append("microplasticity: activation must be 'seeded' or 'fixed'")
+            if not problems and self.mu_b > 0:
+                left = (self.h_acc(m.f_max) + m.hardening) / m.f_max
+                right = 2 * self.mu0 ** 2 / self.mu_b
+                if not left > right:
+                    problems.append(f"Eq. (22) fails: (H_acc(f_max) + H)/f_max = {left:.4g} Pa must exceed "
+                                    f"2 mu0^2/mu_b = {right:.4g} Pa")
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
+
+
+def benchmark_parameters():
+    """The illustrative benchmark of the manuscript's Table 3 (not a fitted A36 card)."""
+    return SteelParameters(
+        relaxation=[
+            Relaxation("Snoek C", 12e6, 2.2, 84100.0),
+            Relaxation("Snoek N", 12e6, 0.107, 76600.0),
+            Relaxation("cyclic relaxation", 0.10e9, 0.12, 0.0),
+        ],
+        pinning=[
+            Pinning("magnetic walls", 1.4e9, 2000.0, 2.0e-5),
+            Pinning("dislocation breakaway", 0.6e9, 4500.0, 4.0e-5),
+        ],
+        micro=Microplastic(True, 155e6, 1.0e9, 0.10, 0.20, "seeded"),
+    )
+
+
+LOSSES = ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release")
+
+
+class SteelPoint:
+    """The material law at P points: state arrays, the step update and its tangent."""
+
+    def __init__(self, params):
+        self.p = params.validate()
+
+    def initial_state(self, count):
+        p = self.p
+        gc, gk = 1 - p.phi_c0, 1 - p.phi_k0
+        return {
+            "xi": np.zeros((count, len(p.relaxation), 6)),
+            "zeta": np.zeros((count, len(p.pinning), 6)),
+            "pbar": np.zeros((count, 6)),
+            "rate": np.zeros((count, 6)),  # committed deviatoric strain rate (Mandel)
+            "gc": np.full(count, gc),
+            "gk": np.full(count, gk),
+            "sc": np.full(count, -math.log(gc) / p.alpha),
+            "sk": np.full(count, -math.log(gk) / p.alpha),
+            "sphys": np.zeros(count),
+        }
+
+    # ------------------------------------------------------------------ pieces of the update
+
+    def _free_energy(self, eps_m, xi, zeta, pbar, f):
+        """Psi_0 of Eq. (19), J/m^3."""
+        p = self.p
+        theta = eps_m[:, :3].sum(axis=1)
+        e = deviator(eps_m)
+        psi = 0.5 * p.K0 * theta ** 2 + p.mu_b * _norm(e) ** 2
+        if p.micro.enabled:
+            psi += -2 * p.mu0 * np.einsum("pi,pi->p", e, pbar)
+            psi += (p.h_acc(f) + p.micro.hardening) / (2 * f) * _norm(pbar) ** 2
+        for j, b in enumerate(p.relaxation):
+            psi += b.strength * _norm(e - xi[:, j]) ** 2
+        for l, b in enumerate(p.pinning):
+            psi += b.strength * _norm(e - zeta[:, l]) ** 2
+        return psi
+
+    def _pinning(self, e1, zeta_n, G, r, Z):
+        """argmin over |z| <= Z of G|e1 - z|^2 + r|z - zeta_n|, Eq. (60), at every point."""
+        t = np.broadcast_to(r / (2 * G), (len(e1),))
+        z = _candidate(e1, zeta_n, t, np.zeros(len(e1)))
+        over = _norm(z) > Z * (1 + 1e-12)
+        if np.any(over):
+            # On the ball the multiplier lam enters through c = 1 + lam: with b = e - c zeta_n, the
+            # minimiser is z = [t zeta_n + (|b| - t) e / c] / |b|, a plane problem in (e, zeta_n), so
+            # the root |z(c)| = Z is bracketed and bisected on scalars alone.
+            idx = np.flatnonzero(over)
+            e, zn, tt = e1[idx], zeta_n[idx], t[idx]
+            ee, ez, zz = (np.einsum("pi,pi->p", e, e), np.einsum("pi,pi->p", e, zn),
+                          np.einsum("pi,pi->p", zn, zn))
+
+            def reach2(c):
+                B = np.sqrt(np.maximum(ee - 2 * c * ez + c * c * zz, 0.0))
+                slide = B > tt
+                Bs = np.where(slide, B, 1.0)
+                r2 = (tt ** 2 * zz + 2 * tt * (Bs - tt) * ez / c + (Bs - tt) ** 2 * ee / c ** 2) / Bs ** 2
+                return np.where(slide, r2, zz)
+
+            Z2 = Z * Z
+            lo = np.ones(len(idx))
+            hi = np.maximum(2.0, 1.0 + 2.0 * np.sqrt(ee) / Z)
+            for _ in range(200):
+                still = reach2(hi) > Z2
+                if not still.any():
+                    break
+                hi = np.where(still, 2 * hi, hi)
+            for _ in range(64):
+                mid = 0.5 * (lo + hi)
+                out = reach2(mid) > Z2
+                lo, hi = np.where(out, mid, lo), np.where(out, hi, mid)
+            B = np.sqrt(np.maximum(ee - 2 * hi * ez + hi * hi * zz, 0.0))
+            slide = B > tt
+            Bs = np.where(slide, B, 1.0)
+            out = np.where(slide[:, None], (tt[:, None] * zn + ((Bs - tt) / hi)[:, None] * e) / Bs[:, None], zn)
+            reach = _norm(out)
+            out *= np.minimum(1.0, Z / np.maximum(reach, 1e-300))[:, None]  # rounding: stay in the ball
+            z[idx] = out
+        return z
+
+    # ------------------------------------------------------------------ the step
+
+    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False):
+        """Advance every point from the committed state over dt.
+
+        eps_n, eps1: engineering strain at the two ends of the step (P, 6); rate1: the
+        engineering strain rate the viscous branches use at the end of the step (P, 6);
+        mean_rate: price the viscous loss at the mean of the committed and new rates (the
+        exact work of the trapezoidal Newmark step) instead of the end rate.
+        Returns (stress paired with engineering strain (P, 6), new state, per-point
+        energies in J/m^3 over the step, end stored energy gk Psi_0 (P,)).
+        """
+        p = self.p
+        if not dt > 0:
+            raise ValueError("the time step must be positive")
+        P = len(eps1)
+        en_m, e1_m = mandel_strain(eps_n), mandel_strain(eps1)
+        en, e1 = deviator(en_m), deviator(e1_m)
+        gk_n, gc_n = state["gk"], state["gc"]
+        phi_k_n = 1 - gk_n
+        rhoT = p.rho0 * p.temperature
+        losses = {name: np.zeros(P) for name in LOSSES}
+
+        # relaxation branches: exact along e(t) = en + t v, Eq. (59)
+        xi1 = state["xi"].copy()
+        if p.relaxation:
+            tau = p.relaxation_times(gk_n)  # (P, nr)
+            mu = np.array([b.strength for b in p.relaxation])
+            v = (e1 - en) / dt
+            A = tau[..., None] * v[:, None, :]
+            B = (en[:, None, :] - state["xi"]) - A
+            x = dt / tau
+            one_minus_E = -np.expm1(-x)
+            one_minus_E2 = -np.expm1(-2 * x)
+            r1 = A + B * (1 - one_minus_E)[..., None]
+            xi1 = e1[:, None, :] - r1
+            integral = (np.einsum("pji,pji->pj", A, A) * dt
+                        + 2 * np.einsum("pji,pji->pj", A, B) * tau * one_minus_E
+                        + np.einsum("pji,pji->pj", B, B) * 0.5 * tau * one_minus_E2)
+            losses["relaxation"] = (2 * gk_n[:, None] * mu / tau * np.maximum(integral, 0)).sum(axis=1)
+
+        # bounded pinning branches, Eq. (60)
+        zeta1 = state["zeta"].copy()
+        for l, b in enumerate(p.pinning):
+            r = b.threshold * gk_n ** b.exponent
+            zeta1[:, l] = self._pinning(e1, state["zeta"][:, l], b.strength, r, b.saturation)
+            losses["pinning"] += gk_n * r * _norm(zeta1[:, l] - state["zeta"][:, l])
+
+        # microplasticity: radial return at the step-start active fraction, Eqs. (35)-(37)
+        pbar1 = state["pbar"].copy()
+        q_mu0 = np.zeros(P)
+        if p.micro.enabled:
+            m = p.micro
+            f_n = p.active_fraction(phi_k_n)
+            stiff = p.h_acc(f_n) + m.hardening
+            X = 2 * p.mu0 * e1 - (stiff / f_n)[:, None] * state["pbar"]
+            nX = _norm(X)
+            ry = math.sqrt(2 / 3) * m.yield_stress
+            dgamma = f_n / stiff * np.maximum(nX - ry, 0.0)
+            flowing = dgamma > 0
+            pbar1[flowing] += (dgamma[flowing] / nX[flowing])[:, None] * X[flowing]
+            q_mu0 = ry * dgamma
+
+        # stiffness index from the frozen-source substep, Eq. (63)
+        a = p.alpha * q_mu0 / rhoT
+        bchi = p.alpha * p.reaction_power * dt / rhoT
+        h = -math.expm1(-bchi) / bchi if bchi > 0 else 1.0
+        log_term = np.log1p(a * gk_n * h)
+        gk1 = gk_n * math.exp(-bchi) / (1 + a * gk_n * h)
+        dsk = (bchi + log_term) / p.alpha
+        losses["microplastic"] = rhoT / p.alpha * log_term
+        q_chi = p.reaction_power * dt
+
+        # viscous branches with the supplied rate, Eqs. (40) and (47)
+        d1 = deviator(mandel_strain(rate1))
+        rate_for_loss = 0.5 * (state["rate"] + d1) if mean_rate else d1
+        losses["lattice"] = 2 * gk1 * p.eta_lattice * dt * _norm(rate_for_loss) ** 2
+        losses["eddy"] = 2 * gk1 * p.eta_eddy * dt * _norm(rate_for_loss) ** 2
+
+        # impulse index, Eqs. (10) and (57): vibration losses and shared microplastic friction
+        q_o = losses["relaxation"] + losses["pinning"] + losses["lattice"] + losses["eddy"]
+        dsc = (q_o + losses["microplastic"]) / rhoT
+        gc1 = gc_n * np.exp(-p.alpha * dsc)
+
+        # stress, Eq. (20), with every recoverable branch weighted by the new gk
+        theta = e1_m[:, :3].sum(axis=1)
+        s0 = p.K0 * theta[:, None] * _ONES + 2 * p.mu_b * e1
+        if p.micro.enabled:
+            s0 -= 2 * p.mu0 * pbar1
+        for j, b in enumerate(p.relaxation):
+            s0 += 2 * b.strength * (e1 - xi1[:, j])
+        for l, b in enumerate(p.pinning):
+            s0 += 2 * b.strength * (e1 - zeta1[:, l])
+        sigma = gk1[:, None] * s0 + (2 * gk1 * (p.eta_lattice + p.eta_eddy))[:, None] * d1
+
+        # stiffness-release energy at the midpoint state, Eq. (62)
+        f_n = p.active_fraction(phi_k_n) if p.micro.enabled else np.ones(P)
+        f_1 = p.active_fraction(1 - gk1) if p.micro.enabled else np.ones(P)
+        mid = (0.5 * (en_m + e1_m), 0.5 * (state["xi"] + xi1), 0.5 * (state["zeta"] + zeta1),
+               0.5 * (state["pbar"] + pbar1))
+        losses["release"] = np.maximum(gk_n * self._free_energy(*mid, f_n) - gk1 * self._free_energy(*mid, f_1), 0)
+
+        stored = gk1 * self._free_energy(e1_m, xi1, zeta1, pbar1, f_1)
+        dsphys = (q_o + losses["microplastic"] + q_chi + losses["release"]) / rhoT
+        new = {
+            "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1,
+            "gc": gc1, "gk": gk1,
+            "sc": state["sc"] + dsc,  # J/(kg K)
+            "sk": state["sk"] + dsk,
+            "sphys": state["sphys"] + dsphys,
+        }
+        return voigt_stress(sigma), new, losses, stored
+
+    def stress(self, state, eps_n, eps1, rate1, dt):
+        return self.update(state, eps_n, eps1, rate1, dt)[0]
+
+    def tangent(self, state, eps_n, eps1, rate1, dt, rate_factor, step=1e-8):
+        """d(stress)/d(eps1) by central differences of the whole update, plus rate_factor times
+        the analytic derivative with respect to the strain rate (P, 6, 6), engineering pairing."""
+        P = len(eps1)
+        D = np.empty((P, 6, 6))
+        for k in range(6):
+            plus, minus = eps1.copy(), eps1.copy()
+            plus[:, k] += step
+            minus[:, k] -= step
+            D[:, :, k] = (self.stress(state, eps_n, plus, rate1, dt)
+                          - self.stress(state, eps_n, minus, rate1, dt)) / (2 * step)
+        eta = self.p.eta_lattice + self.p.eta_eddy
+        if eta > 0 and rate_factor:
+            gk1 = self.update(state, eps_n, eps1, rate1, dt)[1]["gk"]
+            D += (rate_factor * 2 * eta * gk1)[:, None, None] * VISCOUS_PROJECTOR
+        return D
+
+    def elastic_tangent(self, gk):
+        """The unrelaxed recoverable tangent gk(K0 m m + 2 mu0 P_dev) (P, 6, 6), engineering pairing."""
+        p = self.p
+        C = p.K0 * np.outer(_ONES, _ONES) + 2 * p.mu0 * (np.eye(6) - np.outer(_ONES, _ONES) / 3)
+        C = _SHEAR[:, None] * C * _SHEAR[None, :]
+        return gk[:, None, None] * C
+
+
+VISCOUS_PROJECTOR = _SHEAR[:, None] * (np.eye(6) - np.outer(_ONES, _ONES) / 3) * _SHEAR[None, :]
+
+
+def _candidate(e, zeta_n, t, lam):
+    b = e - zeta_n * (1 + lam)[:, None]
+    nb = _norm(b)
+    shrink = np.where(nb > t, 1 - t / np.maximum(nb, 1e-300), 0.0)
+    return zeta_n + (shrink / (1 + lam))[:, None] * b
+
+
+# ==================================================================================================
+# The mesh
+# ==================================================================================================
+# The beam as a body: a cross-section carried along x into 20-node hexahedra.
+#
+# x runs along the beam from 0 to its length; y and z are the section's axes, measured
+# from its centroid. Corner stations are the planes x = x_k where the section's corner and
+# midside nodes sit; supports and section loads are placed on stations, so the stations
+# include every position the user names.
+
+def stations(length, divisions, positions=()):
+    """Station coordinates: an even division of the length with every named position added."""
+    if not length > 0:
+        raise ValueError("the beam length must be positive")
+    if divisions < 1:
+        raise ValueError("the beam needs at least one element along its length")
+    named = sorted({float(np.clip(x, 0, length)) for x in positions} | {0.0, float(length)})
+    for x in positions:
+        if not -1e-12 * length <= x <= length * (1 + 1e-12):
+            raise ValueError(f"position x = {x} is off the beam (0 to {length})")
+    h = length / divisions
+    even = np.linspace(0, length, divisions + 1)
+    keep = [x for x in even if min(abs(x - y) for y in named) > 0.3 * h]
+    return np.unique(np.round(np.concatenate([named, keep]), 12))
+
+
+@dataclass(eq=False)
+class BeamMesh:
+    nodes: np.ndarray  # (n, 3)
+    elements: np.ndarray  # (e, 20), VTK quadratic-hexahedron order
+    stations: np.ndarray  # (k,) corner stations along x
+    section: object  # umt_beam.section.Section
+    section_nodes: np.ndarray  # (s8, 2) corner and midside nodes of the section
+    section_cells: np.ndarray  # (m, 8)
+    layer: np.ndarray  # (e,) which interval between stations each element fills
+
+    @property
+    def per_station(self):
+        return len(self.section_nodes) + len(self.section.points)
+
+    def station_index(self, x):
+        k = int(np.argmin(np.abs(self.stations - x)))
+        if abs(self.stations[k] - x) > 1e-9 * max(self.stations[-1], 1.0):
+            raise ValueError(f"no station at x = {x}")
+        return k
+
+    def station_nodes(self, k):
+        """Global numbers of the section's corner and midside nodes at station k (s8,)."""
+        return k * self.per_station + np.arange(len(self.section_nodes))
+
+    def nearest_node(self, point):
+        return int(np.argmin(np.linalg.norm(self.nodes - np.asarray(point, float), axis=1)))
+
+    def centre_node(self, k):
+        """The node of station k nearest the beam axis."""
+        nodes = self.station_nodes(k)
+        return int(nodes[np.argmin(np.linalg.norm(self.nodes[nodes, 1:], axis=1))])
+
+    def elements_between(self, x1, x2):
+        middle = 0.5 * (self.stations[self.layer] + self.stations[self.layer + 1])
+        return np.flatnonzero((middle > min(x1, x2)) & (middle < max(x1, x2)))
+
+    def elements_at_station(self, k):
+        return np.flatnonzero((self.layer == k) | (self.layer == k - 1))
+
+
+def extrude(section, x):
+    """Carry the quadratic section along the stations x into 20-node hexahedra."""
+    s8, c8 = section.quad8()
+    S8, nc = len(s8), len(section.points)
+    per = S8 + nc
+    x = np.asarray(x, dtype=float)
+    blocks = []
+    for k, xk in enumerate(x):
+        blocks.append(np.column_stack([np.full(S8, xk), s8]))
+        if k < len(x) - 1:
+            blocks.append(np.column_stack([np.full(nc, 0.5 * (xk + x[k + 1])), s8[:nc]]))
+    corners, mids = c8[:, :4], c8[:, 4:]
+    elements, layer = [], []
+    for k in range(len(x) - 1):
+        lo, hi = k * per, (k + 1) * per
+        elements.append(np.hstack([lo + corners, hi + corners, lo + mids, hi + mids, lo + S8 + corners]))
+        layer.append(np.full(len(c8), k))
+    return BeamMesh(np.vstack(blocks), np.vstack(elements), x, section, s8, c8, np.concatenate(layer))
+
+
+# ==================================================================================================
+# Galerkin assembly
+# ==================================================================================================
+# Galerkin assembly on the fixed reference mesh (spec Eqs. 13-15).
+#
+# With u = N d and virtual displacement eta = N delta_d, the element contributions are
+# f_int,e = int B^T s_tot dV0, M_e = int rho0 N^T N dV0 (the ordinary consistent mass), and
+# f_ext,e = int N^T b0 dV0 + int N^T t_phys dA0. B pairs engineering shear strains with
+# physical shear stresses. Integrals use 3 x 3 x 3 Gauss points per hexahedron.
+
+def strain_matrix(G):
+    """B (..., 6, 60) from shape-function gradients G (..., 20, 3); dofs ordered (node, direction)."""
+    shape = G.shape[:-2]
+    B = np.zeros(shape + (6, 20, 3))
+    B[..., 0, :, 0] = G[..., 0]
+    B[..., 1, :, 1] = G[..., 1]
+    B[..., 2, :, 2] = G[..., 2]
+    B[..., 3, :, 1] = G[..., 2]
+    B[..., 3, :, 2] = G[..., 1]
+    B[..., 4, :, 0] = G[..., 2]
+    B[..., 4, :, 2] = G[..., 0]
+    B[..., 5, :, 0] = G[..., 1]
+    B[..., 5, :, 1] = G[..., 0]
+    return B.reshape(shape + (6, 60))
+
+
+class Model:
+    def __init__(self, mesh, rho0, chunk=400):
+        self.mesh = mesh
+        self.rho0 = rho0
+        self.chunk = chunk
+        self.ndof = 3 * len(mesh.nodes)
+        xi, w = gauss_hex(3)
+        self.N, dN = hex20(xi)  # (q, 20), (q, 20, 3)
+        X = mesh.nodes[mesh.elements]  # (e, 20, 3)
+        J = np.einsum("qnd,eni->eqid", dN, X)
+        det = np.linalg.det(J)
+        if np.any(det <= 0):
+            raise ValueError("an element is turned inside out (non-positive Jacobian)")
+        self.G = np.einsum("qnd,eqdi->eqni", dN, np.linalg.inv(J))  # dN/dX (e, q, 20, 3)
+        self.w = det * w  # (e, q)
+        E, Q = self.w.shape
+        self._Gt = np.ascontiguousarray(self.G.transpose(0, 1, 3, 2).reshape(E, Q * 3, 20))  # rows (q, i)
+        self._GtT = np.ascontiguousarray(self._Gt.transpose(0, 2, 1))
+        self.points = np.einsum("qn,eni->eqi", self.N, X)  # Gauss point positions
+        self.edofs = (3 * mesh.elements[:, :, None] + np.arange(3)).reshape(len(mesh.elements), 60)
+        self._pattern()
+        self.M = self.mass()
+
+    @property
+    def gauss_count(self):
+        return self.w.size
+
+    def _pattern(self):
+        rows = np.repeat(self.edofs, 60, axis=1).ravel()
+        cols = np.tile(self.edofs, (1, 60)).ravel()
+        keys = rows.astype(np.int64) * self.ndof + cols
+        unique, self._map = np.unique(keys, return_inverse=True)
+        self._map = self._map.ravel()
+        r, c = np.divmod(unique, self.ndof)
+        indptr = np.searchsorted(r, np.arange(self.ndof + 1))
+        self._indices, self._indptr = c.astype(np.int32), indptr.astype(np.int32)
+
+    def assemble(self, blocks):
+        """A sparse matrix from element blocks (e, 60, 60)."""
+        data = np.bincount(self._map, weights=blocks.ravel(), minlength=len(self._indices))
+        return sp.csr_matrix((data, self._indices, self._indptr), shape=(self.ndof, self.ndof))
+
+    def mass(self):
+        m = self.rho0 * np.einsum("eq,qa,qb->eab", self.w, self.N, self.N)
+        blocks = np.einsum("eab,ij->eaibj", m, np.eye(3)).reshape(len(m), 60, 60)
+        return self.assemble(blocks)
+
+    def strains(self, d):
+        """Engineering strains (e*q, 6) at every Gauss point from nodal values d (ndof,)."""
+        u = d[self.edofs].reshape(-1, 20, 3)
+        E, Q = self.w.shape
+        H = (self._Gt @ u).reshape(E, Q, 3, 3)  # H[e, q, i, j] = du_j / dX_i
+        eps = np.stack([H[..., 0, 0], H[..., 1, 1], H[..., 2, 2],
+                        H[..., 1, 2] + H[..., 2, 1], H[..., 0, 2] + H[..., 2, 0], H[..., 0, 1] + H[..., 1, 0]],
+                       axis=-1)
+        return eps.reshape(-1, 6)
+
+    def internal_force(self, stress):
+        """f_int = sum int B^T s dV0 from stresses (e*q, 6) paired with engineering strain."""
+        s = stress.reshape(self.w.shape + (6,))
+        S = np.empty(self.w.shape + (3, 3))
+        S[..., 0, 0], S[..., 1, 1], S[..., 2, 2] = s[..., 0], s[..., 1], s[..., 2]
+        S[..., 1, 2] = S[..., 2, 1] = s[..., 3]
+        S[..., 0, 2] = S[..., 2, 0] = s[..., 4]
+        S[..., 0, 1] = S[..., 1, 0] = s[..., 5]
+        E, Q = self.w.shape
+        f = (self._GtT @ (S * self.w[..., None, None]).reshape(E, Q * 3, 3)).reshape(-1, 60)
+        return np.bincount(self.edofs.ravel(), weights=f.ravel(), minlength=self.ndof)
+
+    def stiffness(self, D):
+        """sum int B^T D B dV0 from tangents (e*q, 6, 6)."""
+        D = D.reshape(self.w.shape + (6, 6))
+        E = len(self.w)
+        blocks = np.empty((E, 60, 60))
+        for start in range(0, E, self.chunk):
+            part = slice(start, start + self.chunk)
+            B = strain_matrix(self.G[part])  # (c, q, 6, 60)
+            DB = np.einsum("cqab,cqbj->cqaj", D[part] * self.w[part][..., None, None], B)
+            c = B.shape[0]
+            blocks[part] = np.einsum("cxi,cxj->cij", B.reshape(c, -1, 60), DB.reshape(c, -1, 60))
+        return self.assemble(blocks)
+
+    def body_force(self, density, elements=None):
+        """int N^T b0 dV0 for a force per reference volume density (3,), over some elements."""
+        elements = np.arange(len(self.w)) if elements is None else np.asarray(elements)
+        f = np.einsum("eq,qn,j->enj", self.w[elements], self.N, np.asarray(density, float)).reshape(-1, 60)
+        return np.bincount(self.edofs[elements].ravel(), weights=f.ravel(), minlength=self.ndof)
+
+    def section_force(self, k, traction):
+        """int N^T t dA over the section at station k; traction maps (y, z) points (p, 2) to (p, 3)."""
+        mesh = self.mesh
+        xi, w = gauss_quad(3)
+        N, dN = quad8(xi)
+        coords = mesh.section_nodes[mesh.section_cells]  # (m, 8, 2)
+        J = np.einsum("qnd,mnk->mqkd", dN, coords)
+        dA = np.abs(np.linalg.det(J)) * w
+        yz = np.einsum("qn,mnk->mqk", N, coords)
+        t = traction(yz.reshape(-1, 2)).reshape(yz.shape[:2] + (3,))
+        f = np.einsum("mq,qn,mqj->mnj", dA, N, t)
+        nodes = mesh.station_nodes(k)[mesh.section_cells]
+        dofs = (3 * nodes[..., None] + np.arange(3)).reshape(-1)
+        return np.bincount(dofs, weights=f.reshape(-1), minlength=self.ndof)
+
+    def element_average(self, values):
+        """Volume average over each element of a Gauss-point quantity (e*q,) -> (e,)."""
+        v = values.reshape(self.w.shape)
+        return (v * self.w).sum(axis=1) / self.w.sum(axis=1)
+
+    def volume_integral(self, values):
+        return float((values.reshape(self.w.shape) * self.w).sum())
+
+
+# ==================================================================================================
+# Loads
+# ==================================================================================================
+# Loads on the beam and their variation in time.
+#
+# Every load is a resultant placed on the body:
+#
+# - "point": a force (Fx, Fy, Fz) at station x, spread uniformly over the section there, so
+#   that it acts through the centroid;
+# - "moment": a moment (Mx, My, Mz) at station x: Mx twists (traction around the centroid),
+#   My and Mz bend (normal traction linear in y and z, with no net force);
+# - "line": a force per unit length (qx, qy, qz) from x1 to x2, as a body force q/A;
+# - "gravity": the body's own weight, rho0 g along a direction.
+#
+# Each load carries a time function and an impulse convention (spec Section 2). A
+# "physical" load is the transmitted traction itself. A "reference" load is a reference
+# impulse channel: it transmits t_phys = gc t_ref (spec Eq. 3), with gc the mean impulse
+# integrity of the elements it acts on, taken from the committed state of the step.
+
+TIME_FUNCTIONS = {
+    "constant": "full value at every time",
+    "ramp": "rises linearly from 0 to full value at t_ramp, then holds",
+    "harmonic": "sin(2 pi f t)",
+    "half_sine": "a half-sine pulse sin(pi t / t_d) for t <= t_d, then zero",
+    "triangle": "rises to full value at t_d/2 and back to zero at t_d",
+    "rectangle": "full value for t <= t_d, then zero",
+    "table": "linear between (time, factor) pairs; holds the last factor",
+}
+
+
+def time_factor(spec, t):
+    kind = spec.get("type", "constant")
+    if kind == "constant":
+        return 1.0
+    if kind == "ramp":
+        return min(t / spec["t_ramp"], 1.0) if spec["t_ramp"] > 0 else 1.0
+    if kind == "harmonic":
+        return math.sin(2 * math.pi * spec["frequency"] * t + spec.get("phase", 0.0))
+    if kind == "half_sine":
+        return math.sin(math.pi * t / spec["t_d"]) if 0 <= t <= spec["t_d"] else 0.0
+    if kind == "triangle":
+        td = spec["t_d"]
+        return max(0.0, 1 - abs(2 * t / td - 1)) if 0 <= t <= td else 0.0
+    if kind == "rectangle":
+        return 1.0 if 0 <= t <= spec["t_d"] else 0.0
+    if kind == "table":
+        times, values = np.asarray(spec["times"], float), np.asarray(spec["values"], float)
+        return float(np.interp(t, times, values, left=values[0], right=values[-1]))
+    raise ValueError(f"unknown time function {kind!r}")
+
+
+def check_time_function(spec):
+    kind = spec.get("type", "constant")
+    if kind not in TIME_FUNCTIONS:
+        raise ValueError(f"unknown time function {kind!r}")
+    need = {"ramp": ["t_ramp"], "harmonic": ["frequency"], "half_sine": ["t_d"], "triangle": ["t_d"],
+            "rectangle": ["t_d"], "table": ["times", "values"]}.get(kind, [])
+    for key in need:
+        if key not in spec:
+            raise ValueError(f"time function {kind} needs {key}")
+    if kind in ("half_sine", "triangle", "rectangle") and not spec["t_d"] > 0:
+        raise ValueError("a pulse needs a positive duration t_d")
+    if kind == "harmonic" and not spec["frequency"] > 0:
+        raise ValueError("a harmonic load needs a positive frequency")
+    if kind == "table":
+        times = np.asarray(spec["times"], float)
+        if len(times) < 2 or len(times) != len(spec["values"]) or np.any(np.diff(times) <= 0):
+            raise ValueError("a table needs at least two increasing times, each with a factor")
+
+
+class LoadSet:
+    """Unit nodal vectors of the loads, scaled by their time functions and conventions."""
+
+    def __init__(self, model, loads, section_properties, rho0):
+        self.model = model
+        mesh = model.mesh
+        props = section_properties
+        area = props["area"]
+        self.items = []
+        for i, load in enumerate(loads):
+            kind = load["kind"]
+            check_time_function(load.get("time", {"type": "constant"}))
+            convention = load.get("convention", "physical")
+            if convention not in ("physical", "reference"):
+                raise ValueError(f"load {i + 1}: convention must be 'physical' or 'reference'")
+            if kind == "point":
+                k = mesh.station_index(load["x"])
+                F = np.asarray(load["force"], float)
+                vector = model.section_force(k, lambda yz, F=F: np.tile(F / area, (len(yz), 1)))
+                elements, resultant = mesh.elements_at_station(k), F
+            elif kind == "moment":
+                k = mesh.station_index(load["x"])
+                Mx, My, Mz = np.asarray(load["moment"], float)
+                Iz, Iy, Iyz, J = props["I_z"], props["I_y"], props["I_yz"], props["polar"]
+                # normal traction a y + b z with -int y t = Mz and int z t = My
+                a, b = np.linalg.solve(np.array([[-Iz, -Iyz], [Iyz, Iy]]), np.array([Mz, My]))
+                c = Mx / J
+
+                def traction(yz, a=a, b=b, c=c):
+                    y, z = yz[:, 0], yz[:, 1]
+                    return np.column_stack([a * y + b * z, -c * z, c * y])
+
+                vector = model.section_force(k, traction)
+                elements, resultant = mesh.elements_at_station(k), np.zeros(3)
+            elif kind == "line":
+                x1, x2 = float(load["x1"]), float(load["x2"])
+                if not x2 > x1:
+                    raise ValueError(f"load {i + 1}: a line load needs x2 > x1")
+                mesh.station_index(x1), mesh.station_index(x2)
+                q = np.asarray(load["force_per_length"], float)
+                elements = mesh.elements_between(x1, x2)
+                vector = model.body_force(q / area, elements)
+                resultant = q * (x2 - x1)
+            elif kind == "gravity":
+                direction = np.asarray(load.get("direction", [0, -1, 0]), float)
+                direction = direction / np.linalg.norm(direction)
+                elements = np.arange(len(mesh.elements))
+                vector = model.body_force(rho0 * load.get("g", 9.81) * direction, elements)
+                resultant = rho0 * load.get("g", 9.81) * direction * area * mesh.stations[-1]
+                convention = "physical"
+            else:
+                raise ValueError(f"unknown load kind {kind!r}")
+            self.items.append({"load": load, "vector": vector, "elements": elements, "resultant": resultant,
+                               "convention": convention, "time": load.get("time", {"type": "constant"})})
+
+    def gc_of(self, item, gc_points):
+        """Mean impulse integrity of the elements a load acts on, from Gauss-point values."""
+        gc = self.model.element_average(gc_points)
+        w = self.model.w.sum(axis=1)
+        e = item["elements"]
+        return float((gc[e] * w[e]).sum() / w[e].sum())
+
+    def at(self, t, gc_points, scale=None):
+        """(f_ext,phys (ndof,), reference resultant (3,), transmitted resultant (3,)) at time t."""
+        f = np.zeros(self.model.ndof)
+        ref, trans = np.zeros(3), np.zeros(3)
+        for item in self.items:
+            factor = time_factor(item["time"], t) if scale is None else scale
+            if factor == 0:
+                continue
+            g = self.gc_of(item, gc_points) if item["convention"] == "reference" else 1.0
+            f += g * factor * item["vector"]
+            if item["convention"] == "reference":
+                ref += factor * item["resultant"]
+                trans += g * factor * item["resultant"]
+        return f, ref, trans
+
+
+# ==================================================================================================
+# Static and dynamic solution
+# ==================================================================================================
+# Static and dynamic solution of the beam (spec Sections 5, 6 and 9).
+#
+# Physical displacement is the unknown. The dynamic residual is spec Eq. (24),
+# R(d) = M a(d) + f_int - f_ext,phys, with the Newmark update of Eq. (23) and the consistent
+# mass (Eq. 15 already holds the whole momentum rate: no -pi0 dPhi_c/dt term is added).
+# The viscous branches use the Newmark endpoint rate r = B v(d), and the tangent is Eq. (25):
+# K_eff = a0 M + sum int B^T [d_eps s + a1 d_r s] B dV0, with d_eps s a central difference of
+# the whole material update. The static residual is R(d) = f_int - f_ext at each load step,
+# with the backward rate (eps - eps_n)/dt, so relaxation still runs on the clock.
+#
+# Every trial starts from the committed material state, and only a converged step commits.
+# After each step the program records the energy balance of Eq. (18), with the losses the
+# material reports, and the physical momentum.
+
+class SolverError(RuntimeError):
+    pass
+
+
+def von_mises(s):
+    return np.sqrt(0.5 * ((s[:, 0] - s[:, 1]) ** 2 + (s[:, 1] - s[:, 2]) ** 2 + (s[:, 2] - s[:, 0]) ** 2)
+                   + 3 * (s[:, 3] ** 2 + s[:, 4] ** 2 + s[:, 5] ** 2))
+
+
+def support_dofs(mesh, supports):
+    """Constrained degrees of freedom and, per support, the dofs whose reactions it carries."""
+    groups = []
+    for s in supports:
+        k = mesh.station_index(s["x"])
+        nodes = mesh.station_nodes(k)
+        kind = s["type"]
+        if kind == "fixed":
+            dofs = (3 * nodes[:, None] + np.arange(3)).ravel()
+        elif kind in ("pinned", "roller"):
+            dofs = (3 * nodes[:, None] + np.array([1, 2])).ravel()
+            if kind == "pinned":
+                dofs = np.append(dofs, 3 * mesh.centre_node(k))
+        else:
+            raise ValueError(f"unknown support type {kind!r}")
+        groups.append(dofs)
+    fixed = np.unique(np.concatenate(groups)) if groups else np.zeros(0, int)
+    return fixed, groups
+
+
+class Problem:
+    def __init__(self, mesh, params, supports, loads):
+        self.mesh = mesh
+        self.params = params
+        self.material = SteelPoint(params)
+        self.model = Model(mesh, params.rho0)
+        self.props = mesh.section.properties()
+        self.loads = LoadSet(self.model, loads, self.props, params.rho0)
+        self.fixed, self.support_groups = support_dofs(mesh, supports)
+        self.free = np.setdiff1d(np.arange(self.model.ndof), self.fixed)
+        self.supports = supports
+
+
+class Run:
+    """One analysis: the committed fields, the history it records and the Newton loop."""
+
+    def __init__(self, problem, settings, monitor=None, progress=None):
+        self.pb = problem
+        self.s = settings
+        model = problem.model
+        self.progress = progress
+        n = model.ndof
+        self.d, self.v, self.a = np.zeros(n), np.zeros(n), np.zeros(n)
+        self.state = problem.material.initial_state(model.gauss_count)
+        self.eps = np.zeros((model.gauss_count, 6))
+        self.stress = np.zeros((model.gauss_count, 6))
+        self.fext = np.zeros(n)
+        self.stored = np.zeros(model.gauss_count)
+        self.losses = {k: 0.0 for k in LOSSES}
+        self.work = 0.0
+        self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
+        self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
+        self.baseline = None  # kinetic plus stored energy when the record starts
+        self.monitor = problem.mesh.nearest_node(monitor) if monitor is not None else None
+        self.lu, self.lu_key = None, None
+        self.newton_iterations = 0
+        self.factorizations = 0
+        self.history = []
+        self.peak = None
+
+    # ------------------------------------------------------------------ linear algebra
+
+    def _factor(self, K):
+        try:
+            lu = spla.splu(K[self.pb.free][:, self.pb.free].tocsc())
+            pivots = np.abs(lu.U.diagonal())
+            if not pivots.min() > 1e-11 * pivots.max():
+                raise RuntimeError("near-zero pivot")
+        except RuntimeError as exc:
+            raise SolverError("the stiffness matrix is singular: the supports do not hold the beam against "
+                              "rigid motion (a static analysis needs a fixed support, or a pinned support "
+                              "and a second pinned or roller support)") from exc
+        self.factorizations += 1
+        return lu
+
+    def _trial(self, d, v, eps_n, dt, mean_rate, still=False):
+        model, mat = self.pb.model, self.pb.material
+        eps = model.strains(d)
+        if still:  # loaded infinitely slowly: no viscous stress
+            rate = np.zeros_like(eps)
+        else:
+            rate = model.strains(v) if v is not None else (eps - eps_n) / dt
+        stress, state, losses, stored = mat.update(self.state, eps_n, eps, rate, dt, mean_rate)
+        return eps, rate, stress, state, losses, stored, model.internal_force(stress)
+
+    def _newton(self, d0, residual, matrix, dt, key):
+        """Solve R(d) = 0 on the free dofs, from d0. residual(d) -> (R, trial); matrix(d, trial) -> K_eff."""
+        free = self.pb.free
+        d = d0.copy()
+        full = self.s.get("tangent", "modified") == "full"
+        tol = self.s.get("tolerance", 1e-8)
+        max_iter = self.s.get("max_iterations", 40)
+        depth = self.s.get("anderson", 4)  # Anderson acceleration of the reused-tangent iteration
+        previous = np.inf
+        for attempt in range(2):
+            d = d0.copy()
+            xs, fs = [], []
+            for it in range(max_iter):
+                R, trial, reference = residual(d)
+                norm = np.linalg.norm(R[free])
+                if norm <= tol * reference or reference == 0:
+                    self.newton_iterations += it
+                    return d, trial
+                stale = self.lu is None or self.lu_key != key or full or it >= 8 or norm > previous
+                if stale:
+                    self.lu = self._factor(matrix(d, trial))
+                    self.lu_key = key
+                    xs, fs = [], []  # a new matrix is a new fixed-point map
+                previous = norm
+                x = d[free]
+                f = -self.lu.solve(R[free])
+                xs.append(x.copy())
+                fs.append(f)
+                if depth and len(fs) > 1:
+                    xs, fs = xs[-(depth + 1):], fs[-(depth + 1):]
+                    dF = np.column_stack([b - a for a, b in zip(fs[:-1], fs[1:])])
+                    dX = np.column_stack([b - a for a, b in zip(xs[:-1], xs[1:])])
+                    g = np.linalg.lstsq(dF, f, rcond=None)[0]
+                    d[free] = x + f - (dX + dF) @ g
+                else:
+                    d[free] = x + f
+            full = True  # try once more with a fresh tangent at every iteration
+            previous = np.inf
+        raise SolverError(f"Newton did not converge in {max_iter} iterations (residual {norm:.3e} against "
+                          f"{reference:.3e}); try a smaller time step")
+
+    # ------------------------------------------------------------------ bookkeeping
+
+    def _commit(self, t, d, v, a, trial, fext, ref, trans, dt):
+        eps, rate, stress, state, losses, stored, fint = trial
+        model = self.pb.model
+        self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
+        for k in LOSSES:
+            self.losses[k] += model.volume_integral(losses[k])
+        self.J_ref += 0.5 * dt * (self._last_ref + ref)
+        self.J_tr += 0.5 * dt * (self._last_trans + trans)
+        self._last_ref, self._last_trans = ref, trans
+        self.d, self.v, self.a = d, v, a
+        self.state, self.eps, self.stress, self.stored, self.fext = state, eps, stress, stored, fext
+        self._record(t, fint)
+
+    def _record(self, t, fint):
+        pb, model = self.pb, self.pb.model
+        inertia = model.M @ self.a
+        reaction = fint + inertia - self.fext
+        kinetic = 0.5 * float(self.v @ (model.M @ self.v))
+        stored = model.volume_integral(self.stored)
+        lost = sum(self.losses.values())
+        if self.baseline is None:
+            self.baseline = kinetic + stored
+        momentum = (model.M @ self.v).reshape(-1, 3).sum(axis=0)
+        row = {
+            "time": t,
+            "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
+            "energy_defect": kinetic + stored - self.baseline - self.work + lost,
+            **{f"loss_{k}": v for k, v in self.losses.items()},
+            "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": float(1 - model.element_average(
+                self.state["gc"]).mean()),
+            "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": float(1 - model.element_average(
+                self.state["gk"]).mean()),
+            "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
+            "von_mises_max": float(von_mises(self.stress).max()),
+            "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],
+            "J_ref_x": self.J_ref[0], "J_ref_y": self.J_ref[1], "J_ref_z": self.J_ref[2],
+            "J_tr_x": self.J_tr[0], "J_tr_y": self.J_tr[1], "J_tr_z": self.J_tr[2],
+        }
+        for i, dofs in enumerate(pb.support_groups):
+            r = np.zeros(model.ndof)
+            r[dofs] = reaction[dofs]
+            total = r.reshape(-1, 3).sum(axis=0)
+            row.update({f"support{i + 1}_Fx": total[0], f"support{i + 1}_Fy": total[1], f"support{i + 1}_Fz": total[2]})
+        if self.monitor is not None:
+            u = self.d[3 * self.monitor:3 * self.monitor + 3]
+            row.update({"ux": u[0], "uy": u[1], "uz": u[2]})
+            size = float(np.linalg.norm(u))
+            if self.peak is None or size > self.peak["size"]:
+                self.peak = {"size": size, "time": t, "d": self.d.copy(), "fields": self.fields()}
+        self.history.append(row)
+
+    def fields(self):
+        model = self.pb.model
+        return {
+            "von_mises": model.element_average(von_mises(self.stress)),
+            "phi_c": 1 - model.element_average(self.state["gc"]),
+            "phi_k": 1 - model.element_average(self.state["gk"]),
+        }
+
+    def _tell(self, step, steps, t):
+        if self.progress and (step == steps or step % max(1, steps // 10) == 0):
+            self.progress(f"  step {step}/{steps}, t = {t:.6g} s")
+
+    # ------------------------------------------------------------------ analyses
+
+    def static_step(self, t, dt, scale=None, key=None, still=False):
+        pb = self.pb
+        fext, ref, trans = pb.loads.at(t, self.state["gc"], scale)
+        eps_n = self.eps
+
+        def residual(d):
+            trial = self._trial(d, None, eps_n, dt, False, still)
+            fint = trial[-1]
+            R = fint - fext
+            reference = max(np.linalg.norm(fext[pb.free]), np.linalg.norm(fint[pb.free]),
+                            np.linalg.norm(fint[pb.fixed]) if len(pb.fixed) else 0.0)
+            return R, trial, reference
+
+        def matrix(d, trial):
+            eps, rate = trial[0], trial[1]
+            D = pb.material.tangent(self.state, eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt)
+            return pb.model.stiffness(D)
+
+        d, trial = self._newton(self.d, residual, matrix, dt, key or ("static", dt, still))
+        self._commit(t, d, np.zeros_like(d), np.zeros_like(d), trial, fext, ref, trans, dt)
+
+    def static(self, duration, steps):
+        if not (duration > 0 and steps >= 1):
+            raise ValueError("a static analysis needs a positive duration and at least one step")
+        dt = duration / steps
+        self.fext, self._last_ref, self._last_trans = self.pb.loads.at(0.0, self.state["gc"])
+        self._record(0.0, np.zeros(self.pb.model.ndof))
+        for n in range(1, steps + 1):
+            self.static_step(n * dt, dt)
+            self._tell(n, steps, n * dt)
+        return self
+
+    def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False):
+        pb, model = self.pb, self.pb.model
+        if not (dt > 0 and steps >= 1 and beta > 0 and gamma >= 0):
+            raise ValueError("a dynamic analysis needs dt > 0, at least one step, beta > 0 and gamma >= 0")
+        a0, a1 = 1 / (beta * dt ** 2), gamma / (beta * dt)
+        free = pb.free
+        if release:  # held still under the loads, which are then taken away at t = 0
+            pre = 5
+            self._record(0.0, np.zeros(model.ndof))
+            for n in range(1, pre + 1):
+                self.static_step(0.0, dt, scale=n / pre, key=("preload", dt), still=True)
+            self.history.clear()
+            self.peak, self.baseline = None, None
+            self.work, self.losses = 0.0, {k: 0.0 for k in LOSSES}
+            self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
+            f0, self._last_ref, self._last_trans = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
+        else:
+            f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"])
+        self.fext = f0
+        fint0 = model.internal_force(self.stress)
+        self.a = np.zeros(model.ndof)
+        lu_m = spla.splu(model.M[free][:, free].tocsc())
+        self.a[free] = lu_m.solve((f0 - fint0)[free])
+        self._record(0.0, fint0)
+        self.lu = None
+        for n in range(1, steps + 1):
+            t = n * dt
+            if release:
+                fext, ref, trans = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
+            else:
+                fext, ref, trans = pb.loads.at(t, self.state["gc"])
+            dp = self.d + dt * self.v + (0.5 - beta) * dt ** 2 * self.a
+            vp = self.v + (1 - gamma) * dt * self.a
+            eps_n = self.eps
+
+            def residual(d):
+                acc = a0 * (d - dp)
+                vel = vp + a1 * (d - dp)
+                trial = self._trial(d, vel, eps_n, dt, gamma == 0.5)
+                fint = trial[-1]
+                inertia = model.M @ acc
+                R = inertia + fint - fext
+                reference = max(np.linalg.norm(fext[free]), np.linalg.norm(fint[free]),
+                                np.linalg.norm(inertia[free]), 1e-300)
+                if not np.any(fext) and not np.any(d) and not np.any(vel):
+                    reference = 0.0
+                return R, (trial, acc, vel), reference
+
+            def matrix(d, trial):
+                (eps, rate, *_), _, _ = trial
+                D = pb.material.tangent(self.state, eps_n, eps, rate, dt, a1)
+                return a0 * model.M + model.stiffness(D)
+
+            guess = dp + beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
+            d, packed = self._newton(guess, residual, matrix, dt, ("dynamic", dt, beta, gamma))
+            trial, acc, vel = packed
+            self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
+            self._tell(n, steps, t)
+        return self
+
+
+def solve(problem, analysis, monitor=None, progress=None):
+    """Run the analysis described by a dict: {"type": "static", "duration", "steps"} or
+    {"type": "dynamic", "dt", "steps", "beta", "gamma", "initial": "rest" | "release"}."""
+    started = clock.time()
+    run = Run(problem, analysis, monitor, progress)
+    if analysis["type"] == "static":
+        run.static(analysis["duration"], analysis["steps"])
+    elif analysis["type"] == "dynamic":
+        run.dynamic(analysis["dt"], analysis["steps"], analysis.get("beta", 0.25), analysis.get("gamma", 0.5),
+                    analysis.get("initial", "rest") == "release")
+    else:
+        raise ValueError(f"unknown analysis type {analysis['type']!r}")
+    run.seconds = clock.time() - started
+    return run
+
+
+# ==================================================================================================
+# Results: CSV, summary, plots, VTK
+# ==================================================================================================
+# Results of a run: a CSV of the history, a plain-text summary, PNG plots and VTK files
+# (ParaView opens result.vtk and peak.vtk as quadratic hexahedra, with displacement, von
+# Mises stress, Phi_c and Phi_k).
+
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
+
+
+def write_all(folder, config, problem, run):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "inputs.json").write_text(json.dumps(config, indent=2))
+    write_history(folder / "history.csv", run.history)
+    write_vtk(folder / "result.vtk", problem, run.d, run.fields(), f"t = {run.history[-1]['time']:.6g} s")
+    if run.peak is not None:
+        write_vtk(folder / "peak.vtk", problem, run.peak["d"], run.peak["fields"],
+                  f"largest monitor displacement, t = {run.peak['time']:.6g} s")
+    text = summary(config, problem, run)
+    (folder / "summary.txt").write_text(text)
+    plots = []
+    try:
+        plots = plot_all(folder, problem, run)
+    except ImportError:  # matplotlib is optional
+        pass
+    return text, plots
+
+
+def write_history(path, history):
+    keys = list(dict.fromkeys(k for row in history for k in row))
+    with open(path, "w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=keys)
+        writer.writeheader()
+        writer.writerows(history)
+
+
+def write_vtk(path, problem, d, fields, title):
+    mesh = problem.mesh
+    u = d.reshape(-1, 3)
+    lines = ["# vtk DataFile Version 3.0", f"UMT beam: {title}", "ASCII", "DATASET UNSTRUCTURED_GRID",
+             f"POINTS {len(mesh.nodes)} double"]
+    lines += [f"{x:.9g} {y:.9g} {z:.9g}" for x, y, z in mesh.nodes]
+    lines.append(f"CELLS {len(mesh.elements)} {21 * len(mesh.elements)}")
+    lines += ["20 " + " ".join(map(str, e)) for e in mesh.elements]
+    lines.append(f"CELL_TYPES {len(mesh.elements)}")
+    lines += ["25"] * len(mesh.elements)
+    lines += [f"POINT_DATA {len(mesh.nodes)}", "VECTORS displacement double"]
+    lines += [f"{a:.9g} {b:.9g} {c:.9g}" for a, b, c in u]
+    lines.append(f"CELL_DATA {len(mesh.elements)}")
+    for name, values in fields.items():
+        lines += [f"SCALARS {name} double 1", "LOOKUP_TABLE default"]
+        lines += [f"{v:.9g}" for v in values]
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+def _fmt(value, unit=""):
+    return f"{value:.4g} {unit}".strip()
+
+
+def summary(config, problem, run):
+    pb, h = problem, run.history
+    last = h[-1]
+    props = pb.props
+    p = pb.params
+    lines = ["UMT 3-D beam analysis (Galerkin, 20-node hexahedra, 27 Gauss points)", ""]
+    g = config["geometry"]
+    lines += ["Geometry",
+              f"  length {_fmt(g['length'], 'm')}, section {pb.mesh.section.name}",
+              f"  area {_fmt(props['area'], 'm^2')}, I_z {_fmt(props['I_z'], 'm^4')}, "
+              f"I_y {_fmt(props['I_y'], 'm^4')}, polar {_fmt(props['polar'], 'm^4')}",
+              f"  the section was moved by (y, z) = ({pb.mesh.section.shift[0]:.6g}, {pb.mesh.section.shift[1]:.6g}) m "
+              "so that its centroid lies on the beam axis",
+              f"  mesh: {len(pb.mesh.elements)} elements, {len(pb.mesh.nodes)} nodes, {pb.model.ndof} unknowns, "
+              f"{len(pb.mesh.section.quads)} cells across the section, {len(pb.mesh.stations) - 1} along the length",
+              ""]
+    lines += ["Material (all values as entered)",
+              f"  E0 {_fmt(p.E0, 'Pa')}, nu {p.nu}, rho0 {_fmt(p.rho0, 'kg/m^3')}, T {_fmt(p.temperature, 'K')}, "
+              f"T_ref {_fmt(p.T_ref, 'K')}, M_s {_fmt(p.molar_mass, 'kg/mol')}",
+              f"  mu0 {_fmt(p.mu0, 'Pa')}, mu_b {_fmt(p.mu_b, 'Pa')}, K0 {_fmt(p.K0, 'Pa')}"]
+    for b in p.relaxation:
+        lines.append(f"  relaxation '{b.name}': mu {_fmt(b.strength, 'Pa')}, tau_ref {_fmt(b.tau_ref, 's')}, "
+                     f"H {_fmt(b.enthalpy, 'J/mol')}, q {b.exponent}")
+    for b in p.pinning:
+        lines.append(f"  pinning '{b.name}': G {_fmt(b.strength, 'Pa')}, r0 {_fmt(b.threshold, 'Pa')}, "
+                     f"Z {b.saturation:.4g}, q {b.exponent}")
+    m = p.micro
+    lines.append(f"  microplasticity: {'on' if m.enabled else 'off'}" + (
+        f", sigma_y {_fmt(m.yield_stress, 'Pa')}, H {_fmt(m.hardening, 'Pa')}, f_max {m.f_max}, a0 {m.seed}, "
+        f"{m.activation} activation" if m.enabled else ""))
+    lines += [f"  lattice viscosity {_fmt(p.eta_lattice, 'Pa s')}, eddy viscosity {_fmt(p.eta_eddy, 'Pa s')}, "
+              f"reaction power {_fmt(p.reaction_power, 'W/m^3')}",
+              f"  initial Phi_c {p.phi_c0}, initial Phi_k {p.phi_k0}", ""]
+    a = config["analysis"]
+    lines += ["Analysis", "  " + ", ".join(f"{k} {v}" for k, v in a.items()),
+              f"  {len(h) - 1} steps in {run.seconds:.1f} s, {run.newton_iterations} Newton iterations, "
+              f"{run.factorizations} factorizations", ""]
+    lines += [f"Results at t = {last['time']:.6g} s"]
+    if "uy" in last:
+        monitor = pb.mesh.nodes[run.monitor]
+        lines.append(f"  monitor node at ({monitor[0]:.4g}, {monitor[1]:.4g}, {monitor[2]:.4g}) m: "
+                     f"u = ({last['ux']:.4e}, {last['uy']:.4e}, {last['uz']:.4e}) m")
+        if run.peak is not None:
+            lines.append(f"  largest monitor displacement {run.peak['size']:.4e} m at t = {run.peak['time']:.6g} s")
+    for i, s in enumerate(pb.supports):
+        lines.append(f"  support {i + 1} ({s['type']} at x = {s['x']} m): reaction "
+                     f"({last[f'support{i + 1}_Fx']:.4e}, {last[f'support{i + 1}_Fy']:.4e}, "
+                     f"{last[f'support{i + 1}_Fz']:.4e}) N")
+    lines += [f"  largest von Mises stress {_fmt(last['von_mises_max'] / 1e6, 'MPa')} (at a Gauss point)",
+              f"  Phi_c: largest {last['phi_c_max']:.4e}, volume mean {last['phi_c_mean']:.4e}",
+              f"  Phi_k: largest {last['phi_k_max']:.4e}, volume mean {last['phi_k_mean']:.4e}",
+              f"  physical entropy generated {_fmt(last['entropy_generated'], 'J/K')}", ""]
+    lines += ["Energy balance, spec Eq. (18)",
+              f"  kinetic {_fmt(last['kinetic'], 'J')}, stored {_fmt(last['stored'], 'J')}, "
+              f"external work {_fmt(last['work'], 'J')}, dissipated {_fmt(last['lost'], 'J')}"]
+    for k in ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release"):
+        if last[f"loss_{k}"]:
+            lines.append(f"    {k}: {_fmt(last[f'loss_{k}'], 'J')}")
+    scale = max(abs(last["work"]), last["stored"] + last["kinetic"], last["lost"], 1e-300)
+    worst = max(abs(r["energy_defect"]) for r in h)
+    lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play)"]
+    if any(r.get(f"J_ref_{c}") for r in h for c in "xyz"):
+        lines += ["", "Reference impulse channels, spec Eq. (3)",
+                  f"  J_ref = ({last['J_ref_x']:.4e}, {last['J_ref_y']:.4e}, {last['J_ref_z']:.4e}) N s, "
+                  f"transmitted gc J_ref = ({last['J_tr_x']:.4e}, {last['J_tr_y']:.4e}, {last['J_tr_z']:.4e}) N s"]
+    lines += ["", "Files: history.csv (every step), result.vtk and peak.vtk (ParaView), plots/*.png, "
+              "inputs.json (rerun with: python umt_beam.py --input inputs.json)"]
+    return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------ plots
+
+def _style(ax, xlabel, ylabel):
+    ax.set_xlabel(xlabel, color=MUTED)
+    ax.set_ylabel(ylabel, color=MUTED)
+    ax.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#bbbbbb")
+    ax.tick_params(colors=MUTED)
+
+
+def _lines(ax, t, series, dashed=()):
+    """Draw named series in fixed slot order with a legend; up to four also get a label at their
+    line's end, unless two of those labels would sit on top of each other."""
+    ends = []
+    for i, (name, values) in enumerate(series):
+        values = np.asarray(values, float)
+        ax.plot(t, values, color=SERIES[i % len(SERIES)], linewidth=2, label=name,
+                linestyle="--" if name in dashed else "-")
+        ends.append((name, values[-1]))
+    if len(series) > 1:
+        ax.legend(frameon=False, labelcolor=TEXT)
+        lo, hi = ax.get_ylim()
+        heights = sorted(v for _, v in ends)
+        apart = all(b - a > 0.06 * (hi - lo) for a, b in zip(heights[:-1], heights[1:]))
+        if len(series) <= 4 and apart:
+            for name, value in ends:
+                ax.annotate(name, (t[-1], value), xytext=(4, 0), textcoords="offset points", va="center",
+                            color=TEXT, fontsize=8, annotation_clip=False)
+
+
+def plot_all(folder, problem, run):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    out = Path(folder) / "plots"
+    out.mkdir(exist_ok=True)
+    h = run.history
+    t = np.array([r["time"] for r in h])
+    files = []
+
+    def save(fig, name):
+        fig.tight_layout()
+        path = out / name
+        fig.savefig(path, dpi=150)
+        plt.close(fig)
+        files.append(path)
+
+    if "uy" in h[0]:
+        fig, ax = plt.subplots(figsize=(7, 4))
+        _lines(ax, t, [(f"u{c}", 1e3 * np.array([r[f"u{c}"] for r in h])) for c in "xyz"])
+        node = problem.mesh.nodes[run.monitor]
+        ax.set_title(f"Displacement of the node at x = {node[0]:.3g} m, y = {node[1]:.3g} m, z = {node[2]:.3g} m",
+                     color=TEXT, loc="left", fontsize=10)
+        _style(ax, "time (s)", "displacement (mm)")
+        save(fig, "displacement.png")
+
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(7, 6), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
+    energies = [("kinetic", [r["kinetic"] for r in h]), ("stored", [r["stored"] for r in h]),
+                ("external work", [r["work"] for r in h]), ("dissipated", [r["lost"] for r in h])]
+    # a series that is zero throughout (kinetic energy in a static run) is left out; external work is
+    # dashed because, with little loss, it lies on top of the stored energy
+    _lines(top, t, [(n, v) for n, v in energies if np.any(np.asarray(v) != 0)], dashed=("external work",))
+    top.set_title("Energy (spec Eq. 18)", color=TEXT, loc="left", fontsize=10)
+    _style(top, "", "energy (J)")
+    bottom.plot(t, [r["energy_defect"] for r in h], color=SERIES[6], linewidth=2)
+    bottom.set_title("imbalance: kinetic + stored change - work + dissipated", color=MUTED, loc="left", fontsize=9)
+    _style(bottom, "time (s)", "J")
+    save(fig, "energy.png")
+
+    losses = [(k, [r[f"loss_{k}"] for r in h]) for k in ("relaxation", "pinning", "microplastic", "lattice",
+                                                         "eddy", "release") if h[-1][f"loss_{k}"] > 0]
+    if losses:
+        fig, ax = plt.subplots(figsize=(7, 4))
+        _lines(ax, t, losses)
+        ax.set_title("Energy dissipated, by mechanism (cumulative)", color=TEXT, loc="left", fontsize=10)
+        _style(ax, "time (s)", "energy (J)")
+        save(fig, "losses.png")
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4))
+    _lines(left, t, [("largest", [r["phi_c_max"] for r in h]), ("volume mean", [r["phi_c_mean"] for r in h])])
+    left.set_title("Impulse index Phi_c", color=TEXT, loc="left", fontsize=10)
+    _style(left, "time (s)", "Phi_c")
+    _lines(right, t, [("largest", [r["phi_k_max"] for r in h]), ("volume mean", [r["phi_k_mean"] for r in h])])
+    right.set_title("Stiffness index Phi_k", color=TEXT, loc="left", fontsize=10)
+    _style(right, "time (s)", "Phi_k")
+    save(fig, "tsi.png")
+
+    if problem.supports:
+        fig, ax = plt.subplots(figsize=(7, 4))
+        series = []
+        for c in "xyz":
+            total = np.array([sum(r[f"support{i + 1}_F{c}"] for i in range(len(problem.supports))) for r in h])
+            if np.abs(total).max() > 0:
+                series.append((f"F{c}", total / 1e3))
+        _lines(ax, t, series or [("Fy", np.zeros_like(t))])
+        ax.set_title("Sum of the support reactions", color=TEXT, loc="left", fontsize=10)
+        _style(ax, "time (s)", "force (kN)")
+        save(fig, "reactions.png")
+
+    files.append(plot_section(out / "section.png", problem.mesh, plt))
+    files.append(plot_deformed(out / "deformed.png", problem, run, plt))
+    return files
+
+
+def plot_section(path, mesh, plt):
+    from matplotlib.collections import PolyCollection
+    s = mesh.section
+    fig, ax = plt.subplots(figsize=(5, 5))
+    polys = [s.points[q][:, ::-1] for q in s.quads]  # draw z across, y up
+    ax.add_collection(PolyCollection(polys, facecolors="#dceafa", edgecolors=SERIES[0], linewidths=0.6))
+    ax.plot([0], [0], marker="+", color=TEXT, markersize=12)
+    ax.set_aspect("equal")
+    ax.autoscale()
+    ax.set_title(f"Cross-section: {s.name}, {len(s.quads)} cells", color=TEXT, loc="left", fontsize=10)
+    ax.annotate("+ centroid (the beam axis)", (0.0, -0.13), xycoords="axes fraction", color=MUTED, fontsize=8)
+    _style(ax, "z (m)", "y (m)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def plot_deformed(path, problem, run, plt):
+    from matplotlib import cm, colors
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    mesh = problem.mesh
+    d = run.peak["d"] if run.peak is not None else run.d
+    fields = run.peak["fields"] if run.peak is not None else run.fields()
+    when = run.peak["time"] if run.peak is not None else run.history[-1]["time"]
+    u = d.reshape(-1, 3)
+    span = np.ptp(mesh.nodes, axis=0).max()
+    biggest = np.abs(u).max()
+    scale = 0.1 * span / biggest if biggest > 0 else 1.0
+    X = mesh.nodes + scale * u
+    corners = mesh.elements[:, :8]
+    faces = np.array([[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]])
+    every = corners[:, faces].reshape(-1, 4)
+    owner = np.repeat(np.arange(len(corners)), 6)
+    _, first, counts = np.unique(np.sort(every, axis=1), axis=0, return_index=True, return_counts=True)
+    outside = first[counts == 1]
+    vm = fields["von_mises"] / 1e6
+    norm = colors.Normalize(vmin=0, vmax=max(vm.max(), 1e-12))
+    cmap = plt.get_cmap("Blues")
+    fig = plt.figure(figsize=(9, 4.5))
+    ax = fig.add_subplot(projection="3d")
+    polys = X[every[outside]][..., [0, 2, 1]]  # x along, z across, y up
+    ax.add_collection3d(Poly3DCollection(polys, facecolors=cmap(norm(vm[owner[outside]])), edgecolors="#4a4a4a",
+                                         linewidths=0.15))
+    lo, hi = X.min(axis=0), X.max(axis=0)
+    pad = 0.02 * (hi - lo).max()
+    ax.set_xlim(lo[0] - pad, hi[0] + pad)
+    ax.set_ylim(lo[2] - pad, hi[2] + pad)
+    ax.set_zlim(lo[1] - pad, hi[1] + pad)
+    extent = hi - lo + 2 * pad
+    ax.set_box_aspect((extent[0], max(extent[2], 0.08 * extent[0]), max(extent[1], 0.08 * extent[0])))
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("z (m)", labelpad=8)
+    ax.set_zlabel("y (m)")
+    ax.set_yticks([round(lo[2], 3), round(hi[2], 3)])
+    ax.set_zticks([round(lo[1], 3), round(hi[1], 3)])
+    ax.view_init(elev=20, azim=-60)
+    bar = fig.colorbar(cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, shrink=0.7)
+    bar.set_label("von Mises stress, element mean (MPa)")
+    ax.set_title(f"Deformed shape at t = {when:.4g} s, displacements x {scale:.3g}", color=TEXT, fontsize=10)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+# ==================================================================================================
+# The terminal interface
+# ==================================================================================================
+# The terminal interface: it asks for every material parameter, the geometry of the beam,
+# its supports, its loads and the analysis, then solves and writes the results.
+#
+#     python -m umt_beam                      # asks for everything
+#     python -m umt_beam --input inputs.json  # reruns a saved set of answers without asking
+#     python -m umt_beam --defaults           # takes every default (a quick demonstration)
+#
+# Units are SI. A value may carry a prefixed unit: 200 GPa, 150 mm, 84.1 kJ/mol, 20 kN.
+
+PREFIXES = {
+    "Pa": {"Pa": 1, "kPa": 1e3, "MPa": 1e6, "GPa": 1e9},
+    "m": {"m": 1, "cm": 1e-2, "mm": 1e-3},
+    "s": {"s": 1, "ms": 1e-3, "us": 1e-6},
+    "N": {"N": 1, "kN": 1e3, "MN": 1e6},
+    "N/m": {"N/m": 1, "kN/m": 1e3},
+    "N m": {"N m": 1, "Nm": 1, "kN m": 1e3, "kNm": 1e3},
+    "Pa s": {"Pa s": 1, "MPa s": 1e6, "GPa s": 1e9},
+    "J/mol": {"J/mol": 1, "kJ/mol": 1e3},
+    "kg/m^3": {"kg/m^3": 1},
+    "K": {"K": 1},
+    "kg/mol": {"kg/mol": 1, "g/mol": 1e-3},
+    "W/m^3": {"W/m^3": 1},
+    "Hz": {"Hz": 1},
+    "m/s^2": {"m/s^2": 1},
+}
+
+
+class Prompter:
+    """Asks one question at a time; Enter takes the default shown in brackets."""
+
+    def __init__(self, ask=input, say=print, defaults=False):
+        self.ask, self.say, self.defaults = ask, say, defaults
+
+    def _raw(self, text, default):
+        shown = f"{text} [{default}]: "
+        if self.defaults:
+            self.say(shown + str(default))
+            return ""
+        return self.ask(shown).strip()
+
+    def number(self, text, default, unit="", low=None, high=None, integer=False, strict_low=False):
+        label = f"{text} ({unit})" if unit else text
+        while True:
+            raw = self._raw(label, _show(default, unit))
+            if raw == "":
+                value = default
+            else:
+                try:
+                    value = parse_number(raw, unit)
+                except ValueError as exc:
+                    self.say(f"  {exc}")
+                    continue
+            if integer:
+                if value != int(value):
+                    self.say("  enter a whole number")
+                    continue
+                value = int(value)
+            if low is not None and (value < low or (strict_low and value == low)):
+                self.say(f"  must be {'above' if strict_low else 'at least'} {low}")
+                if self.defaults:
+                    raise ValueError(f"default {default} for {text} is out of range")
+                continue
+            if high is not None and value > high:
+                self.say(f"  must be at most {high}")
+                continue
+            return value
+
+    def positive(self, text, default, unit=""):
+        return self.number(text, default, unit, low=0, strict_low=True)
+
+    def choice(self, text, options, default):
+        """options: list of (value, description); returns the chosen value."""
+        self.say(text)
+        for i, (value, description) in enumerate(options, 1):
+            self.say(f"  {i}. {description}")
+        number = {v: i for i, (v, _) in enumerate(options, 1)}[default]
+        while True:
+            raw = self._raw("  choose", number)
+            if raw == "":
+                return default
+            if raw.isdigit() and 1 <= int(raw) <= len(options):
+                return options[int(raw) - 1][0]
+            for value, description in options:
+                if raw.lower() == str(value).lower():
+                    return value
+            self.say(f"  enter a number from 1 to {len(options)}")
+
+    def yes(self, text, default=True):
+        while True:
+            raw = self._raw(text + " (y/n)", "y" if default else "n").lower()
+            if raw == "":
+                return default
+            if raw in ("y", "yes"):
+                return True
+            if raw in ("n", "no"):
+                return False
+            self.say("  answer y or n")
+
+    def text(self, text, default):
+        raw = self._raw(text, default)
+        return raw or default
+
+    def pair(self, text, default, unit="m"):
+        while True:
+            raw = self._raw(f"{text} y, z ({unit})", f"{default[0]}, {default[1]}")
+            if raw == "":
+                return list(default)
+            parts = [p for p in re.split(r"[,\s]+", raw) if p]
+            try:
+                if len(parts) != 2:
+                    raise ValueError("enter two numbers: y, z")
+                return [parse_number(parts[0], unit), parse_number(parts[1], unit)]
+            except ValueError as exc:
+                self.say(f"  {exc}")
+
+
+def _show(value, unit):
+    return f"{value:g}" if isinstance(value, (int, float)) else str(value)
+
+
+def parse_number(raw, unit=""):
+    """A number with an optional unit that has the expected dimension, e.g. '200 GPa'."""
+    match = re.fullmatch(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*?)\s*", raw)
+    if not match:
+        raise ValueError(f"{raw!r} is not a number")
+    value, suffix = float(match.group(1)), match.group(2)
+    if not suffix:
+        return value
+    table = PREFIXES.get(unit, {unit: 1} if unit else {})
+    for name, factor in table.items():
+        if suffix.replace(" ", "") == name.replace(" ", ""):
+            return value * factor
+    allowed = ", ".join(table) or "no unit"
+    raise ValueError(f"unit {suffix!r} not understood here; use {allowed}")
+
+
+# ------------------------------------------------------------------ the questions
+
+SECTION_CHOICES = [
+    ("rectangle", "solid rectangle"),
+    ("box", "hollow rectangle (box)"),
+    ("circle", "solid circle"),
+    ("tube", "circular hollow section (tube)"),
+    ("I", "I-section (doubly symmetric)"),
+    ("T", "T-section (flange on top)"),
+    ("channel", "channel (C)"),
+    ("angle", "angle (L)"),
+    ("custom", "any polygon you enter, with holes if you like"),
+]
+
+DIMENSIONS = {
+    "width": ("width (along z)", 0.1),
+    "depth": ("depth (along y)", 0.2),
+    "flange_width": ("flange width", 0.15),
+    "flange_thickness": ("flange thickness", 0.012),
+    "web_thickness": ("web thickness", 0.008),
+    "diameter": ("outside diameter", 0.1),
+    "thickness": ("wall thickness", 0.01),
+}
+
+
+def ask_geometry(q):
+    q.say("\n--- Geometry: x runs along the beam, y is up, z is sideways ---")
+    length = q.positive("Beam length", 2.0, "m")
+    kind = q.choice("Cross-section:", SECTION_CHOICES, "I")
+    spec = {"type": kind}
+    if kind == "custom":
+        n = q.number("Number of outline vertices", 4, integer=True, low=3)
+        defaults = [(0, 0), (0, 0.1), (0.2, 0.1), (0.2, 0.0)]
+        q.say("  enter the vertices in order around the outline")
+        spec["outline"] = [q.pair(f"  vertex {i + 1}", defaults[i] if i < len(defaults) else (0, 0)) for i in range(n)]
+        spec["holes"] = []
+        for h in range(q.number("Number of holes", 0, integer=True, low=0)):
+            m = q.number(f"  vertices of hole {h + 1}", 4, integer=True, low=3)
+            spec["holes"].append([q.pair(f"    vertex {i + 1}", (0, 0)) for i in range(m)])
+        thin = 0.25 * min(_extent(spec["outline"]))
+    else:
+        names = SHAPES[kind][1]
+        for name in names:
+            label, default = DIMENSIONS[name]
+            if kind == "angle" and name == "width":
+                label, default = "horizontal leg length (along z)", 0.1
+            if kind == "angle" and name == "depth":
+                label, default = "vertical leg length (along y)", 0.1
+            if kind == "box" and name == "flange_thickness":
+                label = "top and bottom wall thickness"
+            if kind == "box" and name == "web_thickness":
+                label = "side wall thickness"
+            if kind in ("I", "T", "channel") and name == "depth":
+                default = 0.3
+            spec[name] = q.positive(label, default, "m")
+        thin = _thinnest(kind, spec)
+    suggested = float(f"{thin:.2g}")
+    q.say("  (the section mesh uses elements about this size; walls thinner than it get one element across)")
+    spec["element_size"] = q.positive("Element size across the section", suggested, "m")
+    along = max(4, math.ceil(length / (2.5 * spec["element_size"])))
+    along = q.number("Elements along the length", min(along, 60), integer=True, low=1)
+    shape = build_section(spec)
+    props = shape.properties()
+    q.say(f"  section: {len(shape.quads)} cells, area {props['area']:.4g} m^2, I_z {props['I_z']:.4g} m^4, "
+          f"I_y {props['I_y']:.4g} m^4")
+    return {"length": length, "section": spec, "elements_along": along}
+
+
+def _extent(points):
+    import numpy as np
+    p = np.asarray(points, float)
+    return np.ptp(p, axis=0)
+
+
+def _thinnest(kind, spec):
+    if kind == "rectangle":
+        return min(spec["width"], spec["depth"]) / 4
+    if kind == "circle":
+        return spec["diameter"] / 8
+    if kind == "tube":
+        return max(spec["thickness"], spec["diameter"] / 16)
+    if kind == "angle":
+        return max(spec["thickness"], max(spec["depth"], spec["width"]) / 10)
+    walls = [spec[k] for k in ("flange_thickness", "web_thickness")]
+    return max(min(walls), spec["depth"] / 10)
+
+
+def ask_material(q):
+    q.say("\n--- Material: the ferritic-steel law of the JMPS manuscript ---")
+    q.say("  The defaults are the manuscript's illustrative benchmark (Table 3), not a fitted A36 card.")
+    bench = benchmark_parameters()
+    while True:
+        m = {}
+        m["E0"] = q.positive("Young's modulus E0", bench.E0, "Pa")
+        m["nu"] = q.number("Poisson's ratio nu0", bench.nu, low=-0.99, high=0.499)
+        m["rho0"] = q.positive("Density rho0", bench.rho0, "kg/m^3")
+        m["temperature"] = q.positive("Temperature T (uniform, constant)", bench.temperature, "K")
+        m["T_ref"] = q.positive("Reference temperature of the relaxation times", bench.T_ref, "K")
+        m["molar_mass"] = q.positive("Molar mass M_s", bench.molar_mass, "kg/mol")
+        m["phi_c0"] = q.number("Initial impulse index Phi_c", 0.0, low=0, high=0.999)
+        m["phi_k0"] = q.number("Initial stiffness index Phi_k", 0.0, low=0, high=0.999)
+        m["relaxation"] = []
+        n = q.number("Number of relaxation branches (Snoek C/N, dislocation drag, ...)", len(bench.relaxation),
+                     integer=True, low=0)
+        for i in range(n):
+            b = bench.relaxation[i] if i < len(bench.relaxation) else Relaxation(f"branch {i + 1}", 1e7, 0.1)
+            q.say(f"  relaxation branch {i + 1}")
+            m["relaxation"].append({
+                "name": q.text("    name", b.name),
+                "strength": q.positive("    strength mu_j", b.strength, "Pa"),
+                "tau_ref": q.positive("    relaxation time at T_ref", b.tau_ref, "s"),
+                "enthalpy": q.number("    activation enthalpy H_j", b.enthalpy, "J/mol", low=0),
+                "exponent": q.number("    exponent q_j in tau = ... gk^q", b.exponent, low=0),
+            })
+        m["pinning"] = []
+        n = q.number("Number of pinning branches (magnetic walls, dislocation breakaway, ...)", len(bench.pinning),
+                     integer=True, low=0)
+        for i in range(n):
+            b = bench.pinning[i] if i < len(bench.pinning) else Pinning(f"pinning {i + 1}", 1e9, 1e3, 1e-5)
+            q.say(f"  pinning branch {i + 1}")
+            m["pinning"].append({
+                "name": q.text("    name", b.name),
+                "strength": q.positive("    strength G_l", b.strength, "Pa"),
+                "threshold": q.number("    threshold r_l0", b.threshold, "Pa", low=0),
+                "saturation": q.positive("    saturation strain Z_l", b.saturation),
+                "exponent": q.number("    exponent q_l in r = r0 gk^q", b.exponent, low=0),
+            })
+        mp = bench.micro
+        micro = {"enabled": q.yes("Microplasticity (localized slip at active sites)?", True)}
+        if micro["enabled"]:
+            micro["yield_stress"] = q.positive("    microscopic yield stress sigma_y", mp.yield_stress, "Pa")
+            micro["hardening"] = q.number("    hardening H", mp.hardening, "Pa", low=0)
+            micro["f_max"] = q.number("    largest active fraction f_max", mp.f_max, low=0, high=0.999, strict_low=True)
+            micro["seed"] = q.number("    seed fraction a0", mp.seed, low=0, high=1, strict_low=True)
+            micro["activation"] = q.choice("    activation of new sites:", [
+                ("seeded", "seeded: f = f_max [a0 + (1 - a0) Phi_k]"), ("fixed", "fixed: f = f_max a0")], "seeded")
+        m["micro"] = micro
+        m["eta_lattice"] = q.number("Lattice viscosity eta_lat (Eq. 47)", 0.0, "Pa s", low=0)
+        m["eta_eddy"] = q.number("Eddy-current viscosity eta_eddy (Eq. 40)", 0.0, "Pa s", low=0)
+        m["reaction_power"] = q.number("Structural reaction power D_chi", 0.0, "W/m^3", low=0)
+        try:
+            parameters(m)
+            return m
+        except ValueError as exc:
+            q.say(f"\n  These parameters are not admissible: {exc}\n  Please enter the material again.")
+            if q.defaults:
+                raise
+
+
+def parameters(m):
+    micro = m["micro"]
+    return SteelParameters(
+        E0=m["E0"], nu=m["nu"], rho0=m["rho0"], temperature=m["temperature"], T_ref=m["T_ref"],
+        molar_mass=m["molar_mass"], phi_c0=m["phi_c0"], phi_k0=m["phi_k0"],
+        relaxation=[Relaxation(**b) for b in m["relaxation"]],
+        pinning=[Pinning(**b) for b in m["pinning"]],
+        micro=Microplastic(**micro) if micro.get("enabled") else Microplastic(enabled=False),
+        eta_lattice=m["eta_lattice"], eta_eddy=m["eta_eddy"], reaction_power=m["reaction_power"],
+    ).validate()
+
+
+SUPPORT_CHOICES = [
+    ("cantilever", "cantilever: fixed at x = 0, free at the far end"),
+    ("simple", "simply supported: pinned at x = 0, roller at x = L"),
+    ("fixed-fixed", "fixed at both ends"),
+    ("propped", "propped cantilever: fixed at x = 0, roller at x = L"),
+    ("custom", "supports where you choose"),
+    ("free", "no supports (free body; dynamic analysis only)"),
+]
+
+
+def ask_supports(q, length):
+    q.say("\n--- Supports ---")
+    q.say("  fixed: every displacement of the section held; pinned: y and z held over the section and x at its")
+    q.say("  centre, so the section turns freely; roller: y and z held, x free")
+    kind = q.choice("Supports:", SUPPORT_CHOICES, "cantilever")
+    preset = {"cantilever": [(0.0, "fixed")], "simple": [(0.0, "pinned"), (length, "roller")],
+              "fixed-fixed": [(0.0, "fixed"), (length, "fixed")], "propped": [(0.0, "fixed"), (length, "roller")],
+              "free": []}
+    if kind != "custom":
+        return kind, [{"x": x, "type": t} for x, t in preset[kind]]
+    out = []
+    for i in range(q.number("Number of supports", 2, integer=True, low=1)):
+        x = q.number(f"  support {i + 1} at x", 0.0 if i == 0 else length, "m", low=0, high=length)
+        t = q.choice(f"  support {i + 1} type:", [("fixed", "fixed"), ("pinned", "pinned"), ("roller", "roller")],
+                     "pinned" if i == 0 else "roller")
+        out.append({"x": x, "type": t})
+    return kind, out
+
+
+LOAD_CHOICES = [
+    ("point", "force at a section (Fx, Fy, Fz), through the centroid"),
+    ("line", "force per unit length over a stretch of the beam"),
+    ("moment", "moment at a section (Mx twists, My and Mz bend)"),
+    ("gravity", "the beam's own weight"),
+]
+
+TIME_CHOICES = [
+    ("constant", "constant: full value at every time"),
+    ("ramp", "ramp: rises linearly to full value at t_ramp, then holds"),
+    ("harmonic", "harmonic: sin(2 pi f t)"),
+    ("half_sine", "half-sine pulse of duration t_d (an impact)"),
+    ("triangle", "triangular pulse of duration t_d"),
+    ("rectangle", "rectangular pulse of duration t_d"),
+    ("table", "table of (time, factor) pairs"),
+]
+
+
+def ask_loads(q, length, support_kind):
+    q.say("\n--- Loads (each is multiplied by its time function) ---")
+    loads = []
+    tip = length if support_kind in ("cantilever", "free") else length / 2
+    for i in range(q.number("Number of loads", 1, integer=True, low=0)):
+        q.say(f"Load {i + 1}")
+        kind = q.choice("  kind:", LOAD_CHOICES, "point")
+        load = {"kind": kind}
+        if kind == "point":
+            load["x"] = q.number("    at x", tip, "m", low=0, high=length)
+            load["force"] = [q.number(f"    F{c}", -10000.0 if c == "y" else 0.0, "N") for c in "xyz"]
+        elif kind == "line":
+            load["x1"] = q.number("    from x1", 0.0, "m", low=0, high=length)
+            load["x2"] = q.number("    to x2", length, "m", low=load["x1"], high=length, strict_low=True)
+            load["force_per_length"] = [q.number(f"    q{c}", -5000.0 if c == "y" else 0.0, "N/m") for c in "xyz"]
+        elif kind == "moment":
+            load["x"] = q.number("    at x", tip, "m", low=0, high=length)
+            load["moment"] = [q.number(f"    M{c}", 0.0 if c != "z" else 1000.0, "N m") for c in "xyz"]
+        else:
+            load["g"] = q.positive("    gravitational acceleration", 9.81, "m/s^2")
+            load["direction"] = [0, -1, 0]
+        load["time"] = ask_time(q)
+        if kind != "gravity":
+            load["convention"] = q.choice("    impulse convention (spec Section 2):", [
+                ("physical", "physical: the transmitted traction itself"),
+                ("reference", "reference: transmits gc times this load (spec Eq. 3)")], "physical")
+        loads.append(load)
+    return loads
+
+
+def ask_time(q):
+    kind = q.choice("    time function:", TIME_CHOICES, "ramp")
+    spec = {"type": kind}
+    if kind == "ramp":
+        spec["t_ramp"] = q.number("      t_ramp", 0.5, "s", low=0)
+    elif kind == "harmonic":
+        spec["frequency"] = q.positive("      frequency f", 50.0, "Hz")
+    elif kind in ("half_sine", "triangle", "rectangle"):
+        spec["t_d"] = q.positive("      duration t_d", 1e-3, "s")
+    elif kind == "table":
+        n = q.number("      number of points", 3, integer=True, low=2)
+        spec["times"], spec["values"] = [], []
+        for i in range(n):
+            spec["times"].append(q.number(f"      time {i + 1}", float(i), "s",
+                                          low=spec["times"][-1] if spec["times"] else None,
+                                          strict_low=bool(spec["times"])))
+            spec["values"].append(q.number(f"      factor {i + 1}", 1.0 if i else 0.0))
+    return spec
+
+
+def ask_analysis(q, support_kind):
+    q.say("\n--- Analysis ---")
+    options = [("static", "static: loads stepped through time without inertia (relaxation still runs)"),
+               ("dynamic", "dynamic: implicit Newmark with the consistent mass")]
+    kind = q.choice("Analysis:", options, "dynamic" if support_kind == "free" else "static")
+    if kind == "static" and support_kind == "free":
+        q.say("  a free body has no static solution; using a dynamic analysis")
+        kind = "dynamic"
+    a = {"type": kind}
+    if kind == "static":
+        a["duration"] = q.positive("Duration", 1.0, "s")
+        a["steps"] = q.number("Number of steps", 10, integer=True, low=1)
+    else:
+        a["initial"] = q.choice("Initial condition:", [
+            ("rest", "at rest, unloaded"),
+            ("release", "held still under the loads, then released at t = 0 (free vibration)")], "rest")
+        a["dt"] = q.positive("Time step dt", 1e-4, "s")
+        a["steps"] = q.number("Number of steps", 200, integer=True, low=1)
+        a["beta"] = q.positive("Newmark beta", 0.25)
+        a["gamma"] = q.number("Newmark gamma (0.5 keeps second order)", 0.5, low=0.5)
+    a["tangent"] = q.choice("Tangent:", [
+        ("modified", "reuse the factorised tangent while it converges (fast)"),
+        ("full", "fresh consistent tangent at every iteration")], "modified")
+    a["tolerance"] = q.positive("Residual tolerance (relative)", 1e-8)
+    return a
+
+
+def ask_output(q, length, support_kind):
+    q.say("\n--- Output ---")
+    tip = length if support_kind in ("cantilever", "free") else length / 2
+    x = q.number("Monitor point x (its displacement is plotted over time)", tip, "m", low=0, high=length)
+    y = q.number("Monitor point y", 0.0, "m")
+    z = q.number("Monitor point z", 0.0, "m")
+    folder = q.text("Results folder", f"umt_beam_results/run-{datetime.datetime.now():%Y%m%d-%H%M%S}")
+    return {"monitor": [x, y, z], "folder": folder}
+
+
+def ask_everything(q):
+    q.say("UMT 3-D beam: Galerkin finite elements (20-node hexahedra) for a beam of any cross-section,")
+    q.say("with the ferritic-steel material law of the JMPS manuscript. SI units; Enter takes the default.")
+    geometry = ask_geometry(q)
+    material = ask_material(q)
+    support_kind, supports = ask_supports(q, geometry["length"])
+    loads = ask_loads(q, geometry["length"], support_kind)
+    analysis = ask_analysis(q, support_kind)
+    output = ask_output(q, geometry["length"], support_kind)
+    return {"geometry": geometry, "material": material, "supports": supports, "loads": loads,
+            "analysis": analysis, "output": output}
+
+
+# ------------------------------------------------------------------ building and running
+
+def build(config):
+    g = config["geometry"]
+    length = float(g["length"])
+    positions = [s["x"] for s in config["supports"]]
+    for load in config["loads"]:
+        positions += [load[k] for k in ("x", "x1", "x2") if k in load]
+    monitor = config.get("output", {}).get("monitor")
+    if monitor is not None:
+        positions.append(monitor[0])
+    shape = build_section(g["section"])
+    mesh = extrude(shape, stations(length, int(g["elements_along"]), positions))
+    return Problem(mesh, parameters(config["material"]), config["supports"], config["loads"])
+
+
+def run_config(config, say=print, write=True):
+    problem = build(config)
+    say(f"\nMesh: {len(problem.mesh.elements)} elements, {problem.model.ndof} unknowns, "
+        f"{problem.model.gauss_count} Gauss points. Solving...")
+    run = solve(problem, config["analysis"], config.get("output", {}).get("monitor"), say)
+    if not write:
+        return problem, run, None, []
+    text, plots = write_all(config["output"]["folder"], config, problem, run)
+    return problem, run, text, plots
+
+
+def main(argv=None, ask=input, say=print):
+    parser = argparse.ArgumentParser(prog="python umt_beam.py", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--input", help="rerun the answers saved in an inputs.json, without asking")
+    parser.add_argument("--defaults", action="store_true", help="take every default without asking")
+    parser.add_argument("--output", help="results folder (overrides the saved one)")
+    args = parser.parse_args(argv)
+    if args.input:
+        config = json.loads(Path(args.input).read_text())
+    else:
+        q = Prompter(ask, say, defaults=args.defaults)
+        config = ask_everything(q)
+        if not args.defaults and not q.yes("\nRun the analysis now?", True):
+            path = Path(config["output"]["folder"])
+            path.mkdir(parents=True, exist_ok=True)
+            (path / "inputs.json").write_text(json.dumps(config, indent=2))
+            say(f"Saved the answers to {path / 'inputs.json'}")
+            return 0
+    if args.output:
+        config["output"]["folder"] = args.output
+    try:
+        _, _, text, plots = run_config(config, say)
+    except (SolverError, ValueError) as exc:
+        say(f"\nThe analysis stopped: {exc}")
+        return 1
+    say("\n" + text)
+    say(f"Results are in {Path(config['output']['folder']).resolve()}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
