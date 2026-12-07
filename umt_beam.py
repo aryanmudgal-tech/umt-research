@@ -1215,20 +1215,25 @@ class Model:
             blocks[part] = np.einsum("cxi,cxj->cij", B.reshape(c, -1, 60), DB.reshape(c, -1, 60))
         return self.assemble(blocks)
 
-    def body_force(self, density, elements=None):
-        """int N^T b0 dV0 for a force per reference volume density (3,), over some elements."""
+    def body_force(self, density, elements=None, scale=None):
+        """int N^T b0 dV0 for a force per reference volume density (3,), over some elements; scale
+        (len(elements), q), if given, multiplies the density at each Gauss point."""
         elements = np.arange(len(self.w)) if elements is None else np.asarray(elements)
-        f = np.einsum("eq,qn,j->enj", self.w[elements], self.N, np.asarray(density, float)).reshape(-1, 60)
+        w = self.w[elements] if scale is None else self.w[elements] * scale
+        f = np.einsum("eq,qn,j->enj", w, self.N, np.asarray(density, float)).reshape(-1, 60)
         return np.bincount(self.edofs[elements].ravel(), weights=f.ravel(), minlength=self.ndof)
 
-    def section_force(self, k, traction):
-        """int N^T t dA over the section at station k; traction maps (y, z) points (p, 2) to (p, 3)."""
+    def section_force(self, k, traction, scale=None):
+        """int N^T t dA over the section at station k; traction maps (y, z) points (p, 2) to (p, 3);
+        scale (m, 9), if given, multiplies the traction at each cell's 3 x 3 quadrature points."""
         mesh = self.mesh
         xi, w = gauss_quad(3)
         N, dN = quad8(xi)
         coords = mesh.section_nodes[mesh.section_cells]  # (m, 8, 2)
         J = np.einsum("qnd,mnk->mqkd", dN, coords)
         dA = np.abs(np.linalg.det(J)) * w
+        if scale is not None:
+            dA = dA * scale
         yz = np.einsum("qn,mnk->mqk", N, coords)
         t = traction(yz.reshape(-1, 2)).reshape(yz.shape[:2] + (3,))
         f = np.einsum("mq,qn,mqj->mnj", dA, N, t)
@@ -1265,8 +1270,13 @@ class Model:
 #
 # Each load carries a time function and an impulse convention (spec Section 2). A
 # "physical" load is the transmitted traction itself. A "reference" load is a reference
-# impulse channel: it transmits t_phys = gc t_ref (spec Eq. 3), with gc the mean impulse
-# integrity of the elements it acts on, taken from the committed state of the step.
+# impulse channel: it transmits t_phys = gc t_ref at the transmitting point (spec Eq. 3), so
+# f = int N^T gc t_ref dA carries gc inside the integral: at each quadrature point of the
+# loaded face, gc extrapolated from the 27 Gauss values of the element behind it
+# (tri-quadratically, exact for any quadratic field; the mean of the two sides at an inner
+# station), and at each Gauss point for a line load. gc is the trial state's, re-evaluated at
+# every Newton iteration (spec Section 5); the tangent leaves out the load's derivative,
+# which slows convergence a little but does not change the converged answer.
 
 TIME_FUNCTIONS = {
     "constant": "full value at every time",
@@ -1319,6 +1329,12 @@ def check_time_function(spec):
             raise ValueError("a table needs at least two increasing times, each with a factor")
 
 
+_GAUSS3 = gauss_1d(3)[0]
+# the three Lagrange polynomials through the Gauss points, at the element faces s = -1 and +1
+_TO_FACE = {side: np.array([np.prod([(side - b) / (a - b) for b in _GAUSS3 if b != a]) for a in _GAUSS3])
+            for side in (-1, 1)}
+
+
 class LoadSet:
     """Unit nodal vectors of the loads, scaled by their time functions and conventions."""
 
@@ -1337,7 +1353,8 @@ class LoadSet:
             if kind == "point":
                 k = mesh.station_index(load["x"])
                 F = np.asarray(load["force"], float)
-                vector = model.section_force(k, lambda yz, F=F: np.tile(F / area, (len(yz), 1)))
+                traction = (lambda yz, F=F: np.tile(F / area, (len(yz), 1)))
+                vector = model.section_force(k, traction)
                 elements, resultant = mesh.elements_at_station(k), F
             elif kind == "moment":
                 k = mesh.station_index(load["x"])
@@ -1362,38 +1379,60 @@ class LoadSet:
                 elements = mesh.elements_between(x1, x2)
                 vector = model.body_force(q / area, elements)
                 resultant = q * (x2 - x1)
+                k, traction = None, q / area
             elif kind == "gravity":
                 direction = np.asarray(load.get("direction", [0, -1, 0]), float)
                 direction = direction / np.linalg.norm(direction)
                 elements = np.arange(len(mesh.elements))
                 vector = model.body_force(rho0 * load.get("g", 9.81) * direction, elements)
                 resultant = rho0 * load.get("g", 9.81) * direction * area * mesh.stations[-1]
-                convention = "physical"
+                convention, k, traction = "physical", None, None
             else:
                 raise ValueError(f"unknown load kind {kind!r}")
-            self.items.append({"load": load, "vector": vector, "elements": elements, "resultant": resultant,
-                               "convention": convention, "time": load.get("time", {"type": "constant"})})
+            self.items.append({"load": load, "kind": kind, "vector": vector, "elements": elements,
+                               "resultant": resultant, "convention": convention, "station": k,
+                               "traction": traction, "time": load.get("time", {"type": "constant"})})
+        self.has_reference = any(item["convention"] == "reference" for item in self.items)
 
-    def gc_of(self, item, gc_points):
-        """Mean impulse integrity of the elements a load acts on, from Gauss-point values."""
-        gc = self.model.element_average(gc_points)
-        w = self.model.w.sum(axis=1)
-        e = item["elements"]
-        return float((gc[e] * w[e]).sum() / w[e].sum())
+    def face_gc(self, k, gc_points):
+        """gc at the 3 x 3 quadrature points of every section cell at station k (m, 9)."""
+        model, mesh = self.model, self.model.mesh
+        m, last = len(mesh.section_cells), len(mesh.stations) - 1
+        g = gc_points.reshape(len(model.w), 3, 3, 3)  # [element, zeta (along x), eta, xi]
+        sides = []
+        if k < last:  # the element starting at station k: its face zeta = -1
+            sides.append(np.einsum("c,mcba->mba", _TO_FACE[-1], g[k * m:(k + 1) * m]))
+        if k > 0:  # the element ending at station k: its face zeta = +1
+            sides.append(np.einsum("c,mcba->mba", _TO_FACE[1], g[(k - 1) * m:k * m]))
+        return np.clip(np.mean(sides, axis=0).reshape(m, 9), 1e-12, 1.0)
 
-    def at(self, t, gc_points, scale=None):
-        """(f_ext,phys (ndof,), reference resultant (3,), transmitted resultant (3,)) at time t."""
+    def vector(self, item, gc_points):
+        """The load's nodal vector at full value, with gc at its transmitting points if a reference load."""
+        if item["convention"] != "reference":
+            return item["vector"]
+        if item["kind"] == "line":
+            e = item["elements"]
+            return self.model.body_force(item["traction"], e, gc_points.reshape(self.model.w.shape)[e])
+        k = item["station"]
+        return self.model.section_force(k, item["traction"], self.face_gc(k, gc_points))
+
+    def at(self, t, gc_points, scale=None, kinds=None):
+        """(f_ext,phys (ndof,), reference resultant (3,), transmitted resultant (3,)) at time t, with
+        gc_points the impulse integrity at the Gauss points of the state the load acts on; kinds,
+        if given, keeps only those kinds of load."""
         f = np.zeros(self.model.ndof)
         ref, trans = np.zeros(3), np.zeros(3)
         for item in self.items:
+            if kinds is not None and item["kind"] not in kinds:
+                continue
             factor = time_factor(item["time"], t) if scale is None else scale
             if factor == 0:
                 continue
-            g = self.gc_of(item, gc_points) if item["convention"] == "reference" else 1.0
-            f += g * factor * item["vector"]
+            vector = self.vector(item, gc_points)
+            f += factor * vector
             if item["convention"] == "reference":
                 ref += factor * item["resultant"]
-                trans += g * factor * item["resultant"]
+                trans += factor * vector.reshape(-1, 3).sum(axis=0)
         return f, ref, trans
 
 
@@ -1623,25 +1662,30 @@ class Run:
 
     # ------------------------------------------------------------------ analyses
 
+    def _load(self, t, trial_state, scale=None, kinds=None, fixed=None):
+        """The external load at time t, with a reference load's gc from the trial state."""
+        return fixed if fixed is not None else self.pb.loads.at(t, trial_state["gc"], scale, kinds)
+
     def static_step(self, t, dt, scale=None, key=None, still=False):
         pb = self.pb
-        fext, ref, trans = pb.loads.at(t, self.state["gc"], scale)
+        fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"], scale)
         eps_n = self.eps
 
         def residual(d):
             trial = self._trial(d, None, eps_n, dt, False, still)
-            fint = trial[-1]
+            load = self._load(t, trial[3], scale, fixed=fixed)
+            fint, fext = trial[-1], load[0]
             R = fint - fext
             reference = max(np.linalg.norm(fext[pb.free]), np.linalg.norm(fint[pb.free]),
                             np.linalg.norm(fint[pb.fixed]) if len(pb.fixed) else 0.0)
-            return R, trial, reference
+            return R, (trial, load), reference
 
-        def matrix(d, trial):
-            eps, rate = trial[0], trial[1]
+        def matrix(d, packed):
+            eps, rate = packed[0][0], packed[0][1]
             D = pb.material.tangent(self.state, eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt)
             return pb.model.stiffness(D)
 
-        d, trial = self._newton(self.d, residual, matrix, dt, key or ("static", dt, still))
+        d, (trial, (fext, ref, trans)) = self._newton(self.d, residual, matrix, dt, key or ("static", dt, still))
         self._commit(t, d, np.zeros_like(d), np.zeros_like(d), trial, fext, ref, trans, dt)
 
     def static(self, duration, steps):
@@ -1683,9 +1727,9 @@ class Run:
         for n in range(1, steps + 1):
             t = n * dt
             if release:
-                fext, ref, trans = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
+                fixed = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
             else:
-                fext, ref, trans = pb.loads.at(t, self.state["gc"])
+                fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"])
             dp = self.d + dt * self.v + (0.5 - beta) * dt ** 2 * self.a
             vp = self.v + (1 - gamma) * dt * self.a
             eps_n = self.eps
@@ -1694,23 +1738,24 @@ class Run:
                 acc = a0 * (d - dp)
                 vel = vp + a1 * (d - dp)
                 trial = self._trial(d, vel, eps_n, dt, gamma == 0.5)
-                fint = trial[-1]
+                load = self._load(t, trial[3], fixed=fixed)
+                fint, fext = trial[-1], load[0]
                 inertia = model.M @ acc
                 R = inertia + fint - fext
                 reference = max(np.linalg.norm(fext[free]), np.linalg.norm(fint[free]),
                                 np.linalg.norm(inertia[free]), 1e-300)
                 if not np.any(fext) and not np.any(d) and not np.any(vel):
                     reference = 0.0
-                return R, (trial, acc, vel), reference
+                return R, (trial, acc, vel, load), reference
 
-            def matrix(d, trial):
-                (eps, rate, *_), _, _ = trial
+            def matrix(d, packed):
+                (eps, rate, *_), *_ = packed
                 D = pb.material.tangent(self.state, eps_n, eps, rate, dt, a1)
                 return a0 * model.M + model.stiffness(D)
 
             guess = dp + beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
             d, packed = self._newton(guess, residual, matrix, dt, ("dynamic", dt, beta, gamma))
-            trial, acc, vel = packed
+            trial, acc, vel, (fext, ref, trans) = packed
             self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
             self._tell(n, steps, t)
         return self

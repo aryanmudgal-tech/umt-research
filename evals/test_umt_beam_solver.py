@@ -147,3 +147,39 @@ def test_viscous_heat_beyond_the_newmark_work_is_reported_and_the_balance_still_
         assert abs(last["energy_defect"]) < 1e-8 * last["work"]
     share = [r.history[-1]["viscous_heat_beyond_work"] / r.history[-1]["loss_lattice"] for r in (coarse, fine)]
     assert share[1] < share[0] / 10  # second order: four times finer, about sixteen times smaller
+
+
+def test_reference_traction_carries_the_local_gc_inside_the_face_integral():
+    """The review's unit cube: gc = 0.4 + 0.2x + 0.2y and a 100 N/m^2 axial reference traction on
+    x = 1 transmit 60 + 20y: Fx = 60 N and Mz = -5/3 N m about the face centre (a volume-mean gc
+    scaling the whole vector gave 50 N and no moment)."""
+    mesh = extrude(section.rectangle(1.0, 1.0, 0.5), np.array([0.0, 0.5, 1.0]))
+    loads = [{"kind": "point", "x": 1.0, "force": [100.0, 0, 0], "convention": "reference"},
+             {"kind": "point", "x": 0.5, "force": [100.0, 0, 0], "convention": "reference"},
+             {"kind": "line", "x1": 0.0, "x2": 1.0, "force_per_length": [100.0, 0, 0], "convention": "reference"}]
+    pb = Problem(mesh, SteelParameters(**ELASTIC), [], loads)
+    X = pb.model.points.reshape(-1, 3)
+    gc = 0.4 + 0.2 * X[:, 0] + 0.2 * X[:, 1]
+    nodes = mesh.nodes
+    for item, force, moment in zip(pb.loads.items, (60.0, 50.0, 50.0), (-5 / 3, -5 / 3, None)):
+        f = pb.loads.vector(item, gc).reshape(-1, 3)
+        assert math.isclose(f[:, 0].sum(), force, rel_tol=1e-12)
+        if moment is not None:  # Mz = sum (x fy - y fx) about the face centre
+            assert math.isclose(-(nodes[:, 1] * f[:, 0]).sum(), moment, rel_tol=1e-12)
+    total, ref, trans = pb.loads.at(0.0, gc)
+    assert np.allclose(ref, [300.0, 0, 0]) and math.isclose(trans[0], 160.0, rel_tol=1e-12)
+
+
+def test_reference_load_uses_the_converged_state_not_the_last_committed_one():
+    """An amplified evolving state (a strong relaxation branch, a large alpha) drops gc by about a
+    tenth per step: the converged load must be the one the converged state transmits."""
+    params = SteelParameters(relaxation=[Relaxation("one", 20e9, 0.05)], micro=Microplastic(enabled=False),
+                             temperature=1.0, T_ref=1.0, molar_mass=60.0)
+    loads = [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0], "convention": "reference",
+              "time": {"type": "ramp", "t_ramp": 1.0}}]
+    pb = Problem(bar(1.0, 4), params, [{"x": 0.0, "type": "fixed"}], loads)
+    run = solve(pb, {"type": "static", "duration": 1.0, "steps": 4})
+    assert run.history[-1]["phi_c_max"] > 0.1
+    now = pb.loads.at(1.0, run.state["gc"])[0]
+    assert np.allclose(run.fext, now, rtol=0, atol=1e-9 * np.abs(now).max())
+    assert math.isclose(-run.history[-1]["support1_Fx"], now[0::3].sum(), rel_tol=1e-7)
