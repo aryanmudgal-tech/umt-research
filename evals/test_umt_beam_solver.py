@@ -225,3 +225,17 @@ def test_the_beams_own_weight_stays_on_after_the_release():
     sag = np.array([r["uy"] for r in run.history])
     assert sag[0] < 0
     assert np.abs(sag - sag[0]).max() < 1e-6 * abs(sag[0])  # nothing was removed, so nothing moves
+
+
+def test_a_slender_flexible_beam_converges_to_rounding():
+    """A 1 mm square cantilever 0.195 m long, released: rounding keeps the residual near 1e-9 N
+    against forces of 1e-4 N, above 1e-8 of them, while the Newton correction falls to 1e-17 m on
+    displacements of 1e-3 m. That is converged, not a failure to converge."""
+    h, length = 1e-3, 0.195
+    mesh = extrude(section.rectangle(h, h, h / 4), stations(length, 10))
+    pb = Problem(mesh, SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}],
+                 [{"kind": "point", "x": length, "force": [0, -1e-3, 0]}])
+    run = solve(pb, {"type": "dynamic", "dt": 1e-3, "steps": 5, "initial": "release"}, monitor=(length, 0, 0))
+    first = run.history[0]
+    assert abs(run.history[-1]["energy_defect"]) < 1e-8 * first["stored"]
+    assert run.history[-1]["uy"] > first["uy"]  # it swings back up

@@ -1821,6 +1821,11 @@ class Run:
                 previous = norm
                 x = d[free]
                 f = -self.lu.solve(R[free])
+                if np.linalg.norm(f) <= 1e-12 * np.linalg.norm(x):
+                    # converged to rounding: in a slender, flexible body the residual can rest above
+                    # tol * reference at machine precision (eps |K| |d| against small forces)
+                    self.newton_iterations += it
+                    return d, trial
                 xs.append(x.copy())
                 fs.append(f)
                 if depth and len(fs) > 1:
