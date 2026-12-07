@@ -183,3 +183,21 @@ def test_reference_load_uses_the_converged_state_not_the_last_committed_one():
     now = pb.loads.at(1.0, run.state["gc"])[0]
     assert np.allclose(run.fext, now, rtol=0, atol=1e-9 * np.abs(now).max())
     assert math.isclose(-run.history[-1]["support1_Fx"], now[0::3].sum(), rel_tol=1e-7)
+
+
+def test_impulse_audit_of_spec_eq_16():
+    """Nodal impulse against the Newmark quadrature of the forces, and the point momentum identity
+    with pi0 = rho0 N d' / gc, while Phi_c evolves."""
+    run = kicked(phi_c0=0.2, params=benchmark_parameters(), steps=30)
+    rows = run.history[1:]
+    assert all(r["impulse_audit_nodes"] < 1e-6 for r in rows)  # set by the Newton tolerance
+    assert all(r["impulse_audit_identity"] < 1e-12 for r in rows)  # exact algebra
+    assert all(r["impulse_audit_momentum"] < 1e-12 for r in rows)  # consistent mass
+    assert rows[-1]["phi_c_max"] > 0.2
+    assert "Impulse audit, spec Eq. (16)" in section_summary(run)
+
+
+def section_summary(run):
+    from umt_beam import summary
+    config = {"geometry": {"length": 1.0}, "analysis": {"type": "dynamic"}}
+    return summary(config, run.pb, run)

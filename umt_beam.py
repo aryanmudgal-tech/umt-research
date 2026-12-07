@@ -1249,6 +1249,10 @@ class Model:
     def volume_integral(self, values):
         return float((values.reshape(self.w.shape) * self.w).sum())
 
+    def at_gauss(self, d):
+        """A nodal vector field (ndof,) interpolated to every Gauss point (e*q, 3)."""
+        return np.einsum("qa,eai->eqi", self.N, d[self.edofs].reshape(-1, 20, 3)).reshape(-1, 3)
+
     def volume_mean(self, values):
         """sum_q w_q v_q / sum_q w_q over the whole mesh, w_q the Jacobian-weighted quadrature volumes."""
         return self.volume_integral(values) / float(self.w.sum())
@@ -1521,6 +1525,7 @@ class Run:
         self.newton_iterations = 0
         self.factorizations = 0
         self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
+        self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
         self.history = []
         self.peak = None
 
@@ -1631,6 +1636,7 @@ class Run:
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "von_mises_max": float(von_mises(self.stress).max()),
             **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
+            **(self.audit or {}),
             "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],
             "J_ref_x": self.J_ref[0], "J_ref_y": self.J_ref[1], "J_ref_z": self.J_ref[2],
             "J_tr_x": self.J_tr[0], "J_tr_y": self.J_tr[1], "J_tr_z": self.J_tr[2],
@@ -1659,6 +1665,35 @@ class Run:
     def _tell(self, step, steps, t):
         if self.progress and (step == steps or step % max(1, steps // 10) == 0):
             self.progress(f"  step {step}/{steps}, t = {t:.6g} s")
+
+    def _impulse_audit(self, v1, fext1, fint1, gc1, dt, gamma):
+        """Spec Eq. (16) over the step just solved, before it is committed.
+
+        Nodes: Delta(M d') against the Newmark quadrature dt [(1 - gamma) F_n + gamma F_n+1] of
+        F = f_ext - f_int on the free dofs (the support reactions balance the constrained ones),
+        relative to the step's impulse. Points: pi0_q = rho0 N_q d' / gc_q at both ends of the
+        step, the identity Delta(gc pi0) = mean(gc) Delta(pi0) - mean(pi0) Delta(Phi_c), and the
+        volume integral of gc pi0 against the nodal momentum sum M d'."""
+        pb, model = self.pb, self.pb.model
+        free = pb.free
+        F1 = (fext1 - fint1)[free]
+        dh = (model.M @ (v1 - self.v))[free]
+        quad = dt * ((1 - gamma) * self._F + gamma * F1)
+        size = max(np.linalg.norm(dh), np.linalg.norm(quad))
+        nodal = float(np.linalg.norm(dh - quad) / size) if size > 0 else 0.0
+        self._F = F1
+        rho, gc0 = pb.params.rho0, self.state["gc"]
+        pi0, pi1 = rho * model.at_gauss(self.v) / gc0[:, None], rho * model.at_gauss(v1) / gc1[:, None]
+        change = gc1[:, None] * pi1 - gc0[:, None] * pi0
+        product = 0.5 * (gc0 + gc1)[:, None] * (pi1 - pi0) - 0.5 * (pi0 + pi1) * (gc0 - gc1)[:, None]
+        size = max(np.abs(gc1[:, None] * pi1).max(), np.abs(gc0[:, None] * pi0).max())
+        identity = float(np.abs(change - product).max() / size) if size > 0 else 0.0
+        points = (model.w.reshape(-1, 1) * gc1[:, None] * pi1).sum(axis=0)
+        nodes = (model.M @ v1).reshape(-1, 3).sum(axis=0)
+        size = max(np.linalg.norm(nodes), np.linalg.norm(points))
+        integral = float(np.linalg.norm(points - nodes) / size) if size > 0 else 0.0
+        self.audit = {"impulse_audit_nodes": nodal, "impulse_audit_identity": identity,
+                      "impulse_audit_momentum": integral}
 
     # ------------------------------------------------------------------ analyses
 
@@ -1722,6 +1757,7 @@ class Run:
         self.a = np.zeros(model.ndof)
         lu_m = spla.splu(model.M[free][:, free].tocsc())
         self.a[free] = lu_m.solve((f0 - fint0)[free])
+        self._F = (f0 - fint0)[free]  # f_ext - f_int at the start of the step, for the impulse audit
         self._record(0.0, fint0)
         self.lu = None
         for n in range(1, steps + 1):
@@ -1756,6 +1792,7 @@ class Run:
             guess = dp + beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
             d, packed = self._newton(guess, residual, matrix, dt, ("dynamic", dt, beta, gamma))
             trial, acc, vel, (fext, ref, trans) = packed
+            self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
             self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
             self._tell(n, steps, t)
         return self
@@ -1910,6 +1947,15 @@ def summary(config, problem, run):
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
                   "(at most 1: every point admissible)"]
+    audits = [r for r in h if "impulse_audit_nodes" in r]
+    if audits:
+        worst = {k: max(r[k] for r in audits) for k in audits[0] if k.startswith("impulse_audit")}
+        lines += ["", "Impulse audit, spec Eq. (16), largest over the run",
+                  f"  nodes: Delta(M d') against the Newmark quadrature of f_ext - f_int on the free dofs "
+                  f"{worst['impulse_audit_nodes']:.2e} of the step's impulse (support reactions balance the rest)",
+                  f"  points: Delta(gc pi0) = mean(gc) Delta(pi0) - mean(pi0) Delta(Phi_c) to "
+                  f"{worst['impulse_audit_identity']:.2e}, with pi0 = rho0 N d' / gc at each Gauss point; "
+                  f"int gc pi0 dV0 against the nodal momentum {worst['impulse_audit_momentum']:.2e}"]
     if any(r.get(f"J_ref_{c}") for r in h for c in "xyz"):
         lines += ["", "Reference impulse channels, spec Eq. (3)",
                   f"  J_ref = ({last['J_ref_x']:.4e}, {last['J_ref_y']:.4e}, {last['J_ref_z']:.4e}) N s, "
