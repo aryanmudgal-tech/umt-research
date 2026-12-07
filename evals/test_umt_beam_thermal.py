@@ -155,10 +155,60 @@ def test_the_written_results_carry_the_temperature(tmp_path):
     for words in ("temperature field: on", "temperature field solved", "convect with h = 10 W/(m^2 K)",
                   "Heat balance, spec Eq. (27)", "thermoelastic exchange", "temperature: lowest"):
         assert words in text, words
-    assert "isothermal" not in text
+    assert "isothermal" not in text and "times longer than the section cells" not in text  # about 5 times
     assert "SCALARS temperature" in (out / "result.vtk").read_text()
     assert (out / "plots" / "temperature.png").exists()
     with open(out / "history.csv") as handle:
         last = list(csv.DictReader(handle))[-1]
     assert float(last["T_min"]) < 298.0  # the bending beam cools where it is stretched
     assert abs(float(last["heat_defect"])) < 1e-9 * abs(float(last["heat_generated"]))
+
+
+def zener(params, depth, omega):
+    """Zener's thermoelastic loss of a slender beam of the given depth (Lifshitz and Roukes give
+    the same in closed form): Delta sum over odd n of 96 / (pi^4 n^4) w tau_n / (1 + (w tau_n)^2),
+    Delta = E alpha^2 T0 / (rho c), tau_n = depth^2 / (n^2 pi^2 kappa)."""
+    th = params.thermal
+    rho_c = params.rho0 * th.specific_heat
+    delta = params.E0 * th.expansion ** 2 * params.temperature / rho_c
+    kappa = th.conductivity / rho_c
+    total = 0.0
+    for n in range(1, 400, 2):
+        wt = omega * depth ** 2 / (n * n * math.pi ** 2 * kappa)
+        total += 96 / (math.pi ** 4 * n ** 4) * wt / (1 + wt * wt)
+    return delta * total
+
+
+def test_bending_loses_zeners_thermoelastic_damping():
+    """A cantilever 40 times as long as deep, on near-cubic elements, under a slow sinusoidal tip
+    load: the work per cycle is 2 pi Q^-1 times the peak stored energy, with Zener's Q^-1, at the
+    peak of his curve and off it. The clamped end, which is not in uniaxial stress, adds about 1 %;
+    elements much longer than the section cells overstate the loss (20 % at 50 times longer)."""
+    params = elastic()
+    depth, cells, cycles, per = 1e-3, 2, 3, 40
+    length = 40 * depth
+    mesh = extrude(section.rectangle(depth, depth, depth / cells), stations(length, 40))
+    rho_c = params.rho0 * params.thermal.specific_heat
+    tau = depth ** 2 / (math.pi ** 2 * params.thermal.conductivity / rho_c)
+    for omega_tau in (1.0, 3.0):
+        frequency = omega_tau / (2 * math.pi * tau)
+        loads = [{"kind": "point", "x": length, "force": [0, -1e-2, 0],
+                  "time": {"type": "harmonic", "frequency": frequency}}]
+        pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+        h = solve(pb, {"type": "static", "duration": cycles / frequency, "steps": per * cycles}).history
+        lost = h[-1]["work"] - h[-1 - per]["work"]  # the last cycle, past the start
+        assert math.isclose(lost, h[-1]["thermoelastic_exchange"] - h[-1 - per]["thermoelastic_exchange"],
+                            rel_tol=1e-6)
+        q = lost / (2 * math.pi * max(r["stored"] for r in h[-1 - per:]))
+        assert math.isclose(q, zener(params, depth, 2 * math.pi * frequency), rel_tol=0.03), (omega_tau, q)
+
+
+def test_elongated_elements_are_named_in_the_summary():
+    from umt_beam import element_aspect, summary
+    mesh = extrude(section.rectangle(0.01, 0.01, 0.005), stations(0.2, 4))
+    assert math.isclose(element_aspect(mesh), 0.05 / 0.005)
+    pb = Problem(mesh, elastic(), [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 0.2, "force": [0, -1.0, 0]}])
+    run = solve(pb, {"type": "static", "duration": 1.0, "steps": 1})
+    run.seconds = 0.0
+    config = {"geometry": {"length": 0.2}, "analysis": {"type": "static"}}
+    assert "up to 10 times longer than the section cells" in summary(config, pb, run)

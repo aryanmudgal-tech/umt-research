@@ -2150,6 +2150,14 @@ def write_vtk(path, problem, d, fields, title, temperature=None):
     Path(path).write_text("\n".join(lines) + "\n")
 
 
+def element_aspect(mesh):
+    """Longest element length over the typical (median) section cell size."""
+    corners = mesh.section_nodes[mesh.section_cells[:, :4]]
+    y, z = corners[..., 0], corners[..., 1]
+    areas = 0.5 * np.abs(np.sum(y * np.roll(z, -1, axis=1) - np.roll(y, -1, axis=1) * z, axis=1))
+    return float(np.diff(mesh.stations).max() / np.sqrt(np.median(areas)))
+
+
 def _fmt(value, unit=""):
     return f"{value:.4g} {unit}".strip()
 
@@ -2201,8 +2209,13 @@ def summary(config, problem, run):
     else:
         temperature = (f"  isothermal at {_fmt(p.temperature, 'K')}: no temperature field is solved, so "
                        "thermoelastic (Zener) loss is not included (spec Section 10)")
-    lines += ["Analysis", "  " + ", ".join(f"{k} {v}" for k, v in a.items()), temperature,
-              f"  {len(h) - 1} steps in {run.seconds:.1f} s, {run.newton_iterations} Newton iterations, "
+    lines += ["Analysis", "  " + ", ".join(f"{k} {v}" for k, v in a.items()), temperature]
+    aspect = element_aspect(pb.mesh)
+    if run.thermal is not None and aspect > 6:
+        lines.append(f"  the elements are up to {aspect:.0f} times longer than the section cells: in bending that "
+                     "overstates the thermoelastic loss (against Zener's beam, about 5 % at 12 times, 10 % at 24, "
+                     "20 % at 50); more elements along the length bring it down")
+    lines += [f"  {len(h) - 1} steps in {run.seconds:.1f} s, {run.newton_iterations} Newton iterations, "
               f"{run.factorizations} factorizations", ""]
     lines += [f"Results at t = {last['time']:.6g} s"]
     if "uy" in last:
