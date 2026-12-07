@@ -4,7 +4,9 @@ short, units are read, answers are saved and rerun, and the results are written.
 import csv
 import json
 import math
+import sys
 
+import matplotlib
 import pytest
 
 from umt_beam import Prompter, main, parameters, parse_number
@@ -52,7 +54,10 @@ def test_prompter_re_asks_until_the_value_is_valid():
     assert q.positive("length", 1.0, "m") == pytest.approx(0.02)
 
 
-def test_a_whole_session_asks_for_everything_and_writes_the_results(tmp_path):
+def test_a_whole_session_asks_for_everything_and_writes_the_results(tmp_path, monkeypatch):
+    # the plots are drawn without pyplot, so a Spyder or Jupyter session keeps its own plot backend
+    monkeypatch.setitem(sys.modules, "matplotlib.pyplot", None)
+    monkeypatch.setattr(matplotlib, "use", lambda *a, **k: pytest.fail("changed the plot backend"))
     folder = tmp_path / "run"
     console = Console([
         ("Material parameters:", "2"),  # every parameter, one question each

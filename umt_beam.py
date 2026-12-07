@@ -22,7 +22,9 @@ folder, impulse convention) wait behind one "Change any of these?" question.
     python umt_beam.py --defaults           # takes every default (a quick demonstration)
 
 Units are SI; a value may carry a prefixed unit (200 GPa, 150 mm, 84.1 kJ/mol, 20 kN).
-Needs Python 3.9+, numpy and scipy; matplotlib for the plots (optional).
+Needs Python 3.9+, numpy and scipy; matplotlib for the plots (optional). Anaconda has all three:
+run it from the Anaconda Prompt as above, press Run (F5) in Spyder, or type %run umt_beam.py in a
+Jupyter cell; the questions come up in the console or below the cell.
 """
 
 import argparse
@@ -1838,10 +1840,32 @@ def _lines(ax, t, series, dashed=()):
                             color=TEXT, fontsize=8, annotation_clip=False)
 
 
+class _Figures:
+    """The few pyplot calls used here, on bare Figure objects: saving the plots never touches the
+    plotting backend of the session that runs the program (Spyder, Jupyter)."""
+
+    def __init__(self):
+        import matplotlib
+        from matplotlib.figure import Figure
+        self._matplotlib, self._Figure = matplotlib, Figure
+
+    def figure(self, figsize=None):
+        return self._Figure(figsize=figsize)
+
+    def subplots(self, *args, figsize=None, **kw):
+        fig = self._Figure(figsize=figsize)
+        return fig, fig.subplots(*args, **kw)
+
+    def close(self, fig):
+        pass  # a bare Figure is not registered anywhere
+
+    def get_cmap(self, name):
+        registry = getattr(self._matplotlib, "colormaps", None)  # matplotlib 3.5 and later
+        return registry[name] if registry is not None else self._matplotlib.cm.get_cmap(name)
+
+
 def plot_all(folder, problem, run):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    plt = _Figures()
 
     out = Path(folder) / "plots"
     out.mkdir(exist_ok=True)
@@ -2619,7 +2643,9 @@ def main(argv=None, ask=input, say=print):
     parser.add_argument("--input", help="rerun the answers saved in an inputs.json, without asking")
     parser.add_argument("--defaults", action="store_true", help="take every default without asking")
     parser.add_argument("--output", help="results folder (overrides the saved one)")
-    args = parser.parse_args(argv)
+    args, unknown = parser.parse_known_args(argv)
+    if unknown and "ipykernel" not in sys.modules:  # a Jupyter kernel passes arguments of its own
+        parser.error("unrecognized arguments: " + " ".join(unknown))
     if args.input:
         config = json.loads(Path(args.input).read_text())
     else:
