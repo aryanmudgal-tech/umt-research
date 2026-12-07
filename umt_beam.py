@@ -627,6 +627,16 @@ class Microplastic:
 
 
 @dataclass
+class Thermal:
+    """The temperature field of spec Section 10; off, the analysis is isothermal at the temperature T.
+    The values are typical of carbon steel near room temperature: the manuscript prints none."""
+    enabled: bool = False
+    specific_heat: float = 470.0  # c at fixed strain, J/(kg K): rho0 c is the fixed-strain heat capacity
+    conductivity: float = 50.0  # k_h, W/(m K)
+    expansion: float = 12e-6  # alpha_T, 1/K: thermal strain alpha_T (T - T0) I, manuscript Eq. (14)
+
+
+@dataclass
 class SteelParameters:
     E0: float = 200e9
     nu: float = 0.30
@@ -640,6 +650,7 @@ class SteelParameters:
     eta_lattice: float = 0.0  # Pa s, Eq. (47)
     eta_eddy: float = 0.0  # Pa s, Eq. (40)
     reaction_power: float = 0.0  # D_chi, W/m^3, structural reaction power
+    thermal: Thermal = field(default_factory=Thermal)
     phi_c0: float = 0.0  # initial impulse index
     phi_k0: float = 0.0  # initial stiffness index
 
@@ -674,14 +685,16 @@ class SteelParameters:
             return m.f_max * m.seed + 0 * phi_k
         return m.f_max * (m.seed + (1 - m.seed) * phi_k)
 
-    def relaxation_times(self, gk):
-        """tau_j (P, branches) at the material temperature and stiffness integrity gk (P,)."""
+    def relaxation_times(self, gk, temperature=None):
+        """tau_j (P, branches) at stiffness integrity gk (P,) and the temperature: the uniform T, or
+        a value at each point (P,) when the temperature field is solved."""
         if not self.relaxation:
             return np.zeros((len(gk), 0))
         ref = np.array([b.tau_ref for b in self.relaxation])
         H = np.array([b.enthalpy for b in self.relaxation])
         q = np.array([b.exponent for b in self.relaxation])
-        arrhenius = np.exp(H / R_GAS * (1 / self.temperature - 1 / self.T_ref))
+        T = np.broadcast_to(np.asarray(self.temperature if temperature is None else temperature, float), gk.shape)
+        arrhenius = np.exp(H / R_GAS * (1 / T[:, None] - 1 / self.T_ref))
         return ref * arrhenius * gk[:, None] ** q
 
     def validate(self):
@@ -706,6 +719,10 @@ class SteelParameters:
             if not (b.strength > 0 and b.threshold >= 0 and b.saturation > 0):
                 problems.append(f"pinning branch {b.name}: strength and saturation must be positive, "
                                 "the threshold not negative")
+        th = self.thermal
+        if th.enabled and not (th.specific_heat > 0 and th.conductivity >= 0 and th.expansion >= 0):
+            problems.append("temperature field: the specific heat must be positive, the conductivity and the "
+                            "thermal expansion not negative")
         if self.E0 > 0 and -1 < self.nu < 0.5 and not self.mu_b > 0:
             problems.append(f"the branch strengths add up to more than the shear modulus mu0 = {self.mu0:.4g} Pa "
                             "(Eq. 15 needs mu_b > 0)")
@@ -830,7 +847,7 @@ class SteelPoint:
 
     # ------------------------------------------------------------------ the step
 
-    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False, rate_path="constant"):
+    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False, rate_path="constant", temperature=None):
         """Advance every point from the committed state over dt.
 
         eps_n, eps1: engineering strain at the two ends of the step (P, 6); rate1: the
@@ -841,6 +858,9 @@ class SteelPoint:
         Newmark step); mean_rate: the integrator's own viscous work, for the energy balance, is
         dt times the mean of the committed and new rates squared (the trapezoidal Newmark step)
         instead of the end rate squared. losses["viscous_excess"] is the heat minus that work.
+        temperature: the end-of-step temperature at each point (P,), when the temperature field
+        is solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off);
+        None uses the uniform T.
         Returns (stress paired with engineering strain (P, 6), new state, per-point
         energies in J/m^3 over the step (with microplasticity also "yield_ratio", the
         end-of-step |X| / (sqrt(2/3) sigma_y), at most 1 when admissible), end stored energy
@@ -854,7 +874,8 @@ class SteelPoint:
         en, e1 = deviator(en_m), deviator(e1_m)
         gk_n, gc_n = state["gk"], state["gc"]
         phi_k_n = 1 - gk_n
-        rhoT = p.rho0 * p.temperature
+        T = np.broadcast_to(np.asarray(p.temperature if temperature is None else temperature, float), (P,))
+        rhoT = p.rho0 * T
         losses = {name: np.zeros(P) for name in LOSSES}
 
         # relaxation branches: exact along e(t) = en + t v, Eq. (59). The imbalance r = e - xi
@@ -862,7 +883,7 @@ class SteelPoint:
         # no term cancels another, so a very slow branch (dt/tau -> 0) keeps its small heat
         xi1 = state["xi"].copy()
         if p.relaxation:
-            tau = p.relaxation_times(gk_n)  # (P, nr)
+            tau = p.relaxation_times(gk_n, T)  # (P, nr)
             mu = np.array([b.strength for b in p.relaxation])
             v = (e1 - en) / dt
             A = tau[..., None] * v[:, None, :]
@@ -885,11 +906,11 @@ class SteelPoint:
 
         # stiffness index from the frozen-source substep, Eq. (63), for a microplastic heat q (P,)
         bchi = p.alpha * p.reaction_power * dt / rhoT
-        h = -math.expm1(-bchi) / bchi if bchi > 0 else 1.0
+        h = np.where(bchi > 0, -np.expm1(-bchi) / np.where(bchi > 0, bchi, 1.0), 1.0)
 
         def stiffness_index(q):
             a = p.alpha * q / rhoT
-            return gk_n * math.exp(-bchi) / (1 + a * gk_n * h), np.log1p(a * gk_n * h)
+            return gk_n * np.exp(-bchi) / (1 + a * gk_n * h), np.log1p(a * gk_n * h)
 
         # microplasticity: radial return, Eqs. (35)-(37), at the END-of-step active fraction. f
         # depends on Phi_k, which the step's own friction and reaction change, so the return is
@@ -974,10 +995,10 @@ class SteelPoint:
         }
         return voigt_stress(sigma), new, losses, stored
 
-    def stress(self, state, eps_n, eps1, rate1, dt):
-        return self.update(state, eps_n, eps1, rate1, dt)[0]
+    def stress(self, state, eps_n, eps1, rate1, dt, temperature=None):
+        return self.update(state, eps_n, eps1, rate1, dt, temperature=temperature)[0]
 
-    def tangent(self, state, eps_n, eps1, rate1, dt, rate_factor, step=1e-8):
+    def tangent(self, state, eps_n, eps1, rate1, dt, rate_factor, step=1e-8, temperature=None):
         """d(stress)/d(eps1) by central differences of the whole update, plus rate_factor times
         the analytic derivative with respect to the strain rate (P, 6, 6), engineering pairing."""
         P = len(eps1)
@@ -986,11 +1007,11 @@ class SteelPoint:
             plus, minus = eps1.copy(), eps1.copy()
             plus[:, k] += step
             minus[:, k] -= step
-            D[:, :, k] = (self.stress(state, eps_n, plus, rate1, dt)
-                          - self.stress(state, eps_n, minus, rate1, dt)) / (2 * step)
+            D[:, :, k] = (self.stress(state, eps_n, plus, rate1, dt, temperature)
+                          - self.stress(state, eps_n, minus, rate1, dt, temperature)) / (2 * step)
         eta = self.p.eta_lattice + self.p.eta_eddy
         if eta > 0 and rate_factor:
-            gk1 = self.update(state, eps_n, eps1, rate1, dt)[1]["gk"]
+            gk1 = self.update(state, eps_n, eps1, rate1, dt, temperature=temperature)[1]["gk"]
             D += (rate_factor * 2 * eta * gk1)[:, None, None] * VISCOUS_PROJECTOR
         return D
 
@@ -2612,6 +2633,7 @@ def parameters(m):
         pinning=[Pinning(**b) for b in m["pinning"]],
         micro=Microplastic(**micro) if micro.get("enabled") else Microplastic(enabled=False),
         eta_lattice=m["eta_lattice"], eta_eddy=m["eta_eddy"], reaction_power=m["reaction_power"],
+        thermal=Thermal(**m.get("thermal", {})),
     ).validate()
 
 

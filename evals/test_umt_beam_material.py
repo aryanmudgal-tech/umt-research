@@ -258,3 +258,19 @@ def test_a_rate_reversal_within_a_step_still_heats():
     _, _, losses, _ = point.update(state, eps, eps, shear(-1e-3), 0.1)
     assert math.isclose(losses["lattice"][0], 1e9 * 0.1 * 1e-6, rel_tol=1e-12)
     assert losses["viscous_excess"][0] == 0
+
+
+def test_a_temperature_at_each_point_matches_runs_at_each_uniform_temperature():
+    """With the temperature field on, the Arrhenius times and Q/T use each point's own temperature."""
+    base = dict(relaxation=[Relaxation("Snoek C", 12e6, 2.2, 84100.0)], micro=Microplastic(True, 155e6, 1e9, 0.1, 0.2))
+    eps = np.array([[1e-3, -3e-4, -3e-4, 0, 0, 4e-3], [1e-3, -3e-4, -3e-4, 0, 0, 4e-3]])
+    point = SteelPoint(SteelParameters(**base))
+    s, state, losses, _ = point.update(point.initial_state(2), 0 * eps, eps, eps / 0.1, 0.1,
+                                       temperature=np.array([298.0, 340.0]))
+    for i, T in enumerate((298.0, 340.0)):
+        alone = SteelPoint(SteelParameters(**base, temperature=T))
+        s1, state1, losses1, _ = alone.update(alone.initial_state(1), 0 * eps[:1], eps[:1], eps[:1] / 0.1, 0.1)
+        assert np.allclose(s[i], s1[0], rtol=1e-13)
+        assert np.isclose(state["sc"][i], state1["sc"][0], rtol=1e-13)
+        assert np.isclose(losses["relaxation"][i], losses1["relaxation"][0], rtol=1e-13)
+    assert losses["relaxation"][1] != losses["relaxation"][0]
