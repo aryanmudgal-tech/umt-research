@@ -1696,6 +1696,7 @@ class Run:
         self.exchange = 0.0  # mechanical energy turned into heat through the thermal strain
         self.conduction = 0.0  # int int k_h |grad T|^2 / T dV dt: the conduction loss
         self._heat_now = None
+        self._u_rate = None  # the last step's temperature rate, to start the next step's rounds
         if self.u is not None:
             self.u_base = self.u.copy()
 
@@ -1735,20 +1736,26 @@ class Run:
     def _coupled(self, solve, d0, eps_n, dt):
         """The step's displacement from solve(d0) -> (d, packed). With the temperature field on, the
         heat equation and the displacement are solved in turn until the temperature settles: the
-        coupling is weak in steel, so a few rounds suffice, and the settled pair solves both."""
+        coupling is weak in steel (each round shrinks the change some 500 times), so a few rounds
+        suffice, and the settled pair solves both. The first round starts from the last step's
+        temperature rate. The heat balance holds exactly whatever the rounds, since the field
+        always takes the heat that produced it."""
         if self.thermal is None:
             return solve(d0)
-        self.u_trial, self.uq_trial = self.u, self.uq
+        rate = self._u_rate if self._u_rate is not None else 0.0
+        self.u_trial = self.u + rate * dt
+        self.uq_trial = self.thermal.gauss(self.u_trial)
         d = d0
         for _ in range(30):
             d, packed = solve(d)
             heat = self._heat(packed[0], eps_n)
             u_new = self.thermal.step(self.u, heat, dt)
             change = np.abs(u_new - self.u_trial).max()
-            tolerance = 1e-8 * np.abs(u_new - self.u).max() + 1e-11 * self.thermal.T0
+            tolerance = 1e-6 * np.abs(u_new - self.u).max() + 1e-12 * self.thermal.T0
             self.u_trial, self.uq_trial = u_new, self.thermal.gauss(u_new)
             if change <= tolerance:
                 self._heat_now = heat
+                self._u_rate = (u_new - self.u) / dt
                 return d, packed
         raise SolverError("the temperature and the displacement did not settle together; try a smaller time step")
 
