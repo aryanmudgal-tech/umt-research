@@ -826,13 +826,17 @@ class SteelPoint:
 
     # ------------------------------------------------------------------ the step
 
-    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False):
+    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False, rate_path="constant"):
         """Advance every point from the committed state over dt.
 
         eps_n, eps1: engineering strain at the two ends of the step (P, 6); rate1: the
         engineering strain rate the viscous branches use at the end of the step (P, 6);
-        mean_rate: price the viscous loss at the mean of the committed and new rates (the
-        exact work of the trapezoidal Newmark step) instead of the end rate.
+        rate_path: how the strain rate runs through the step, for the viscous heat that the
+        histories receive: "constant" (rate1 throughout, as in a static step's backward rate)
+        or "linear" (from the committed rate to rate1, as within an average-acceleration
+        Newmark step); mean_rate: the integrator's own viscous work, for the energy balance, is
+        dt times the mean of the committed and new rates squared (the trapezoidal Newmark step)
+        instead of the end rate squared. losses["viscous_excess"] is the heat minus that work.
         Returns (stress paired with engineering strain (P, 6), new state, per-point
         energies in J/m^3 over the step (with microplasticity also "yield_ratio", the
         end-of-step |X| / (sqrt(2/3) sigma_y), at most 1 when admissible), end stored energy
@@ -912,11 +916,22 @@ class SteelPoint:
         losses["microplastic"] = rhoT / p.alpha * log_term
         q_chi = p.reaction_power * dt
 
-        # viscous branches with the supplied rate, Eqs. (40) and (47)
+        # viscous branches with the supplied rate, Eqs. (40) and (47). Their heat is the positive
+        # power 2 gk eta |e'|^2 integrated along the step's declared rate path; a rate that reverses
+        # within a step still heats, although the integrator's work, mean stress times strain
+        # increment, is then zero. The difference is returned on its own, for the energy balance
         d1 = deviator(mandel_strain(rate1))
-        rate_for_loss = 0.5 * (state["rate"] + d1) if mean_rate else d1
-        losses["lattice"] = 2 * gk1 * p.eta_lattice * dt * _norm(rate_for_loss) ** 2
-        losses["eddy"] = 2 * gk1 * p.eta_eddy * dt * _norm(rate_for_loss) ** 2
+        r0 = state["rate"]
+        if rate_path == "linear":
+            path = (_norm(r0) ** 2 + np.einsum("pi,pi->p", r0, d1) + _norm(d1) ** 2) / 3
+        elif rate_path == "constant":
+            path = _norm(d1) ** 2
+        else:
+            raise ValueError(f"unknown rate path {rate_path!r}")
+        work = _norm(0.5 * (r0 + d1)) ** 2 if mean_rate else _norm(d1) ** 2
+        losses["lattice"] = 2 * gk1 * p.eta_lattice * dt * path
+        losses["eddy"] = 2 * gk1 * p.eta_eddy * dt * path
+        losses["viscous_excess"] = 2 * gk1 * (p.eta_lattice + p.eta_eddy) * dt * (path - work)
 
         # impulse index, Eqs. (10) and (57): vibration losses and shared microplastic friction
         q_o = losses["relaxation"] + losses["pinning"] + losses["lattice"] + losses["eddy"]
@@ -1457,6 +1472,7 @@ class Run:
         self.fext = np.zeros(n)
         self.stored = np.zeros(model.gauss_count)
         self.losses = {k: 0.0 for k in LOSSES}
+        self.viscous_excess = 0.0  # viscous heat on the rate path minus the integrator's viscous work
         self.work = 0.0
         self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
         self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
@@ -1491,7 +1507,8 @@ class Run:
             rate = np.zeros_like(eps)
         else:
             rate = model.strains(v) if v is not None else (eps - eps_n) / dt
-        stress, state, losses, stored = mat.update(self.state, eps_n, eps, rate, dt, mean_rate)
+        stress, state, losses, stored = mat.update(self.state, eps_n, eps, rate, dt, mean_rate,
+                                                   "linear" if v is not None else "constant")
         return eps, rate, stress, state, losses, stored, model.internal_force(stress)
 
     def _newton(self, d0, residual, matrix, dt, key):
@@ -1543,6 +1560,7 @@ class Run:
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
+        self.viscous_excess += model.volume_integral(losses["viscous_excess"])
         if "yield_ratio" in losses:
             self.yield_check = float(losses["yield_ratio"].max())
         self.J_ref += 0.5 * dt * (self._last_ref + ref)
@@ -1565,7 +1583,9 @@ class Run:
         row = {
             "time": t,
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
-            "energy_defect": kinetic + stored - self.baseline - self.work + lost,
+            # Eq. (18) with the integrator's own viscous work; the histories take the path heat
+            "energy_defect": kinetic + stored - self.baseline - self.work + lost - self.viscous_excess,
+            "viscous_heat_beyond_work": self.viscous_excess,
             **{f"loss_{k}": v for k, v in self.losses.items()},
             "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
             "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
@@ -1648,7 +1668,7 @@ class Run:
                 self.static_step(0.0, dt, scale=n / pre, key=("preload", dt), still=True)
             self.history.clear()
             self.peak, self.baseline = None, None
-            self.work, self.losses = 0.0, {k: 0.0 for k in LOSSES}
+            self.work, self.losses, self.viscous_excess = 0.0, {k: 0.0 for k in LOSSES}, 0.0
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
             f0, self._last_ref, self._last_trans = np.zeros(model.ndof), np.zeros(3), np.zeros(3)
         else:
@@ -1834,6 +1854,13 @@ def summary(config, problem, run):
     scale = max(abs(last["work"]), last["stored"] + last["kinetic"], last["lost"], 1e-300)
     worst = max(abs(r["energy_defect"]) for r in h)
     lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play)"]
+    viscous = last["loss_lattice"] + last["loss_eddy"]
+    if viscous:
+        excess = last["viscous_heat_beyond_work"]
+        lines += [f"  viscous heat along each step's rate path {_fmt(viscous, 'J')}, of which "
+                  f"{_fmt(excess, 'J')} ({excess / viscous:.2e}) exceeds the integrator's viscous work: the "
+                  "histories use the path heat, the balance the work; a large share means the time step "
+                  "does not resolve the motion"]
     checks = [r["yield_check"] for r in h if "yield_check" in r]
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "

@@ -240,3 +240,21 @@ def test_microplastic_return_is_admissible_when_phi_k_moves_a_lot_in_one_step():
     assert math.isclose(losses["yield_ratio"][0], 1.0, rel_tol=1e-9)
     # the friction and the reaction both reach the stiffness history, Eq. (63)
     assert losses["microplastic"][0] > 0
+
+
+def test_a_rate_reversal_within_a_step_still_heats():
+    """Shear rate +0.001 -> -0.001 1/s over h = 0.1 s, eta = 1 GPa s: the strain returns, so the
+    integrator's work is zero, but the linear rate path dissipates eta h (r0^2 + r0 r1 + r1^2)/3."""
+    p = SteelParameters(micro=OFF, eta_lattice=1e9, temperature=300.0)
+    point = SteelPoint(p)
+    state = point.initial_state(1)
+    state["rate"] = deviator(mandel_strain(shear(1e-3)))
+    eps = shear(2e-4)
+    _, new, losses, _ = point.update(state, eps, eps, shear(-1e-3), 0.1, True, "linear")
+    assert math.isclose(losses["lattice"][0], 100 / 3, rel_tol=1e-12)  # 33.3333 J/m^3
+    assert math.isclose(losses["viscous_excess"][0], 100 / 3, rel_tol=1e-12)  # all of it beyond the work
+    assert math.isclose(new["sc"][0] - state["sc"][0], 1.4245014245e-5, rel_tol=1e-9)  # J/(kg K)
+    # a constant rate path (a static step) heats as its own work
+    _, _, losses, _ = point.update(state, eps, eps, shear(-1e-3), 0.1)
+    assert math.isclose(losses["lattice"][0], 1e9 * 0.1 * 1e-6, rel_tol=1e-12)
+    assert losses["viscous_excess"][0] == 0

@@ -133,3 +133,17 @@ def test_held_load_creeps_toward_the_relaxed_modulus():
     # the first step already relaxes a little (dt = tau/2), so compare with the fully relaxed end
     assert math.isclose(end / start, E0 / Er, rel_tol=0.08)
     assert run.history[-1]["loss_relaxation"] > 0
+
+
+def test_viscous_heat_beyond_the_newmark_work_is_reported_and_the_balance_still_closes():
+    mesh = bar(1.0, 4, size=0.05)
+    params = SteelParameters(micro=Microplastic(enabled=False), eta_lattice=2e7)
+    loads = [{"kind": "point", "x": 1.0, "force": [0, -1e4, 0], "time": {"type": "half_sine", "t_d": 1e-3}}]
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+    coarse, fine = (solve(pb, {"type": "dynamic", "dt": 4e-3 / n, "steps": n}, monitor=(1.0, 0, 0)) for n in (20, 80))
+    for run in (coarse, fine):
+        last = run.history[-1]
+        assert last["viscous_heat_beyond_work"] > 0 and last["loss_lattice"] > 0
+        assert abs(last["energy_defect"]) < 1e-8 * last["work"]
+    share = [r.history[-1]["viscous_heat_beyond_work"] / r.history[-1]["loss_lattice"] for r in (coarse, fine)]
+    assert share[1] < share[0] / 10  # second order: four times finer, about sixteen times smaller
