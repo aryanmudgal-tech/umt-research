@@ -11,9 +11,14 @@ by gk = 1 - Phi_k and none by gc = 1 - Phi_c (spec Eq. 7, manuscript Eq. 20); Ph
 follow their own entropy histories (spec Eqs. 10-11). Dynamic analyses use the implicit
 Newmark residual of spec Eqs. 23-25 with the endpoint strain rate.
 
-The analysis is isothermal: the temperature is uniform and constant (it sets the relaxation
-times and turns heat into entropy, Q/T). No temperature field is solved, so the thermoelastic
-(Zener) loss of a bending beam, spec Section 10, is not included.
+The temperature field of spec Section 10 is a switch in the material table, off by default. Off,
+the analysis is isothermal: the temperature is uniform and constant (it sets the relaxation times
+and turns heat into entropy, Q/T), and the thermoelastic (Zener) loss of a bending beam is left
+out. On, it asks for the specific heat, conductivity and thermal expansion and whether the outer
+surfaces are insulated or convect to the air; the temperature is then solved with the
+displacement in every step (Crank-Nicolson), every loss heats the steel, the thermal strain
+cools it where it is stretched and warms it where it is squeezed, and the heat flow between the
+two damps the vibration and adds its entropy to Phi_c.
 
 Run it and it asks for the geometry of the beam, the material, its supports, the analysis and
 its loads. The material parameters (about 40) come up in a numbered table: Enter keeps them, or
@@ -2707,7 +2712,7 @@ MATERIAL_FIELDS = [  # (key, question, unit, kind of value)
     ("E0", "Young's modulus E0", "Pa", "positive"),
     ("nu", "Poisson's ratio nu0", "", "poisson"),
     ("rho0", "Density rho0", "kg/m^3", "positive"),
-    ("temperature", "Temperature T (uniform, constant)", "K", "positive"),
+    ("temperature", "Temperature T (uniform; initial if the field is on)", "K", "positive"),
     ("T_ref", "Reference temperature of the relaxation times", "K", "positive"),
     ("molar_mass", "Molar mass M_s", "kg/mol", "positive"),
     ("phi_c0", "Initial impulse index Phi_c", "", "index"),
@@ -2737,6 +2742,14 @@ TAIL_FIELDS = [
     ("reaction_power", "Structural reaction power D_chi", "W/m^3", "nonnegative"),
 ]
 ACTIVATION = [("seeded", "seeded: f = f_max [a0 + (1 - a0) Phi_k]"), ("fixed", "fixed: f = f_max a0")]
+THERMAL_SWITCH = "Temperature field, thermoelastic damping (Sec. 10)"
+THERMAL_FIELDS = [
+    ("specific_heat", "specific heat c at fixed strain", "J/(kg K)", "positive"),
+    ("conductivity", "thermal conductivity k", "W/(m K)", "nonnegative"),
+    ("expansion", "thermal expansion alpha_T", "1/K", "nonnegative"),
+]
+SURFACES = [("insulated", "insulated: no heat leaves the beam"),
+            ("convection", "convection to the surrounding air, held at the starting temperature")]
 
 
 def benchmark_material():
@@ -2778,6 +2791,11 @@ def _ask_branches(q, m, family, count, start=0):
             b[key] = _ask_value(q, "    " + question, b[key], unit, kind)
 
 
+def _ask_thermal(q, m):
+    for key, question, unit, kind in THERMAL_FIELDS:
+        m["thermal"][key] = _ask_value(q, "    " + question, m["thermal"][key], unit, kind)
+
+
 def _ask_micro(q, m):
     micro = m["micro"]
     for key, question, unit, kind in MICRO_FIELDS:
@@ -2800,6 +2818,9 @@ def ask_each(q, m):
         _ask_micro(q, m)
     for key, question, unit, kind in TAIL_FIELDS:
         m[key] = _ask_value(q, question, m[key], unit, kind)
+    m["thermal"]["enabled"] = q.yes(THERMAL_SWITCH + "?", m["thermal"]["enabled"])
+    if m["thermal"]["enabled"]:
+        _ask_thermal(q, m)
     return m
 
 
@@ -2831,6 +2852,10 @@ def material_rows(m):
         rows.append(("  activation of new sites", m["micro"]["activation"], ("activation",)))
     rows += [(question, _pretty(m[key], unit), ("value", (key,), question, unit, kind))
              for key, question, unit, kind in TAIL_FIELDS]
+    rows.append((THERMAL_SWITCH, "on" if m["thermal"]["enabled"] else "off", ("thermal",)))
+    if m["thermal"]["enabled"]:
+        rows += [(f"  {question}", _pretty(m["thermal"][key], unit), ("value", ("thermal", key), question, unit, kind))
+                 for key, question, unit, kind in THERMAL_FIELDS]
     return rows
 
 
@@ -2850,6 +2875,10 @@ def _change(q, m, how):
         m["micro"]["enabled"] = q.yes("Microplasticity?", m["micro"]["enabled"])
         if m["micro"]["enabled"]:
             _ask_micro(q, m)
+    elif how[0] == "thermal":
+        m["thermal"]["enabled"] = q.yes(THERMAL_SWITCH + "?", m["thermal"]["enabled"])
+        if m["thermal"]["enabled"]:
+            _ask_thermal(q, m)
     else:
         m["micro"]["activation"] = q.choice("Activation of new sites:", ACTIVATION, m["micro"]["activation"])
 
@@ -2872,7 +2901,7 @@ def edit_table(q, m):
             q.say(f"  enter numbers from 1 to {len(rows)}, separated by spaces")
             continue
         # values first: a count or switch changed afterwards cannot leave a picked row pointing nowhere
-        for p in sorted(picks, key=lambda p: rows[p - 1][2][0] in ("count", "switch")):
+        for p in sorted(picks, key=lambda p: rows[p - 1][2][0] in ("count", "switch", "thermal")):
             _change(q, m, rows[p - 1][2])
 
 
@@ -2955,6 +2984,17 @@ TIME_CHOICES = [
     ("harmonic", "harmonic: sin(2 pi f t)"),
     ("table", "table of (time, factor) pairs"),
 ]
+
+
+def ask_surfaces(q, temperature):
+    """The thermal boundary, asked only when the temperature field is on."""
+    q.say("\n--- Outer surfaces (temperature field) ---")
+    kind = q.choice("Surfaces:", SURFACES, "insulated")
+    if kind == "insulated":
+        return {"surfaces": "insulated"}
+    h = q.positive(f"Heat transfer coefficient h (still air about 10, moving air 25 to 100; surroundings at "
+                   f"{temperature:g} K)", 10.0, "W/(m^2 K)")
+    return {"surfaces": "convection", "h": h}
 
 
 def ask_analysis(q, support_kind):
@@ -3078,10 +3118,11 @@ def ask_everything(q, folder=None):
     geometry = ask_geometry(q)
     material = ask_material(q)
     support_kind, supports = ask_supports(q, geometry["length"])
+    thermal = ask_surfaces(q, material["temperature"]) if material["thermal"]["enabled"] else None
     analysis = ask_analysis(q, support_kind)
     loads = ask_loads(q, geometry["length"], support_kind, analysis)
     config = {"geometry": geometry, "material": material, "supports": supports, "loads": loads,
-              "analysis": analysis}
+              "analysis": analysis, **({"thermal": thermal} if thermal else {})}
     ask_advanced(q, config, support_kind, folder)
     return config
 

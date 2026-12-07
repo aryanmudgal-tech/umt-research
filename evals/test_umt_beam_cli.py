@@ -98,6 +98,8 @@ def test_a_whole_session_asks_for_everything_and_writes_the_results(tmp_path, mo
     assert config["loads"][0]["force"] == [0.0, -8000.0, 0.0]
     assert config["loads"][0]["time"] == {"type": "ramp", "t_ramp": 1.0}
     assert len(config["material"]["relaxation"]) == 1 and config["material"]["micro"]["enabled"] is False
+    assert "Temperature field" in text and config["material"]["thermal"]["enabled"] is False
+    assert "thermal" not in config and "Surfaces:" not in text  # no surfaces asked without the field
     with open(folder / "history.csv") as handle:
         rows = list(csv.DictReader(handle))
     assert math.isclose(float(rows[-1]["support1_Fy"]), 8000.0, rel_tol=1e-8)
@@ -182,3 +184,26 @@ def test_a_dynamic_run_asks_each_load_for_its_time_function_and_hides_newmark(tm
     assert main(["--output", str(tmp_path)], ask=console.ask, say=console.say) == 0
     config = json.loads((tmp_path / "inputs.json").read_text())
     assert config["analysis"]["beta"] == 0.3025 and config["analysis"]["gamma"] == 0.6
+
+
+def test_the_temperature_field_is_a_switch_in_the_table_and_asks_for_its_surfaces(tmp_path):
+    console = Console([
+        ("Numbers of the values to change", [lambda c: row(c, "Temperature field"),
+                                             lambda c: row(c, "thermal conductivity"), ""]),
+        ("Temperature field", "y"),
+        ("specific heat", "460"),
+        ("thermal conductivity", "45"),
+        ("thermal expansion", "11.5e-6"),
+        ("Surfaces:", "2"),  # convection
+        ("Heat transfer coefficient", "25"),
+        ("Run the analysis now", "n"),
+    ])
+    assert main(["--output", str(tmp_path)], ask=console.ask, say=console.say) == 0
+    config = json.loads((tmp_path / "inputs.json").read_text())
+    assert config["material"]["thermal"] == {"enabled": True, "specific_heat": 460.0, "conductivity": 45.0,
+                                             "expansion": 11.5e-6}
+    assert config["thermal"] == {"surfaces": "convection", "h": 25.0}
+    assert parameters(config["material"]).thermal.conductivity == 45.0
+    # the rows for its values appear only once it is on
+    shown = [line for line in console.lines if "thermal expansion" in line and line.split()[0].isdigit()]
+    assert shown and all("1.15e-05" in line for line in shown)
