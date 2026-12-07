@@ -101,7 +101,9 @@ def test_a_whole_session_asks_for_everything_and_writes_the_results(tmp_path, mo
     with open(folder / "history.csv") as handle:
         rows = list(csv.DictReader(handle))
     assert math.isclose(float(rows[-1]["support1_Fy"]), 8000.0, rel_tol=1e-8)
-    assert "Energy balance" in (folder / "summary.txt").read_text()
+    text = (folder / "summary.txt").read_text()
+    assert "Energy balance" in text and "of the energy dissipated" in text
+    assert "isothermal" in text and "thermoelastic" in text
 
     # the saved answers rerun without a single question and give the same history
     again = tmp_path / "again"

@@ -11,6 +11,10 @@ by gk = 1 - Phi_k and none by gc = 1 - Phi_c (spec Eq. 7, manuscript Eq. 20); Ph
 follow their own entropy histories (spec Eqs. 10-11). Dynamic analyses use the implicit
 Newmark residual of spec Eqs. 23-25 with the endpoint strain rate.
 
+The analysis is isothermal: the temperature is uniform and constant (it sets the relaxation
+times and turns heat into entropy, Q/T). No temperature field is solved, so the thermoelastic
+(Zener) loss of a bending beam, spec Section 10, is not included.
+
 Run it and it asks for the geometry of the beam, the material, its supports, the analysis and
 its loads. The material parameters (about 40) come up in a numbered table: Enter keeps them, or
 type the numbers of those to change; choose "one question each" to be asked every one in turn.
@@ -1919,6 +1923,8 @@ def summary(config, problem, run):
               f"  initial Phi_c {p.phi_c0}, initial Phi_k {p.phi_k0}", ""]
     a = config["analysis"]
     lines += ["Analysis", "  " + ", ".join(f"{k} {v}" for k, v in a.items()),
+              f"  isothermal at {_fmt(p.temperature, 'K')}: no temperature field is solved, so thermoelastic "
+              "(Zener) loss is not included (spec Section 10)",
               f"  {len(h) - 1} steps in {run.seconds:.1f} s, {run.newton_iterations} Newton iterations, "
               f"{run.factorizations} factorizations", ""]
     lines += [f"Results at t = {last['time']:.6g} s"]
@@ -1944,7 +1950,8 @@ def summary(config, problem, run):
             lines.append(f"    {k}: {_fmt(last[f'loss_{k}'], 'J')}")
     scale = max(abs(last["work"]), last["stored"] + last["kinetic"], last["lost"], 1e-300)
     worst = max(abs(r["energy_defect"]) for r in h)
-    lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play)"]
+    share = f", {worst / last['lost']:.2e} of the energy dissipated" if last["lost"] > 0 else ""
+    lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play{share})"]
     viscous = last["loss_lattice"] + last["loss_eddy"]
     if viscous:
         excess = last["viscous_heat_beyond_work"]
