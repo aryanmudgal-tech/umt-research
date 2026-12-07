@@ -1198,6 +1198,10 @@ class Model:
     def volume_integral(self, values):
         return float((values.reshape(self.w.shape) * self.w).sum())
 
+    def volume_mean(self, values):
+        """sum_q w_q v_q / sum_q w_q over the whole mesh, w_q the Jacobian-weighted quadrature volumes."""
+        return self.volume_integral(values) / float(self.w.sum())
+
 
 # ==================================================================================================
 # Loads
@@ -1529,10 +1533,8 @@ class Run:
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
             "energy_defect": kinetic + stored - self.baseline - self.work + lost,
             **{f"loss_{k}": v for k, v in self.losses.items()},
-            "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": float(1 - model.element_average(
-                self.state["gc"]).mean()),
-            "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": float(1 - model.element_average(
-                self.state["gk"]).mean()),
+            "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
+            "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "von_mises_max": float(von_mises(self.stress).max()),
             "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],

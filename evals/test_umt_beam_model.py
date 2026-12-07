@@ -113,3 +113,16 @@ def test_end_loaded_cantilever_matches_the_elasticity_solution():
     kappa = 10 * (1 + nu) / (12 + 11 * nu)
     expected = P * L ** 3 / (3 * E * I) + P * L / (kappa * G * area)
     assert math.isclose(-u[3 * tip + 1], expected, rel_tol=0.02)
+
+
+def test_volume_mean_weights_each_point_by_its_volume():
+    """Two elements of lengths 0.1 and 0.9 m with Phi_c 0 and 0.8: the volume mean is 0.72, not 0.40."""
+    mesh = extrude(section.rectangle(0.1, 0.1, 0.1), np.array([0.0, 0.1, 1.0]))
+    model = Model(mesh, ELASTIC.rho0)
+    phi = np.repeat(np.where(mesh.layer == 0, 0.0, 0.8), 27)
+    assert math.isclose(model.volume_mean(phi), 0.72, rel_tol=1e-12)
+    from umt_beam import Problem, Run
+    run = Run(Problem(mesh, ELASTIC, [], []), {})
+    run.state["gc"] = 1 - phi
+    run._record(0.0, np.zeros(model.ndof))
+    assert math.isclose(run.history[-1]["phi_c_mean"], 0.72, rel_tol=1e-12)
