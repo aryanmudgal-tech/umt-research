@@ -847,22 +847,23 @@ class SteelPoint:
         rhoT = p.rho0 * p.temperature
         losses = {name: np.zeros(P) for name in LOSSES}
 
-        # relaxation branches: exact along e(t) = en + t v, Eq. (59)
+        # relaxation branches: exact along e(t) = en + t v, Eq. (59). The imbalance r = e - xi
+        # follows r(s) = A (1 - exp(-s/tau)) + c exp(-s/tau), A = tau v, c = r(0); written this way
+        # no term cancels another, so a very slow branch (dt/tau -> 0) keeps its small heat
         xi1 = state["xi"].copy()
         if p.relaxation:
             tau = p.relaxation_times(gk_n)  # (P, nr)
             mu = np.array([b.strength for b in p.relaxation])
             v = (e1 - en) / dt
             A = tau[..., None] * v[:, None, :]
-            B = (en[:, None, :] - state["xi"]) - A
+            c = en[:, None, :] - state["xi"]
             x = dt / tau
             one_minus_E = -np.expm1(-x)
-            one_minus_E2 = -np.expm1(-2 * x)
-            r1 = A + B * (1 - one_minus_E)[..., None]
+            r1 = A * one_minus_E[..., None] + c * (1 - one_minus_E)[..., None]
             xi1 = e1[:, None, :] - r1
-            integral = (np.einsum("pji,pji->pj", A, A) * dt
-                        + 2 * np.einsum("pji,pji->pj", A, B) * tau * one_minus_E
-                        + np.einsum("pji,pji->pj", B, B) * 0.5 * tau * one_minus_E2)
+            integral = (np.einsum("pji,pji->pj", A, A) * tau * _ramp_integral(x)  # int (1 - e)^2
+                        + np.einsum("pji,pji->pj", A, c) * tau * one_minus_E ** 2  # 2 int (1 - e) e
+                        - np.einsum("pji,pji->pj", c, c) * 0.5 * tau * np.expm1(-2 * x))  # int e^2
             losses["relaxation"] = (2 * gk_n[:, None] * mu / tau * np.maximum(integral, 0)).sum(axis=1)
 
         # bounded pinning branches, Eq. (60)
@@ -966,6 +967,19 @@ class SteelPoint:
 
 
 VISCOUS_PROJECTOR = _SHEAR[:, None] * (np.eye(6) - np.outer(_ONES, _ONES) / 3) * _SHEAR[None, :]
+
+
+def _ramp_integral(x):
+    """int_0^x (1 - exp(-u))^2 du = x - 3/2 + 2 exp(-x) - exp(-2x)/2, by its series below x = 0.05,
+    where the closed form loses its digits (the integral is x^3/3 for small x)."""
+    x = np.asarray(x, float)
+    small = x < 0.05
+    xs = np.where(small, x, 0.0)
+    series = xs ** 3 * (1 / 3 + xs * (-1 / 4 + xs * (7 / 60 + xs * (-1 / 24 + xs * (31 / 2520 + xs * (
+        -1 / 320 + xs * (127 / 181440 + xs * (-17 / 120960))))))))
+    xl = np.where(small, 1.0, x)
+    closed = xl - 2 * (-np.expm1(-xl)) + 0.5 * (-np.expm1(-2 * xl))
+    return np.where(small, series, closed)
 
 
 def _candidate(e, zeta_n, t, lam):

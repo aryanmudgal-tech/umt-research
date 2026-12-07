@@ -64,16 +64,18 @@ def test_relaxation_hold_dissipates_the_branch_energy():
     state = point.initial_state(1)
     load = shear(gamma)
     _, state, _, _ = point.update(state, shear(0), load, load / 1e-9, 1e-9)  # rapid loading
-    branch0 = mu * (gamma / math.sqrt(2)) ** 2  # mu |e - xi|^2: the Mandel shear strain is gamma/sqrt(2)
+    e_m = load[0, 5] / math.sqrt(2)  # the Mandel shear strain is gamma/sqrt(2)
+    xi0 = state["xi"][0, 0, 5]  # the branch relaxes a little even in 1 ns: v dt^2 / (2 tau)
+    assert math.isclose(xi0, e_m / 1e-9 * 1e-18 / (2 * tau), rel_tol=1e-6)
+    branch0 = mu * (e_m - xi0) ** 2  # mu |e - xi|^2
     hold = tau * math.log(2)
     q_total = 0.0
     steps = 7
     for _ in range(steps):
         s, state, losses, _ = point.update(state, load, load, 0 * load, hold / steps)
         q_total += losses["relaxation"][0]
-    e_m = load[0, 5] / math.sqrt(2)
     remaining = e_m - state["xi"][0, 0, 5]
-    assert math.isclose(remaining, e_m / 2, rel_tol=1e-9)  # the imbalance has halved
+    assert math.isclose(remaining, (e_m - xi0) / 2, rel_tol=1e-9)  # the imbalance has halved
     assert math.isclose(q_total, 0.75 * branch0, rel_tol=1e-9)  # 3/4 of the branch energy dissipated
     assert math.isclose(s[0, 5], p.mu_b * gamma + mu * gamma / 2, rel_tol=1e-9)
     # the impulse history takes the loss: rho0 dsc = Q/T, gc = exp(-alpha sc)
@@ -196,3 +198,27 @@ def test_inadmissible_parameters_are_refused():
                                    micro=Microplastic(True, 155e6, 0.0, 0.9, 1.0)))
     with pytest.raises(ValueError):
         SteelPoint(SteelParameters(phi_k0=1.0))
+
+
+def test_very_slow_relaxation_keeps_its_heat():
+    """At dt/tau = 1e-8 a ramp from equilibrium dissipates 2 mu |v|^2 dt^3 / (3 tau): the closed form
+    once cancelled to zero."""
+    from umt_beam import _ramp_integral
+    x = np.array([1e-8, 1e-3, 0.0499, 0.0501, 0.5, 5.0])
+    exact = x - 1.5 + 2 * np.exp(-x) - 0.5 * np.exp(-2 * x)
+    big = x > 0.04
+    assert np.allclose(_ramp_integral(x)[big], exact[big], rtol=1e-12)
+    assert math.isclose(_ramp_integral(np.array([1e-8]))[0], 1e-24 / 3 - 1e-32 / 4, rel_tol=1e-12)
+
+    mu, dt = 12e6, 1e-3
+    tau = dt / 1e-8
+    p = SteelParameters(relaxation=[Relaxation("slow", mu, tau)], micro=OFF)
+    point = SteelPoint(p)
+    gamma = 1e-4
+    _, state, losses, _ = point.update(point.initial_state(1), shear(0), shear(gamma), shear(gamma / dt), dt)
+    v = gamma / math.sqrt(2) / dt  # Mandel rate of the deviatoric shear
+    x = dt / tau
+    assert math.isclose(losses["relaxation"][0], 2 * mu * v ** 2 * dt ** 3 / (3 * tau) * (1 - 0.75 * x),
+                        rel_tol=1e-9)
+    # the branch barely moves: xi = v dt^2 / (2 tau) to leading order
+    assert math.isclose(state["xi"][0, 0, 5], v * dt ** 2 / (2 * tau), rel_tol=1e-6)
