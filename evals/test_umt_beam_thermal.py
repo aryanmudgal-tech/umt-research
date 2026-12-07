@@ -127,3 +127,30 @@ def test_a_vibrating_elastic_beam_is_damped_by_its_own_heat_flow():
     assert mechanical < first["kinetic"] + first["stored"]
     assert abs(last["energy_defect"]) < 1e-6 * first["stored"]
     assert last["entropy_generated"] > 0 and last["phi_c_max"] > 0
+
+
+def test_the_written_results_carry_the_temperature(tmp_path):
+    import csv
+    import json
+    from umt_beam import main
+    main(["--output", str(tmp_path / "saved")], ask=lambda q: "n" if "Run the analysis now" in q else "",
+         say=lambda *a: None)
+    config = json.loads((tmp_path / "saved" / "inputs.json").read_text())
+    config["material"]["thermal"] = {"enabled": True, "specific_heat": 470.0, "conductivity": 50.0,
+                                     "expansion": 12e-6}
+    config["thermal"] = {"surfaces": "convection", "h": 10.0}
+    (tmp_path / "thermal.json").write_text(json.dumps(config))
+    out = tmp_path / "run"
+    assert main(["--input", str(tmp_path / "thermal.json"), "--output", str(out)], ask=lambda q: "",
+                say=lambda *a: None) == 0
+    text = (out / "summary.txt").read_text()
+    for words in ("temperature field: on", "temperature field solved", "convect with h = 10 W/(m^2 K)",
+                  "Heat balance, spec Eq. (27)", "thermoelastic exchange", "temperature: lowest"):
+        assert words in text, words
+    assert "isothermal" not in text
+    assert "SCALARS temperature" in (out / "result.vtk").read_text()
+    assert (out / "plots" / "temperature.png").exists()
+    with open(out / "history.csv") as handle:
+        last = list(csv.DictReader(handle))[-1]
+    assert float(last["T_min"]) < 298.0  # the bending beam cools where it is stretched
+    assert abs(float(last["heat_defect"])) < 1e-9 * abs(float(last["heat_generated"]))

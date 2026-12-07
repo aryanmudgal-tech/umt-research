@@ -1899,7 +1899,7 @@ class Run:
             row.update({"ux": u[0], "uy": u[1], "uz": u[2]})
             size = float(np.linalg.norm(u))
             if self.peak is None or size > self.peak["size"]:
-                self.peak = {"size": size, "time": t, "d": self.d.copy(), "fields": self.fields()}
+                self.peak = {"size": size, "time": t, "d": self.d.copy(), "fields": self.fields(), "T": self.T}
         self.history.append(row)
 
     def fields(self):
@@ -1908,6 +1908,7 @@ class Run:
             "von_mises": model.element_average(von_mises(self.stress)),
             "phi_c": 1 - model.element_average(self.state["gc"]),
             "phi_k": 1 - model.element_average(self.state["gk"]),
+            **({"temperature": self.thermal.T0 + model.element_average(self.uq)} if self.thermal else {}),
         }
 
     def _tell(self, step, steps, t):
@@ -2088,10 +2089,10 @@ def write_all(folder, config, problem, run):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "inputs.json").write_text(json.dumps(config, indent=2))
     write_history(folder / "history.csv", run.history)
-    write_vtk(folder / "result.vtk", problem, run.d, run.fields(), f"t = {run.history[-1]['time']:.6g} s")
+    write_vtk(folder / "result.vtk", problem, run.d, run.fields(), f"t = {run.history[-1]['time']:.6g} s", run.T)
     if run.peak is not None:
         write_vtk(folder / "peak.vtk", problem, run.peak["d"], run.peak["fields"],
-                  f"largest monitor displacement, t = {run.peak['time']:.6g} s")
+                  f"largest monitor displacement, t = {run.peak['time']:.6g} s", run.peak["T"])
     text = summary(config, problem, run)
     (folder / "summary.txt").write_text(text)
     plots = []
@@ -2110,7 +2111,7 @@ def write_history(path, history):
         writer.writerows(history)
 
 
-def write_vtk(path, problem, d, fields, title):
+def write_vtk(path, problem, d, fields, title, temperature=None):
     mesh = problem.mesh
     u = d.reshape(-1, 3)
     lines = ["# vtk DataFile Version 3.0", f"UMT beam: {title}", "ASCII", "DATASET UNSTRUCTURED_GRID",
@@ -2122,6 +2123,9 @@ def write_vtk(path, problem, d, fields, title):
     lines += ["25"] * len(mesh.elements)
     lines += [f"POINT_DATA {len(mesh.nodes)}", "VECTORS displacement double"]
     lines += [f"{a:.9g} {b:.9g} {c:.9g}" for a, b, c in u]
+    if temperature is not None:
+        lines += ["SCALARS temperature double 1", "LOOKUP_TABLE default"]
+        lines += [f"{v:.12g}" for v in temperature]
     lines.append(f"CELL_DATA {len(mesh.elements)}")
     for name, values in fields.items():
         lines += [f"SCALARS {name} double 1", "LOOKUP_TABLE default"]
@@ -2165,11 +2169,22 @@ def summary(config, problem, run):
         f"{m.activation} activation" if m.enabled else ""))
     lines += [f"  lattice viscosity {_fmt(p.eta_lattice, 'Pa s')}, eddy viscosity {_fmt(p.eta_eddy, 'Pa s')}, "
               f"reaction power {_fmt(p.reaction_power, 'W/m^3')}",
-              f"  initial Phi_c {p.phi_c0}, initial Phi_k {p.phi_k0}", ""]
+              f"  initial Phi_c {p.phi_c0}, initial Phi_k {p.phi_k0}"]
+    th = p.thermal
+    lines += [f"  temperature field: {'on' if th.enabled else 'off'}" + (
+        f", specific heat {_fmt(th.specific_heat, 'J/(kg K)')}, conductivity {_fmt(th.conductivity, 'W/(m K)')}, "
+        f"thermal expansion {_fmt(th.expansion, '1/K')}" if th.enabled else ""), ""]
     a = config["analysis"]
-    lines += ["Analysis", "  " + ", ".join(f"{k} {v}" for k, v in a.items()),
-              f"  isothermal at {_fmt(p.temperature, 'K')}: no temperature field is solved, so thermoelastic "
-              "(Zener) loss is not included (spec Section 10)",
+    if run.thermal is not None:
+        f = run.thermal
+        where = (f"convect with h = {_fmt(f.h, 'W/(m^2 K)')} to surroundings at {_fmt(p.temperature, 'K')}"
+                 if f.surfaces == "convection" else "are insulated")
+        temperature = (f"  temperature field solved with the displacement from {_fmt(p.temperature, 'K')} (spec "
+                       f"Section 10, Crank-Nicolson): the outer surfaces {where}; thermoelastic (Zener) loss included")
+    else:
+        temperature = (f"  isothermal at {_fmt(p.temperature, 'K')}: no temperature field is solved, so "
+                       "thermoelastic (Zener) loss is not included (spec Section 10)")
+    lines += ["Analysis", "  " + ", ".join(f"{k} {v}" for k, v in a.items()), temperature,
               f"  {len(h) - 1} steps in {run.seconds:.1f} s, {run.newton_iterations} Newton iterations, "
               f"{run.factorizations} factorizations", ""]
     lines += [f"Results at t = {last['time']:.6g} s"]
@@ -2186,13 +2201,20 @@ def summary(config, problem, run):
     lines += [f"  largest von Mises stress {_fmt(last['von_mises_max'] / 1e6, 'MPa')} (at a Gauss point)",
               f"  Phi_c: largest {last['phi_c_max']:.4e}, volume mean {last['phi_c_mean']:.4e}",
               f"  Phi_k: largest {last['phi_k_max']:.4e}, volume mean {last['phi_k_mean']:.4e}",
-              f"  physical entropy generated {_fmt(last['entropy_generated'], 'J/K')}", ""]
+              f"  physical entropy generated {_fmt(last['entropy_generated'], 'J/K')}"]
+    if "T_max" in last:
+        lines.append(f"  temperature: lowest {last['T_min']:.6f} K, highest {last['T_max']:.6f} K, "
+                     f"volume mean {last['T_mean']:.6f} K")
+    lines.append("")
     lines += ["Energy balance, spec Eq. (18)",
               f"  kinetic {_fmt(last['kinetic'], 'J')}, stored {_fmt(last['stored'], 'J')}, "
               f"external work {_fmt(last['work'], 'J')}, dissipated {_fmt(last['lost'], 'J')}"]
     for k in ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release"):
         if last[f"loss_{k}"]:
             lines.append(f"    {k}: {_fmt(last[f'loss_{k}'], 'J')}")
+    if "thermoelastic_exchange" in last:
+        lines.append(f"    thermoelastic exchange {_fmt(last['thermoelastic_exchange'], 'J')}: work that left the "
+                     "mechanics as heat through the thermal strain (negative: heat turned back into work)")
     scale = max(abs(last["work"]), last["stored"] + last["kinetic"], last["lost"], 1e-300)
     worst = max(abs(r["energy_defect"]) for r in h)
     share = f", {worst / last['lost']:.2e} of the energy dissipated" if last["lost"] > 0 else ""
@@ -2204,6 +2226,15 @@ def summary(config, problem, run):
                   f"{_fmt(excess, 'J')} ({excess / viscous:.2e}) exceeds the integrator's viscous work: the "
                   "histories use the path heat, the balance the work; a large share means the time step "
                   "does not resolve the motion"]
+    if "heat_generated" in last:
+        generated, worst_heat = last["heat_generated"], max(abs(r["heat_defect"]) for r in h)
+        lines += ["", "Heat balance, spec Eq. (27)",
+                  f"  heat generated {_fmt(generated, 'J')} (the losses {_fmt(last['lost'], 'J')} and the "
+                  f"thermoelastic source {_fmt(generated - last['lost'], 'J')}), given to the surroundings "
+                  f"{_fmt(last['heat_to_surroundings'], 'J')}, held by the beam {_fmt(last['heat_stored'], 'J')}",
+                  f"  largest imbalance over the run {worst_heat:.3e} J",
+                  f"  conduction loss int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: its "
+                  "entropy is in Phi_c and the physical entropy"]
     checks = [r["yield_check"] for r in h if "yield_check" in r]
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
@@ -2311,14 +2342,16 @@ def plot_all(folder, problem, run):
 
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(7, 6), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
     energies = [("kinetic", [r["kinetic"] for r in h]), ("stored", [r["stored"] for r in h]),
-                ("external work", [r["work"] for r in h]), ("dissipated", [r["lost"] for r in h])]
+                ("external work", [r["work"] for r in h]), ("dissipated", [r["lost"] for r in h]),
+                ("to heat by thermal strain", [r.get("thermoelastic_exchange", 0.0) for r in h])]
     # a series that is zero throughout (kinetic energy in a static run) is left out; external work is
     # dashed because, with little loss, it lies on top of the stored energy
     _lines(top, t, [(n, v) for n, v in energies if np.any(np.asarray(v) != 0)], dashed=("external work",))
     top.set_title("Energy (spec Eq. 18)", color=TEXT, loc="left", fontsize=10)
     _style(top, "", "energy (J)")
     bottom.plot(t, [r["energy_defect"] for r in h], color=SERIES[6], linewidth=2)
-    bottom.set_title("imbalance: kinetic + stored change - work + dissipated", color=MUTED, loc="left", fontsize=9)
+    bottom.set_title("imbalance: kinetic + stored change - work + dissipated"
+                     + (" + to heat" if "thermoelastic_exchange" in h[-1] else ""), color=MUTED, loc="left", fontsize=9)
     _style(bottom, "time (s)", "J")
     save(fig, "energy.png")
 
@@ -2339,6 +2372,15 @@ def plot_all(folder, problem, run):
     right.set_title("Stiffness index Phi_k", color=TEXT, loc="left", fontsize=10)
     _style(right, "time (s)", "Phi_k")
     save(fig, "tsi.png")
+
+    if "T_max" in h[-1]:
+        T0 = problem.params.temperature
+        fig, ax = plt.subplots(figsize=(7, 4))
+        _lines(ax, t, [(name, [r[key] - T0 for r in h]) for name, key in
+                       (("highest", "T_max"), ("volume mean", "T_mean"), ("lowest", "T_min"))])
+        ax.set_title(f"Temperature change from {T0:.6g} K", color=TEXT, loc="left", fontsize=10)
+        _style(ax, "time (s)", "temperature change (K)")
+        save(fig, "temperature.png")
 
     if problem.supports:
         fig, ax = plt.subplots(figsize=(7, 4))
