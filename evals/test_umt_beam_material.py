@@ -226,7 +226,8 @@ def test_very_slow_relaxation_keeps_its_heat():
 
 def test_microplastic_return_is_admissible_when_phi_k_moves_a_lot_in_one_step():
     """A strong structural reaction moves Phi_k, hence the active fraction f, within the step: the
-    return at the start-of-step f left the driving force at 1.89 times the yield threshold."""
+    return at the start-of-step f left the driving force at 2.15 times the yield threshold here
+    (1.89 in the review's own case)."""
     p = SteelParameters(micro=Microplastic(True, 155e6, 1e9, 0.10, 0.20, "seeded"), reaction_power=3.4e9)
     point = SteelPoint(p)
     dt = 0.1
