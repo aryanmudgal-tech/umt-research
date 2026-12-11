@@ -300,3 +300,46 @@ def test_a_tiny_step_is_solved_to_its_force_tolerance():
         d, v = dp + beta * dt ** 2 * a, vp + gamma * dt * a
     assert np.linalg.norm(run.v[free] - v) <= 1e-9 * np.linalg.norm(v)
     assert np.linalg.norm(run.a[free] - a) <= 1e-9 * np.linalg.norm(a)
+
+
+def test_the_exact_impulse_of_each_time_function():
+    from umt_beam import time_impulse
+    cases = [({"type": "constant"}, 2.0, 2.0),
+             ({"type": "ramp", "t_ramp": 1.0}, 2.0, 1.5),
+             ({"type": "harmonic", "frequency": 5.0}, 0.2, 0.0),
+             ({"type": "harmonic", "frequency": 5.0}, 0.1, 2 / (2 * math.pi * 5.0)),
+             ({"type": "half_sine", "t_d": 0.3}, 1.0, 2 * 0.3 / math.pi),
+             ({"type": "triangle", "t_d": 0.3}, 1.0, 0.15),
+             ({"type": "triangle", "t_d": 0.4}, 0.1, 0.4 * 0.25 ** 2),
+             ({"type": "rectangle", "t_d": 0.3}, 1.0, 0.3),
+             ({"type": "table", "times": [0.0, 1.0, 2.0], "values": [0.0, 1.0, 1.0]}, 3.0, 2.5)]
+    for spec, t, expected in cases:
+        assert math.isclose(time_impulse(spec, t), expected, rel_tol=1e-12, abs_tol=1e-15), spec
+
+
+def pulsed(time, dt, steps):
+    mesh = bar(1.0, 4, size=0.05, width=0.05, depth=0.05)
+    loads = [{"kind": "point", "x": 1.0, "force": [0, -1000.0, 0], "time": time}]
+    pb = Problem(mesh, SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}], loads)
+    return solve(pb, {"type": "dynamic", "dt": dt, "steps": steps})
+
+
+def test_a_half_sine_pulse_delivers_its_exact_impulse_and_a_missed_one_is_flagged():
+    """F sin(pi t / t_d) delivers 2 F t_d / pi. Over 20 steps the integrator applies it to the
+    trapezoid's (pi / 20)^2 / 12; a pulse that ends before the first sample is applied as nothing,
+    which the equilibrium and the impulse audit cannot see (they use the same samples), and the
+    summary warns. A rectangle that switches off on a step boundary is sampled there at its mean
+    and applied exactly."""
+    td = 1e-3
+    run = pulsed({"type": "half_sine", "t_d": td}, td / 20, 30)
+    (r,) = run.applied_impulse
+    assert math.isclose(r["exact"], 2 * td / math.pi, rel_tol=1e-12)
+    assert math.isclose(r["exact"] * r["resultant"][1], -2000.0 * td / math.pi, rel_tol=1e-12)
+    assert math.isclose(r["relative"], (math.pi / 20) ** 2 / 12, rel_tol=2e-2)
+    assert "WARNING" not in section_summary(run)
+    missed = pulsed({"type": "half_sine", "t_d": td}, 4 * td, 5)
+    assert missed.applied_impulse[0]["applied"] == 0 and missed.applied_impulse[0]["relative"] == 1.0
+    assert all(r["impulse_audit_nodes"] < 1e-6 for r in missed.history[1:])  # blind to it
+    assert "WARNING: the time step does not resolve this load" in section_summary(missed)
+    switch = pulsed({"type": "rectangle", "t_d": 5e-4}, 1e-4, 10)
+    assert switch.applied_impulse[0]["relative"] < 1e-12

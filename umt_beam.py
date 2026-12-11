@@ -1493,7 +1493,7 @@ TIME_FUNCTIONS = {
     "harmonic": "sin(2 pi f t)",
     "half_sine": "a half-sine pulse sin(pi t / t_d) for t <= t_d, then zero",
     "triangle": "rises to full value at t_d/2 and back to zero at t_d",
-    "rectangle": "full value for t <= t_d, then zero",
+    "rectangle": "full value for t < t_d, then zero (half value at t_d itself)",
     "table": "linear between (time, factor) pairs; holds the last factor",
 }
 
@@ -1511,11 +1511,42 @@ def time_factor(spec, t):
     if kind == "triangle":
         td = spec["t_d"]
         return max(0.0, 1 - abs(2 * t / td - 1)) if 0 <= t <= td else 0.0
-    if kind == "rectangle":
-        return 1.0 if 0 <= t <= spec["t_d"] else 0.0
+    if kind == "rectangle":  # a step that ends on the switch-off takes the mean of its two sides
+        td = spec["t_d"]
+        if abs(t - td) <= 1e-9 * td:
+            return 0.5
+        return 1.0 if 0 <= t < td else 0.0
     if kind == "table":
         times, values = np.asarray(spec["times"], float), np.asarray(spec["values"], float)
         return float(np.interp(t, times, values, left=values[0], right=values[-1]))
+    raise ValueError(f"unknown time function {kind!r}")
+
+
+def time_impulse(spec, t):
+    """int_0^t of the time function, exactly (t >= 0): the impulse a unit load delivers by time t."""
+    kind = spec.get("type", "constant")
+    if kind == "constant":
+        return t
+    if kind == "ramp":
+        tr = spec["t_ramp"]
+        return t if tr <= 0 else (t * t / (2 * tr) if t <= tr else tr / 2 + t - tr)
+    if kind == "harmonic":
+        w, phase = 2 * math.pi * spec["frequency"], spec.get("phase", 0.0)
+        return (math.cos(phase) - math.cos(w * t + phase)) / w
+    if kind == "half_sine":
+        td = spec["t_d"]
+        return td / math.pi * (1 - math.cos(math.pi * min(t, td) / td))
+    if kind == "triangle":
+        td = spec["t_d"]
+        x = min(t, td) / td
+        return td * x * x if x <= 0.5 else td * (2 * x - x * x - 0.5)
+    if kind == "rectangle":
+        return min(t, spec["t_d"])
+    if kind == "table":
+        times, values = np.asarray(spec["times"], float), np.asarray(spec["values"], float)
+        points = np.unique(np.concatenate([[0.0, t], times[(times > 0) & (times < t)]]))
+        f = np.interp(points, times, values, left=values[0], right=values[-1])
+        return float(np.sum(0.5 * (f[1:] + f[:-1]) * np.diff(points)))
     raise ValueError(f"unknown time function {kind!r}")
 
 
@@ -1745,6 +1776,7 @@ class Run:
         self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
         self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
         self.preparation = None  # totals of the preparation before a release, kept apart from the run's
+        self.applied_impulse = None  # each load's exact impulse against the one the integrator applied
         self.history = []
         self.peak = None
 
@@ -2051,8 +2083,27 @@ class Run:
         nodes = (model.M @ v1).reshape(-1, 3).sum(axis=0)
         size = max(np.linalg.norm(nodes), np.linalg.norm(points))
         integral = float(np.linalg.norm(points - nodes) / size) if size > 0 else 0.0
-        self.audit = {"impulse_audit_nodes": nodal, "impulse_audit_identity": identity,
-                      "impulse_audit_momentum": integral}
+        self.audit = {"impulse_audit_nodes": nodal, "impulse_audit_nodes_abs": float(np.linalg.norm(dh - quad)),
+                      "impulse_audit_identity": identity, "impulse_audit_momentum": integral}
+
+    def _applied_impulse(self, dt, steps, gamma):
+        """Each load's impulse over the run: the exact integral of its time function against the
+        Newmark quadrature dt [(1 - gamma) f_n + gamma f_n+1] of its samples, which is what the
+        integrator applied. A pulse that falls between the samples, or a jump inside a step, shows
+        here, where the equilibrium and the impulse audit cannot see it (both use the samples)."""
+        out = []
+        for i, item in enumerate(self.pb.loads.items):
+            spec = item["time"]
+            phi = np.array([time_factor(spec, n * dt) for n in range(steps + 1)])
+            applied = dt * float(np.sum((1 - gamma) * phi[:-1] + gamma * phi[1:]))
+            size = dt * float(np.sum((1 - gamma) * np.abs(phi[:-1]) + gamma * np.abs(phi[1:])))
+            exact = time_impulse(spec, steps * dt)
+            scale = max(abs(exact), size)
+            out.append({"load": i + 1, "kind": item["kind"], "time": spec.get("type", "constant"),
+                        "convention": item["convention"], "exact": exact, "applied": applied,
+                        "relative": abs(applied - exact) / scale if scale > 0 else 0.0,
+                        "resultant": np.asarray(item["resultant"], float)})
+        return out
 
     # ------------------------------------------------------------------ analyses
 
@@ -2204,6 +2255,8 @@ class Run:
             self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
             self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
             self._tell(n, steps, t)
+        if not release:  # a release removes the loads at t = 0 (gravity, constant, stays)
+            self.applied_impulse = self._applied_impulse(dt, steps, gamma)
         return self
 
 
@@ -2446,12 +2499,27 @@ def summary(config, problem, run):
         worst = {k: max(r[k] for r in audits) for k in audits[0] if k.startswith("impulse_audit")}
         lines += ["", "Impulse audit, spec Eq. (16), largest over the run",
                   f"  nodes: Delta(M d') against the Newmark quadrature of f_ext - f_int on the free dofs "
-                  f"{worst['impulse_audit_nodes']:.2e} of the step's impulse (support reactions balance the rest)",
+                  f"{worst['impulse_audit_nodes']:.2e} of the step's impulse, {worst['impulse_audit_nodes_abs']:.2e} N s "
+                  "(support reactions balance the rest)",
                   f"  points: Delta(gc pi0) = mean(gc) Delta(pi0) - mean(pi0) Delta(Phi_c) to "
                   f"{worst['impulse_audit_identity']:.2e}, with pi0 = rho0 N d' / gc at each Gauss point; "
                   f"int gc pi0 dV0 against the nodal momentum {worst['impulse_audit_momentum']:.2e}"]
+    applied = getattr(run, "applied_impulse", None)
+    if applied:
+        gamma = run.s.get("gamma", 0.5)
+        lines += ["", "Applied impulse of each load: the exact integral of its time function over the run against "
+                  f"what the integrator applied, dt [(1 - gamma) f_n + gamma f_n+1] of its samples (gamma {gamma})"]
+        for r in applied:
+            force = r["resultant"]
+            newtons = (f"; resultant impulse ({', '.join(f'{c:.4e}' for c in r['exact'] * force)}) N s exact, "
+                       f"({', '.join(f'{c:.4e}' for c in r['applied'] * force)}) applied") if np.any(force) else ""
+            channel = ", a reference channel: it transmits gc times this, below" if r["convention"] == "reference" else ""
+            lines.append(f"  load {r['load']} ({r['kind']}, {r['time']}{channel}): int f dt {r['exact']:.6e} s exact, "
+                         f"{r['applied']:.6e} s applied, {r['relative']:.2e} apart{newtons}"
+                         + (" - WARNING: the time step does not resolve this load (a pulse shorter than a step, "
+                            "or a jump inside one); use a smaller step" if r["relative"] > 1e-2 else ""))
     if any(r.get(f"J_ref_{c}") for r in h for c in "xyz"):
-        lines += ["", "Reference impulse channels, spec Eq. (3)",
+        lines += ["", "Reference impulse channels, spec Eq. (3), trapezoidal in time",
                   f"  J_ref = ({last['J_ref_x']:.4e}, {last['J_ref_y']:.4e}, {last['J_ref_z']:.4e}) N s, "
                   f"transmitted gc J_ref = ({last['J_tr_x']:.4e}, {last['J_tr_y']:.4e}, {last['J_tr_z']:.4e}) N s"]
     lines += ["", "Files: history.csv (every step), result.vtk and peak.vtk (ParaView), plots/*.png, "
