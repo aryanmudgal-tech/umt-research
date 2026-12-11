@@ -1435,17 +1435,32 @@ class ThermalField:
         """int rho0 c (u - u_base) dV0 (J)."""
         return float((self.C @ (u - u_base)).sum())
 
+    def _fourier_rate(self, u):
+        grad = self.gradient(u)
+        return self.k * np.einsum("pi,pi->p", grad, grad) / (self.T0 + self.gauss(u)) ** 2
+
     def conduction_entropy(self, un, u1, dt):
-        """Fourier entropy per unit mass at every Gauss point over the step, J/(kg K): the
-        trapezoidal rule on k_h |grad T|^2 / T^2 (manuscript Eq. 41), divided by rho0."""
+        """Fourier entropy per unit mass at every Gauss point over the step, J/(kg K): k_h |grad T|^2
+        / T^2 (manuscript Eq. 41), divided by rho0, integrated in time by two-point Gauss over the
+        temperature interpolated linearly through the step. It is positive, and exact while T stays
+        near T0: the gradient g0 -> g1 gives (|g0|^2 + g0.g1 + |g1|^2) / 3 per unit time. The
+        endpoint mean would give (|g0|^2 + |g1|^2) / 2 and the midpoint |g0 + g1|^2 / 4: for a gradient
+        that reverses in the step (g1 = -g0) three times and zero times the true |g0|^2 / 3."""
         if self.k == 0:
             return np.zeros(self.model.gauss_count)
+        a = 0.5 - 0.5 / math.sqrt(3.0)
+        early, late = (1 - a) * un + a * u1, a * un + (1 - a) * u1
+        return 0.5 * dt * (self._fourier_rate(early) + self._fourier_rate(late)) / self.rho0
 
-        def rate(u):
-            grad = self.gradient(u)
-            return self.k * np.einsum("pi,pi->p", grad, grad) / (self.T0 + self.gauss(u)) ** 2
-
-        return 0.5 * dt * (rate(un) + rate(u1)) / self.rho0
+    def conduction_within_step(self, un, u1, dt):
+        """The part of the step's Fourier entropy that comes from the change of the gradient inside
+        the step, k |g1 - g0|^2 / (12 T^2) dt / rho0 (the Gauss value less the midpoint one): when it
+        is not small against the whole, the step does not resolve the thermal history."""
+        if self.k == 0:
+            return np.zeros(self.model.gauss_count)
+        change = self.gradient(u1 - un)
+        T = self.T0 + self.gauss(0.5 * (un + u1))
+        return dt * self.k * np.einsum("pi,pi->p", change, change) / (12 * T ** 2) / self.rho0
 
 
 # ==================================================================================================
@@ -1737,6 +1752,8 @@ class Run:
         self.heat = {"generated": 0.0, "surroundings": 0.0}
         self.exchange = 0.0  # mechanical energy turned into heat through the thermal strain
         self.conduction = 0.0  # int int k_h |grad T|^2 / T dV dt: the conduction loss
+        self.fourier = 0.0  # int rho0 s_q dV: the Fourier entropy, J/K
+        self.fourier_within = 0.0  # of which from the change of the gradient inside the steps
         self._heat_now = None
         self._u_rate = None  # the last step's temperature rate, to start the next step's rounds
         if self.u is not None:
@@ -1935,6 +1952,8 @@ class Run:
             self.heat["surroundings"] += th.to_surroundings(self.u, self.u_trial, dt)
             ds = th.conduction_entropy(self.u, self.u_trial, dt)
             self.conduction += model.volume_integral(p.rho0 * ds * (th.T0 + 0.5 * (self.uq + self.uq_trial)))
+            self.fourier += model.volume_integral(p.rho0 * ds)
+            self.fourier_within += model.volume_integral(p.rho0 * th.conduction_within_step(self.u, self.u_trial, dt))
             self.u, self.uq = self.u_trial, self.uq_trial
         self.J_ref += 0.5 * dt * (self._last_ref + ref)
         self.J_tr += 0.5 * dt * (self._last_trans + trans)
@@ -1978,7 +1997,8 @@ class Run:
                         "T_mean": T0 + model.volume_mean(self.uq),
                         "heat_generated": self.heat["generated"], "heat_to_surroundings": self.heat["surroundings"],
                         "heat_stored": heat, "heat_defect": heat - self.heat["generated"] + self.heat["surroundings"],
-                        "thermoelastic_exchange": self.exchange, "conduction_loss": self.conduction})
+                        "thermoelastic_exchange": self.exchange, "conduction_loss": self.conduction,
+                        "fourier_entropy": self.fourier, "fourier_entropy_within_steps": self.fourier_within})
         for i, dofs in enumerate(pb.support_groups):
             r = np.zeros(model.ndof)
             r[dofs] = reaction[dofs]
@@ -2414,6 +2434,13 @@ def summary(config, problem, run):
                   f"  largest imbalance over the run {worst_heat:.3e} J",
                   f"  conduction loss int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: its "
                   "entropy is in Phi_c and the physical entropy"]
+        fourier, within = last["fourier_entropy"], last["fourier_entropy_within_steps"]
+        if fourier > 0:
+            share = within / fourier
+            lines += [f"  Fourier entropy {_fmt(fourier, 'J/K')}, two-point Gauss in time over each step; the change "
+                      f"of the gradient inside the steps gives {share:.2e} of it"
+                      + (" - WARNING: above 1e-2 the time step does not resolve the thermal history; use a "
+                         "smaller step" if share > 1e-2 else "")]
     audits = [r for r in h if "impulse_audit_nodes" in r]
     if audits:
         worst = {k: max(r[k] for r in audits) for k in audits[0] if k.startswith("impulse_audit")}
