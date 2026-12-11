@@ -1003,6 +1003,11 @@ class SteelPoint:
     def stress(self, state, eps_n, eps1, rate1, dt, temperature=None):
         return self.update(state, eps_n, eps1, rate1, dt, temperature=temperature)[0]
 
+    def viscous_stress(self, state):
+        """The committed Kelvin stress 2 gk (eta_lattice + eta_eddy) e' (P, 6), engineering pairing."""
+        eta = self.p.eta_lattice + self.p.eta_eddy
+        return voigt_stress((2 * eta * state["gk"])[:, None] * state["rate"])
+
     def tangent(self, state, eps_n, eps1, rate1, dt, rate_factor, step=1e-8, temperature=None):
         """d(stress)/d(eps1) by central differences of the whole update, plus rate_factor times
         the analytic derivative with respect to the strain rate (P, 6, 6), engineering pairing."""
@@ -1722,6 +1727,7 @@ class Run:
         self._reset_heat()
         self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
         self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
+        self.preparation = None  # totals of the preparation before a release, kept apart from the run's
         self.history = []
         self.peak = None
 
@@ -2066,6 +2072,53 @@ class Run:
             self._tell(n, steps, n * dt)
         return self
 
+    def _prepare(self, preload):
+        """The specimen before a release at t = 0: the loads come on over a ramp and are held, on the
+        preload's own clock and in its own steps (so the specimen released is the same whatever the
+        vibration step), with the strain rates of that schedule in every rate-dependent branch.
+        Then the release velocity: "zero" (default: the specimen is held still at the release) stops
+        it and recomputes its stress without the viscous part; "continuous" keeps the motion of the
+        last preparation step (d_N - d_N-1) / h, with which the committed stress already agrees (a
+        specimen let go while it still creeps). rates False is the limiting
+        infinitely slow preparation (no viscous stress at any time). The preparation's totals and
+        history are kept on their own; the run's totals start at the release."""
+        pre = {"ramp": 1.0, "hold": 0.0, "steps": 10, "rates": True, "velocity": "zero", **(preload or {})}
+        n_pre = int(pre["steps"])
+        if not (pre["ramp"] > 0 and pre["hold"] >= 0 and n_pre >= 1):
+            raise ValueError("the preload needs a positive ramp time, a hold time not below 0 and steps")
+        if pre["velocity"] not in ("continuous", "zero"):
+            raise ValueError("the release velocity is 'continuous' or 'zero'")
+        still = not pre["rates"]
+        model = self.pb.model
+        self._record(0.0, np.zeros(model.ndof))
+        self.history[-1]["time"] = -(pre["ramp"] + pre["hold"])
+        schedule = [(pre["ramp"] / n_pre, n / n_pre, ("preload", "ramp")) for n in range(1, n_pre + 1)]
+        schedule += [(pre["hold"] / n_pre, 1.0, ("preload", "hold")) for _ in range(n_pre if pre["hold"] > 0 else 0)]
+        clock = -(pre["ramp"] + pre["hold"])
+        for h, scale, key in schedule:
+            before = self.d.copy()
+            clock += h
+            self.static_step(0.0, h, scale=scale, key=key, still=still)
+            self.history[-1]["time"] = clock
+            velocity = np.zeros_like(before) if still else (self.d - before) / h
+        if pre["velocity"] == "zero" and not still:
+            mat = self.pb.material
+            self.stress = self.stress - mat.viscous_stress(self.state)
+            self.state = {**self.state, "rate": np.zeros_like(self.state["rate"])}
+            velocity = np.zeros_like(velocity)
+        self.v = velocity
+        last = self.history[-1]
+        self.preparation = {
+            "ramp": pre["ramp"], "hold": pre["hold"], "steps": n_pre, "rates": not still,
+            "velocity": pre["velocity"], "work": self.work, "lost": sum(self.losses.values()),
+            **{f"loss_{k}": v for k, v in self.losses.items()},
+            "stored": last["stored"], "entropy_generated": last["entropy_generated"],
+            "release_speed_max": float(np.abs(velocity).max()),
+            **({k: last[k] for k in ("heat_generated", "heat_to_surroundings", "heat_stored")} if "heat_stored" in last else {}),
+        }
+        self.preparation_history = list(self.history)
+        self.release_state = {"d": self.d.copy(), "v": self.v.copy(), "eps": self.eps.copy()}
+
     def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False, preload=None):
         pb, model = self.pb, self.pb.model
         if not (dt > 0 and steps >= 1 and beta > 0 and gamma >= 0):
@@ -2073,18 +2126,7 @@ class Run:
         a0, a1 = 1 / (beta * dt ** 2), gamma / (beta * dt)
         free = pb.free
         if release:
-            # held still under the loads, which are then taken away at t = 0. The preload has its own
-            # physical clock (ramp, then hold, in its own steps; the material evolves on it), so the
-            # specimen released is the same whatever the vibration step. The beam's own weight stays.
-            pre = {"ramp": 1.0, "hold": 0.0, "steps": 10, **(preload or {})}
-            n_pre = int(pre["steps"])
-            if not (pre["ramp"] > 0 and pre["hold"] >= 0 and n_pre >= 1):
-                raise ValueError("the preload needs a positive ramp time, a hold time not below 0 and steps")
-            self._record(0.0, np.zeros(model.ndof))
-            for n in range(1, n_pre + 1):
-                self.static_step(0.0, pre["ramp"] / n_pre, scale=n / n_pre, key=("preload", "ramp"), still=True)
-            for n in range(n_pre if pre["hold"] > 0 else 0):
-                self.static_step(0.0, pre["hold"] / n_pre, scale=1.0, key=("preload", "hold"), still=True)
+            self._prepare(preload)
             self.history.clear()
             self.peak, self.baseline = None, None
             self.work, self.losses, self.viscous_excess = 0.0, {k: 0.0 for k in LOSSES}, 0.0
@@ -2094,6 +2136,8 @@ class Run:
         else:
             f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"])
         self.fext = f0
+        if release:
+            self.preparation["release_kinetic"] = 0.5 * float(self.v @ (model.M @ self.v))
         fint0 = model.internal_force(self.stress)
         self.a = np.zeros(model.ndof)
         lu_m = spla.splu(model.M[free][:, free].tocsc())
@@ -2144,7 +2188,8 @@ class Run:
 def solve(problem, analysis, monitor=None, progress=None):
     """Run the analysis described by a dict: {"type": "static", "duration", "steps"} or
     {"type": "dynamic", "dt", "steps", "beta", "gamma", "initial": "rest" | "release",
-    "preload": {"ramp": s, "hold": s, "steps": n}} (the preload only for a release)."""
+    "preload": {"ramp": s, "hold": s, "steps": n, "rates": True, "velocity": "zero" | "continuous"}}
+    (the preload only for a release; rates False is the limiting infinitely slow preparation)."""
     started = clock.time()
     run = Run(problem, analysis, monitor, progress)
     if analysis["type"] == "static":
@@ -2174,6 +2219,8 @@ def write_all(folder, config, problem, run):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "inputs.json").write_text(json.dumps(config, indent=2))
     write_history(folder / "history.csv", run.history)
+    if run.preparation is not None:
+        write_history(folder / "preparation.csv", run.preparation_history)
     write_vtk(folder / "result.vtk", problem, run.d, run.fields(), f"t = {run.history[-1]['time']:.6g} s", run.T)
     if run.peak is not None:
         write_vtk(folder / "peak.vtk", problem, run.peak["d"], run.peak["fields"],
@@ -2315,6 +2362,23 @@ def summary(config, problem, run):
         lines.append(f"  temperature: lowest {last['T_min']:.6f} K, highest {last['T_max']:.6f} K, "
                      f"volume mean {last['T_mean']:.6f} K")
     lines.append("")
+    if run.preparation is not None:
+        pr = run.preparation
+        how = ("with the strain rates of that schedule in every rate-dependent branch" if pr["rates"] else
+               "infinitely slowly, the limiting case with no viscous stress")
+        lost = [f"{k} {_fmt(pr[f'loss_{k}'], 'J')}" for k in LOSSES if pr[f"loss_{k}"]]
+        lines += ["Preparation before the release (preparation.csv; not in the totals below, which start at "
+                  "the release)",
+                  f"  loads ramped over {pr['ramp']:g} s and held {pr['hold']:g} s, {pr['steps']} steps each, {how}",
+                  f"  external work {_fmt(pr['work'], 'J')}, dissipated {_fmt(pr['lost'], 'J')}"
+                  + (f" ({', '.join(lost)})" if lost else "") + f", stored at the release {_fmt(pr['stored'], 'J')}",
+                  f"  release velocity {'kept from the last preparation step' if pr['velocity'] == 'continuous' else 'set to zero'}"
+                  f": largest {pr['release_speed_max']:.3e} m/s, kinetic energy {_fmt(pr['release_kinetic'], 'J')}"]
+        if "heat_stored" in pr:
+            lines.append(f"  heat generated {_fmt(pr['heat_generated'], 'J')}, given to the surroundings "
+                         f"{_fmt(pr['heat_to_surroundings'], 'J')}, held by the beam at the release "
+                         f"{_fmt(pr['heat_stored'], 'J')}")
+        lines.append("")
     lines += ["Energy balance, spec Eq. (18)",
               f"  kinetic {_fmt(last['kinetic'], 'J')}, stored {_fmt(last['stored'], 'J')}, "
               f"external work {_fmt(last['work'], 'J')}, dissipated {_fmt(last['lost'], 'J')}"]

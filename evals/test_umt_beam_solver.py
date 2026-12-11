@@ -218,6 +218,32 @@ def test_the_released_specimen_does_not_depend_on_the_vibration_step():
     assert first[0]["kinetic"] == 0
 
 
+def test_the_preparation_carries_its_viscous_stress_and_heat():
+    """The review's one-element cube with lattice viscosity 10 MPa s, a 0.05 s ramp and a 0.02 s
+    hold: the preparation once ran with zero strain rates (1 mm, 100 J stored, no heat); with the
+    schedule's rates it gives 0.5573 mm, 38.70 J stored and 38.14 J of heat at 10 steps a phase,
+    converging to the review's 0.5500 mm, 38.13 J and 37.72 J at 500."""
+    params = SteelParameters(E0=200e6, nu=0.0, eta_lattice=1e7, micro=Microplastic(enabled=False))
+    mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}])
+
+    def prepared(**preload):
+        run = solve(pb, {"type": "dynamic", "dt": 1e-3, "steps": 1, "initial": "release",
+                         "preload": {"ramp": 0.05, "hold": 0.02, **preload}}, monitor=(1.0, -0.5, 0.0))
+        return run, run.preparation_history[-1]["ux"], run.preparation
+    _, ux, pr = prepared(rates=False)
+    assert math.isclose(ux, 1e-3, rel_tol=1e-9) and pr["loss_lattice"] == 0
+    for steps, want in ((10, (0.5573e-3, 38.70, 38.14)), (500, (0.5500e-3, 38.13, 37.72))):
+        run, ux, pr = prepared(steps=steps)
+        assert np.allclose((ux, pr["stored"], pr["loss_lattice"]), want, rtol=2e-4)
+    assert run.preparation_history[0]["time"] == -0.07
+    # held still at the release (the default): no motion and no viscous stress at t = 0
+    assert pr["release_kinetic"] == 0 and np.abs(run.release_state["v"]).max() == 0
+    # let go while it creeps: the speed of the last preparation step carries over
+    run, _, pr = prepared(steps=10, velocity="continuous")
+    assert pr["release_kinetic"] > 0 and run.history[0]["kinetic"] == pr["release_kinetic"]
+
+
 def test_the_beams_own_weight_stays_on_after_the_release():
     loads = [{"kind": "gravity"}]
     pb = Problem(bar(1.0, 4), SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}], loads)
@@ -242,3 +268,35 @@ def test_a_slender_flexible_beam_converges_to_rounding():
     first = run.history[0]
     assert abs(run.history[-1]["energy_defect"]) < 1e-8 * first["stored"]
     assert run.history[-1]["uy"] > first["uy"]  # it swings back up
+
+
+def test_a_tiny_step_is_solved_to_its_force_tolerance():
+    """The review's Kelvin cube (E0 = 200 MPa, nu = 0, eta = 10 MPa s, 0.2 MPa end traction),
+    released and run for 200 steps of 1e-8 s. Solved for the total displacement, the inertia
+    a0 (d - d_pred) lost its digits and a rule accepting tiny corrections let an 8.2 % force
+    residual through; solved for the corrector, every step meets the force test."""
+    params = SteelParameters(E0=200e6, nu=0.0, eta_lattice=1e7, micro=Microplastic(enabled=False))
+    mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}])
+    run = solve(pb, {"type": "dynamic", "dt": 1e-8, "steps": 200, "initial": "release",
+                     "preload": {"ramp": 0.05, "hold": 0.02}}, monitor=(1.0, 0.5, 0.5))
+    rows = run.history[1:]
+    assert all(r["newton_residual"] <= 1e-8 and r["newton_at_rounding"] == 0 for r in rows)
+    # the same linear Newmark equations solved for the acceleration, from the same release state
+    import scipy.sparse.linalg as spla
+    from umt_beam import VISCOUS_PROJECTOR
+    model, free, P = pb.model, pb.free, pb.model.gauss_count
+    K = model.stiffness(pb.material.elastic_tangent(np.ones(P)))[free][:, free]
+    C = model.stiffness(np.broadcast_to(2 * 1e7 * VISCOUS_PROJECTOR, (P, 6, 6)))[free][:, free]
+    M = model.M[free][:, free]
+    dt, beta, gamma = 1e-8, 0.25, 0.5
+    d, v = run.release_state["d"][free], run.release_state["v"][free]
+    assert np.abs(v).max() == 0
+    a = spla.spsolve(M.tocsc(), -(K @ d + C @ v))
+    lu = spla.splu((M + gamma * dt * C + beta * dt ** 2 * K).tocsc())
+    for _ in range(200):
+        dp, vp = d + dt * v + (0.5 - beta) * dt ** 2 * a, v + (1 - gamma) * dt * a
+        a = lu.solve(-(K @ dp + C @ vp))
+        d, v = dp + beta * dt ** 2 * a, vp + gamma * dt * a
+    assert np.linalg.norm(run.v[free] - v) <= 1e-9 * np.linalg.norm(v)
+    assert np.linalg.norm(run.a[free] - a) <= 1e-9 * np.linalg.norm(a)
