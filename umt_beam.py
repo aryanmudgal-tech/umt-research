@@ -768,6 +768,43 @@ def benchmark_parameters():
 
 
 LOSSES = ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release")
+RATIOS = ("yield_ratio", "pinning_ratio", "unconverged")  # the largest over a step's substeps
+
+
+class StrainPath:
+    """The strain through one step at every point, for the material's substeps.
+
+    Static: the chord from eps0 to eps1, at the backward rate (eps1 - eps0) / dt, or with no
+    rate when still. Dynamic: the cubic Hermite curve through the end strains with the end
+    rates of the Newmark velocities, so a rate that reverses inside the step walks to its
+    turning point and back (with average-acceleration Newmark the curve is the quadratic of a
+    rate linear in time). With the temperature field, the thermal strain alpha_T u(s) I, u
+    linear in time, is taken off and T(s) = T0 + u(s) is returned."""
+
+    def __init__(self, eps0, eps1, dt, rate0=None, rate1=None, u0=None, u1=None, alpha=0.0, T0=0.0, still=False):
+        self.eps0, self.eps1, self.dt = eps0, eps1, dt
+        self.rate0, self.rate1, self.still = rate0, rate1, still
+        self.u0, self.u1, self.alpha, self.T0 = u0, u1, alpha, T0
+        self.rate_path = "constant" if rate1 is None else "linear"
+
+    def at(self, s, idx=slice(None)):
+        """(mechanical strain, engineering strain rate, temperature or None) at s in [0, 1]."""
+        p0, p1 = self.eps0[idx], self.eps1[idx]
+        if self.rate1 is None:
+            eps = p0 + s * (p1 - p0)
+            rate = np.zeros_like(p0) if self.still else (p1 - p0) / self.dt
+        else:
+            m0, m1 = self.dt * self.rate0[idx], self.dt * self.rate1[idx]
+            s2, s3 = s * s, s * s * s
+            eps = (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * m0 + (3 * s2 - 2 * s3) * p1 + (s3 - s2) * m1
+            rate = ((6 * s2 - 6 * s) * p0 + (3 * s2 - 4 * s + 1) * m0 + (6 * s - 6 * s2) * p1
+                    + (3 * s2 - 2 * s) * m1) / self.dt
+        if self.u0 is None:
+            return eps, rate, None
+        u = self.u0[idx] + s * (self.u1[idx] - self.u0[idx])
+        eps = eps.copy()
+        eps[:, :3] -= (self.alpha * u)[:, None]
+        return eps, rate, self.T0 + u
 
 
 class SteelPoint:
@@ -807,6 +844,18 @@ class SteelPoint:
         for l, b in enumerate(p.pinning):
             psi += b.strength * _norm(e - zeta[:, l]) ** 2
         return psi
+
+    def _rest_stress(self, eps_m, zeta, pbar):
+        """The part of s0 (Eq. 20) whose work is taken by the trapezoid rule (P, 6), Mandel: the
+        elastic, pinning and microplastic terms (the relaxation and viscous work are exact)."""
+        p = self.p
+        e = deviator(eps_m)
+        s = p.K0 * eps_m[:, :3].sum(axis=1)[:, None] * _ONES + 2 * p.mu_b * e
+        if p.micro.enabled:
+            s = s - 2 * p.mu0 * pbar
+        for l, b in enumerate(p.pinning):
+            s = s + 2 * b.strength * (e - zeta[:, l])
+        return s
 
     def _pinning(self, e1, zeta_n, G, r, Z):
         """argmin over |z| <= Z of G|e1 - z|^2 + r|z - zeta_n|, Eq. (60), at every point."""
@@ -852,24 +901,28 @@ class SteelPoint:
 
     # ------------------------------------------------------------------ the step
 
-    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False, rate_path="constant", temperature=None):
-        """Advance every point from the committed state over dt.
+    def update(self, state, eps_n, eps1, rate1, dt, rate_path="constant", temperature=None):
+        """Advance every point from the committed state over one substep dt, with the frozen
+        coefficients of JMPS Section 8.2 (gk, the relaxation times and the pinning thresholds of
+        the substep's start; the strain linear in time between eps_n and eps1).
 
-        eps_n, eps1: engineering strain at the two ends of the step (P, 6); rate1: the
-        engineering strain rate the viscous branches use at the end of the step (P, 6);
-        rate_path: how the strain rate runs through the step, for the viscous heat that the
-        histories receive: "constant" (rate1 throughout, as in a static step's backward rate)
-        or "linear" (from the committed rate to rate1, as within an average-acceleration
-        Newmark step); mean_rate: the integrator's own viscous work, for the energy balance, is
-        dt times the mean of the committed and new rates squared (the trapezoidal Newmark step)
-        instead of the end rate squared. losses["viscous_excess"] is the heat minus that work.
-        temperature: the end-of-step temperature at each point (P,), when the temperature field
-        is solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off);
-        None uses the uniform T.
-        Returns (stress paired with engineering strain (P, 6), new state, per-point
-        energies in J/m^3 over the step (with microplasticity also "yield_ratio", the
-        end-of-step |X| / (sqrt(2/3) sigma_y), at most 1 when admissible), end stored energy
-        gk Psi_0 (P,)).
+        eps_n, eps1: engineering strain at the two ends (P, 6); rate1: the engineering strain
+        rate the viscous branches use at the end (P, 6); rate_path: how the strain rate runs
+        through the substep, for the viscous heat: "constant" (rate1 throughout, as in a static
+        step's backward rate) or "linear" (from the committed rate to rate1, as within a Newmark
+        step). temperature: the temperature at each point (P,), when the temperature field is
+        solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off); None
+        uses the uniform T.
+        Returns (stress paired with engineering strain (P, 6), new state, per-point energies in
+        J/m^3 over the substep, end stored energy gk Psi_0 (P,)). Besides the losses, the energies
+        hold "work", the work done along the substep (exact for the elastic, relaxation and
+        viscous parts, the trapezoid of the endpoint stresses for the pinning and microplastic
+        parts), and "defect", the work defect of JMPS Eq. (64), work - Delta(gk Psi_0) - losses:
+        zero to rounding where every branch is integrated exactly, and the measure of the rest.
+        "yield_ratio" (with microplasticity) is the end |X| / (sqrt(2/3) sigma_y) and
+        "pinning_ratio" the largest end |2 G (e - zeta)| / r(gk) of a sliding pinning branch
+        inside its ball, each at most 1 when admissible; "unconverged" is 1 where the
+        microplastic return's fixed point on the active fraction did not converge.
         """
         p = self.p
         if not dt > 0:
@@ -882,6 +935,10 @@ class SteelPoint:
         T = np.broadcast_to(np.asarray(p.temperature if temperature is None else temperature, float), (P,))
         rhoT = p.rho0 * T
         losses = {name: np.zeros(P) for name in LOSSES}
+        f_n = p.active_fraction(phi_k_n) if p.micro.enabled else np.ones(P)
+        stored_n = gk_n * self._free_energy(en_m, state["xi"], state["zeta"], state["pbar"], f_n)
+        rest_n = gk_n[:, None] * self._rest_stress(en_m, state["zeta"], state["pbar"])
+        work_relaxation = np.zeros(P)
 
         # relaxation branches: exact along e(t) = en + t v, Eq. (59). The imbalance r = e - xi
         # follows r(s) = A (1 - exp(-s/tau)) + c exp(-s/tau), A = tau v, c = r(0); written this way
@@ -901,6 +958,9 @@ class SteelPoint:
                         + np.einsum("pji,pji->pj", A, c) * tau * one_minus_E ** 2  # 2 int (1 - e) e
                         - np.einsum("pji,pji->pj", c, c) * 0.5 * tau * np.expm1(-2 * x))  # int e^2
             losses["relaxation"] = (2 * gk_n[:, None] * mu / tau * np.maximum(integral, 0)).sum(axis=1)
+            # the branch's work, 2 gk mu v . int r dt, int r dt = tau [A (x - (1 - E)) + c (1 - E)]
+            r_integral = tau[..., None] * (A * _ramp_first(x)[..., None] + c * one_minus_E[..., None])
+            work_relaxation = (2 * gk_n[:, None] * mu * np.einsum("pi,pji->pj", v, r_integral)).sum(axis=1)
 
         # bounded pinning branches, Eq. (60)
         zeta1 = state["zeta"].copy()
@@ -924,10 +984,12 @@ class SteelPoint:
         pbar1 = state["pbar"].copy()
         q_mu0 = np.zeros(P)
         gk1, log_term = stiffness_index(q_mu0)
+        unconverged = np.zeros(P)
         if p.micro.enabled:
             m = p.micro
             ry = math.sqrt(2 / 3) * m.yield_stress
             f = p.active_fraction(1 - gk1)  # no friction yet: the reaction alone
+            done = False
             for _ in range(60):
                 stiff = p.h_acc(f) + m.hardening
                 X = 2 * p.mu0 * e1 - (stiff / f)[:, None] * state["pbar"]
@@ -936,10 +998,13 @@ class SteelPoint:
                 q_mu0 = ry * dgamma
                 gk1, log_term = stiffness_index(q_mu0)
                 f_next = p.active_fraction(1 - gk1)
-                done = np.abs(f_next - f).max() <= 1e-14 * m.f_max
+                change = np.abs(f_next - f)
                 f = f_next
-                if done:
+                if change.max() <= 1e-14 * m.f_max:
+                    done = True
                     break
+            if not done:  # not rejected here: the caller refines the substep where this is 1
+                unconverged = (change > 1e-14 * m.f_max).astype(float)
             flowing = dgamma > 0
             pbar1[flowing] += (dgamma[flowing] / nX[flowing])[:, None] * X[flowing]
         dsk = (bchi + log_term) / p.alpha
@@ -950,18 +1015,19 @@ class SteelPoint:
         # power 2 gk eta |e'|^2 integrated along the step's declared rate path; a rate that reverses
         # within a step still heats, although the integrator's work, mean stress times strain
         # increment, is then zero. The difference is returned on its own, for the energy balance
+        # gk runs linearly from gk_n to gk1 through the substep, the rate along its path
         d1 = deviator(mandel_strain(rate1))
-        r0 = state["rate"]
+        g0, g1 = gk_n, gk1 - gk_n
         if rate_path == "linear":
-            path = (_norm(r0) ** 2 + np.einsum("pi,pi->p", r0, d1) + _norm(d1) ** 2) / 3
+            a, b = state["rate"], d1 - state["rate"]
+            aa, ab, bb = _norm(a) ** 2, np.einsum("pi,pi->p", a, b), _norm(b) ** 2
+            path = g0 * (aa + ab + bb / 3) + g1 * (aa / 2 + 2 * ab / 3 + bb / 4)
         elif rate_path == "constant":
-            path = _norm(d1) ** 2
+            path = (g0 + 0.5 * g1) * _norm(d1) ** 2
         else:
             raise ValueError(f"unknown rate path {rate_path!r}")
-        work = _norm(0.5 * (r0 + d1)) ** 2 if mean_rate else _norm(d1) ** 2
-        losses["lattice"] = 2 * gk1 * p.eta_lattice * dt * path
-        losses["eddy"] = 2 * gk1 * p.eta_eddy * dt * path
-        losses["viscous_excess"] = 2 * gk1 * (p.eta_lattice + p.eta_eddy) * dt * (path - work)
+        losses["lattice"] = 2 * p.eta_lattice * dt * path
+        losses["eddy"] = 2 * p.eta_eddy * dt * path
 
         # impulse index, Eqs. (10) and (57): vibration losses and shared microplastic friction
         q_o = losses["relaxation"] + losses["pinning"] + losses["lattice"] + losses["eddy"]
@@ -980,7 +1046,6 @@ class SteelPoint:
         sigma = gk1[:, None] * s0 + (2 * gk1 * (p.eta_lattice + p.eta_eddy))[:, None] * d1
 
         # stiffness-release energy at the midpoint state, Eq. (62)
-        f_n = p.active_fraction(phi_k_n) if p.micro.enabled else np.ones(P)
         f_1 = p.active_fraction(1 - gk1) if p.micro.enabled else np.ones(P)
         mid = (0.5 * (en_m + e1_m), 0.5 * (state["xi"] + xi1), 0.5 * (state["zeta"] + zeta1),
                0.5 * (state["pbar"] + pbar1))
@@ -990,6 +1055,20 @@ class SteelPoint:
         if p.micro.enabled:  # end-of-step yield check: |X| / (sqrt(2/3) sigma_y) <= 1 is admissible
             X1 = 2 * p.mu0 * e1 - ((p.h_acc(f_1) + p.micro.hardening) / f_1)[:, None] * pbar1
             losses["yield_ratio"] = _norm(X1) / (math.sqrt(2 / 3) * p.micro.yield_stress)
+            losses["unconverged"] = unconverged
+        if p.pinning:  # end check of Eq. (60) with the end threshold r(gk1), inside the ball
+            ratio = np.zeros(P)
+            for l, b in enumerate(p.pinning):
+                r1 = b.threshold * gk1 ** b.exponent
+                inside = _norm(zeta1[:, l]) < b.saturation * (1 - 1e-9)
+                drive = 2 * b.strength * _norm(e1 - zeta1[:, l])
+                ratio = np.maximum(ratio, np.where(inside & (r1 > 0), drive / np.where(r1 > 0, r1, 1.0), 0.0))
+            losses["pinning_ratio"] = ratio
+        # work along the substep and its defect, JMPS Eq. (64)
+        rest_1 = gk1[:, None] * self._rest_stress(e1_m, zeta1, pbar1)
+        losses["work"] = (0.5 * np.einsum("pi,pi->p", rest_n + rest_1, e1_m - en_m) + work_relaxation
+                          + losses["lattice"] + losses["eddy"])
+        losses["defect"] = losses["work"] - (stored - stored_n) - sum(losses[k] for k in LOSSES)
         dsphys = (q_o + losses["microplastic"] + q_chi + losses["release"]) / rhoT
         new = {
             "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1,
@@ -999,6 +1078,49 @@ class SteelPoint:
             "sphys": state["sphys"] + dsphys,
         }
         return voigt_stress(sigma), new, losses, stored
+
+    def integrate(self, state, path, dt, substeps):
+        """Advance every point over a step along path (a StrainPath) in substeps (P,) uniform
+        substeps each, JMPS Section 8.4: every substep is one update along the chord of the path
+        between its ends. Returns update's four results, with every energy summed over the
+        substeps, "defect_abs" the sum of the absolute substep defects of Eq. (64), "travel" the
+        length of the deviatoric strain path walked, and the admissibility ratios the largest over
+        the substeps."""
+        substeps = np.asarray(substeps)
+        if np.all(substeps == 1):
+            (eps0, _, _), (eps1, rate1, T1) = path.at(0.0), path.at(1.0)
+            out = self.update(state, eps0, eps1, rate1, dt, path.rate_path, T1)
+            out[2]["defect_abs"] = np.abs(out[2]["defect"])
+            out[2]["travel"] = _norm(deviator(mandel_strain(eps1 - eps0)))
+            return out
+        P = len(substeps)
+        stress, stored = np.empty((P, 6)), np.empty(P)
+        new = {k: np.empty_like(v) for k, v in state.items()}
+        losses = None
+        for n in np.unique(substeps):
+            idx = np.flatnonzero(substeps == n)
+            sub = {k: v[idx] for k, v in state.items()}
+            total = None
+            before = path.at(0.0, idx)[0]
+            for k in range(1, int(n) + 1):
+                eps_k, rate_k, T_k = path.at(k / n, idx)
+                s_k, sub, L, psi = self.update(sub, before, eps_k, rate_k, dt / n, path.rate_path, T_k)
+                L["defect_abs"] = np.abs(L["defect"])
+                L["travel"] = _norm(deviator(mandel_strain(eps_k - before)))
+                if total is None:
+                    total = L
+                else:
+                    for key, value in L.items():
+                        total[key] = np.maximum(total[key], value) if key in RATIOS else total[key] + value
+                before = eps_k
+            if losses is None:
+                losses = {key: np.zeros(P) for key in total}
+            for key, value in total.items():
+                losses[key][idx] = value
+            stress[idx], stored[idx] = s_k, psi
+            for key in new:
+                new[key][idx] = sub[key]
+        return stress, new, losses, stored
 
     def stress(self, state, eps_n, eps1, rate1, dt, temperature=None):
         return self.update(state, eps_n, eps1, rate1, dt, temperature=temperature)[0]
@@ -1047,6 +1169,17 @@ def _ramp_integral(x):
     xl = np.where(small, 1.0, x)
     closed = xl - 2 * (-np.expm1(-xl)) + 0.5 * (-np.expm1(-2 * xl))
     return np.where(small, series, closed)
+
+
+def _ramp_first(x):
+    """x - (1 - exp(-x)) = int_0^x (1 - exp(-u)) du, by its series below x = 0.05 (x^2/2 for small x)."""
+    x = np.asarray(x, float)
+    small = x < 0.05
+    xs = np.where(small, x, 0.0)
+    series = xs ** 2 * (1 / 2 + xs * (-1 / 6 + xs * (1 / 24 + xs * (-1 / 120 + xs * (1 / 720 + xs * (
+        -1 / 5040 + xs * (1 / 40320 + xs * (-1 / 362880))))))))
+    xl = np.where(small, 1.0, x)
+    return np.where(small, series, xl + np.expm1(-xl))
 
 
 def _candidate(e, zeta_n, t, lam):
@@ -1707,7 +1840,11 @@ class Run:
         self.fext = np.zeros(n)
         self.stored = np.zeros(model.gauss_count)
         self.losses = {k: 0.0 for k in LOSSES}
-        self.viscous_excess = 0.0  # viscous heat on the rate path minus the integrator's viscous work
+        self.beyond = 0.0  # work along the resolved path inside the steps beyond their endpoint quadrature
+        self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
+        self.substeps = np.ones(model.gauss_count, dtype=int)  # material substeps at each point
+        self.substep_check = {}  # the last step's substep acceptance, for the history
+        self.unresolved = 0.0  # largest disagreement left where the substeps reached their limit
         self.work = 0.0
         self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
         self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
@@ -1726,6 +1863,7 @@ class Run:
         self.u_trial, self.uq_trial = self.u, self.uq
         self._reset_heat()
         self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
+        self.pinning_check = None  # largest end-of-step pinning drive / r(gk) inside the ball, last step
         self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
         self.preparation = None  # totals of the preparation before a release, kept apart from the run's
         self.history = []
@@ -1799,6 +1937,56 @@ class Run:
                 return d, packed
         raise SolverError("the temperature and the displacement did not settle together; try a smaller time step")
 
+    def _solve(self, newton, y0, eps_n, dt):
+        """The step's equilibrium with the material's substeps held fixed through the iterations,
+        then the substep check of JMPS Section 8.4 at the solution; where it fails, the points
+        take twice the substeps and the step is solved again from where it stood."""
+        self.substeps = np.maximum(1, self.substeps // 2)
+        for _ in range(16):
+            y, packed = self._coupled(newton, y0, eps_n, dt)
+            if not self._refine(packed[0], dt):
+                return y, packed
+            y0 = y
+        raise SolverError("the material substeps did not settle; try a smaller time step")
+
+    def _refine(self, trial, dt):
+        """Compare the step integrated with n and 2n substeps at every point: loss, gk and the
+        internal variables must agree within substep_tolerance (the loss against its own size
+        plus 1e-3 of the largest point's, the internal variables against the strain path walked
+        plus 1e-3 of the longest), and the microplastic return must have converged. True when
+        some point was given more substeps."""
+        mat = self.pb.material
+        n = self.substeps
+        _, state1, loss1 = trial[3], trial[3], trial[4]
+        _, state2, loss2, _ = mat.integrate(self.state, self._path, dt, 2 * n)
+        tol = self.s.get("substep_tolerance", 1e-3)
+        q1, q2 = (sum(L[k] for k in LOSSES) for L in (loss1, loss2))
+        worst = np.abs(q2 - q1) / (q2 + 1e-3 * q2.max() + 1e-300)
+        change = np.abs(state2["gk"] - self.state["gk"])
+        worst = np.maximum(worst, np.abs(state2["gk"] - state1["gk"]) / (change + 1e-3 * change.max() + 1e-15))
+        travel = loss2["travel"]
+        scale = travel + 1e-3 * travel.max() + 1e-300
+        for key in ("xi", "zeta", "pbar"):
+            if state2[key].size:
+                diff = np.linalg.norm((state2[key] - state1[key]).reshape(len(n), -1, 6), axis=2).max(axis=1)
+                worst = np.maximum(worst, diff / scale)
+        bad = worst > tol
+        unconverged = loss1.get("unconverged", np.zeros(len(n))) > 0
+        bad |= unconverged
+        limit = self.s.get("max_substeps", 64)
+        more = bad & (n < limit)
+        stuck = bad & ~more
+        if np.any(stuck & unconverged):
+            raise SolverError("the microplastic return did not converge at the finest substep; try a smaller "
+                              "time step")
+        if np.any(stuck):
+            self.unresolved = max(self.unresolved, float(worst[stuck].max()))
+        self.substeps = np.where(more, 2 * n, n)
+        self.substep_check = {"substeps_max": int(self.substeps.max()),
+                              "substeps_refined": int((self.substeps > 1).sum()),
+                              "substep_disagreement": float(worst[~more].max() / tol) if np.any(~more) else 0.0}
+        return bool(np.any(more))
+
     # ------------------------------------------------------------------ linear algebra
 
     def _factor(self, K):
@@ -1814,7 +2002,7 @@ class Run:
         self.factorizations += 1
         return lu
 
-    def _trial(self, step, v, eps_n, dt, mean_rate, still=False):
+    def _trial(self, step, v, eps_n, dt, still=False):
         """The material at the end of a step whose displacement increment is step (ndof,). The strain
         is built from the increment, eps_n + B step, never from the total displacement: in a slender
         body or a very short step the increment is far smaller than the displacement, and B d would
@@ -1825,9 +2013,11 @@ class Run:
             rate = np.zeros_like(eps)
         else:
             rate = model.strains(v) if v is not None else (eps - eps_n) / dt
-        stress, state, losses, stored = mat.update(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
-                                                   rate, dt, mean_rate, "linear" if v is not None else "constant",
-                                                   self._temperature(self.uq_trial))
+        th = self.thermal
+        self._path = StrainPath(eps_n, eps, dt, self._rate_n if v is not None else None,
+                                rate if v is not None else None, self.uq, self.uq_trial,
+                                th.alpha_T if th else 0.0, th.T0 if th else 0.0, still)
+        stress, state, losses, stored = mat.integrate(self.state, self._path, dt, self.substeps)
         if self.thermal is not None:  # the Fourier entropy of the trial temperatures, spec Eq. (11)
             ds = self.thermal.conduction_entropy(self.u, self.u_trial, dt)
             state = {**state, "sc": state["sc"] + ds, "sphys": state["sphys"] + ds,
@@ -1919,9 +2109,16 @@ class Run:
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
-        self.viscous_excess += model.volume_integral(losses["viscous_excess"])
+        # the step's endpoint (trapezoid) work at each point, which the structure delivers, against the
+        # work along the resolved path inside the step, which the material's heat and storage account for
+        step_work = 0.5 * np.einsum("pi,pi->p", self.stress + stress,
+                                    self._mech(eps, self.uq_trial) - self._mech(self.eps, self.uq))
+        self.beyond += model.volume_integral(losses["work"] - step_work)
+        self.material_defect += model.volume_integral(losses["defect_abs"])
         if "yield_ratio" in losses:
             self.yield_check = float(losses["yield_ratio"].max())
+        if "pinning_ratio" in losses:
+            self.pinning_check = float(losses["pinning_ratio"].max())
         if self.thermal is not None:
             th, p = self.thermal, self.pb.params
             gk = 0.5 * (self.state["gk"] + state["gk"])
@@ -1954,15 +2151,19 @@ class Run:
         row = {
             "time": t,
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
-            # Eq. (18) with the integrator's own viscous work; the histories take the path heat
-            "energy_defect": kinetic + stored - self.baseline - self.work + lost - self.viscous_excess + self.exchange,
-            "viscous_heat_beyond_work": self.viscous_excess,
+            # Eq. (18) with the heat of the resolved path; of it, the path's work beyond the steps'
+            # endpoint quadrature (shrinks with the step) and the material's own defect, Eq. (64)
+            "energy_defect": kinetic + stored - self.baseline - self.work + lost + self.exchange,
+            "path_work_beyond_steps": self.beyond,
+            "material_work_defect": self.material_defect,
+            **self.substep_check,
             **{f"loss_{k}": v for k, v in self.losses.items()},
             "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
             "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "von_mises_max": float(von_mises(self.stress).max()),
             **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
+            **({"pinning_check": self.pinning_check} if self.pinning_check is not None else {}),
             **(self.audit or {}),
             **self.newton_last,
             "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],
@@ -2044,7 +2245,7 @@ class Run:
         eps_n = self.eps
 
         def residual(d):  # d: the step's displacement increment
-            trial = self._trial(d, None, eps_n, dt, False, still)
+            trial = self._trial(d, None, eps_n, dt, still)
             load = self._load(t, trial[3], scale, fixed=fixed)
             fint, fext = trial[-1], load[0]
             R = fint - fext
@@ -2057,7 +2258,7 @@ class Run:
             return pb.model.stiffness(self._tangent(eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt))
 
         newton = (lambda d0: self._newton(d0, residual, matrix, dt, key or ("static", dt, still)))
-        y, (trial, (fext, ref, trans)) = self._coupled(newton, np.zeros_like(self.d), eps_n, dt)
+        y, (trial, (fext, ref, trans)) = self._solve(newton, np.zeros_like(self.d), eps_n, dt)
         d = self.d + y
         self._commit(t, d, np.zeros_like(d), np.zeros_like(d), trial, fext, ref, trans, dt)
 
@@ -2129,7 +2330,8 @@ class Run:
             self._prepare(preload)
             self.history.clear()
             self.peak, self.baseline = None, None
-            self.work, self.losses, self.viscous_excess = 0.0, {k: 0.0 for k in LOSSES}, 0.0
+            self.work, self.losses = 0.0, {k: 0.0 for k in LOSSES}
+            self.beyond = self.material_defect = 0.0
             self._reset_heat()
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
             f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"], 1.0, ("gravity",))
@@ -2159,7 +2361,7 @@ class Run:
                 acc = a0 * y
                 vel = vp + a1 * y
                 d = self.d + xp + y
-                trial = self._trial(xp + y, vel, eps_n, dt, gamma == 0.5)
+                trial = self._trial(xp + y, vel, eps_n, dt)
                 load = self._load(t, trial[3], fixed=fixed)
                 fint, fext = trial[-1], load[0]
                 inertia = model.M @ acc
@@ -2176,7 +2378,8 @@ class Run:
 
             guess = beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
             newton = (lambda d0: self._newton(d0, residual, matrix, dt, ("dynamic", dt, beta, gamma)))
-            y, packed = self._coupled(newton, guess, eps_n, dt)
+            self._rate_n = model.strains(self.v)
+            y, packed = self._solve(newton, guess, eps_n, dt)
             d = self.d + xp + y
             trial, acc, vel, (fext, ref, trans) = packed
             self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
@@ -2392,17 +2595,29 @@ def summary(config, problem, run):
     worst = max(abs(r["energy_defect"]) for r in h)
     share = f", {worst / last['lost']:.2e} of the energy dissipated" if last["lost"] > 0 else ""
     lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play{share})"]
-    viscous = last["loss_lattice"] + last["loss_eddy"]
-    if viscous:
-        excess = last["viscous_heat_beyond_work"]
-        lines += [f"  viscous heat along each step's rate path {_fmt(viscous, 'J')}, of which "
-                  f"{_fmt(excess, 'J')} ({excess / viscous:.2e}) exceeds the integrator's viscous work: the "
-                  "histories use the path heat, the balance the work; a large share means the time step "
-                  "does not resolve the motion"]
+    beyond = last["path_work_beyond_steps"]
+    lines += [f"  at the end {last['energy_defect']:.3e} J: {beyond:.3e} J of it is work done along the strain path "
+              f"inside the steps beyond the steps' endpoint (trapezoid) work, which shrinks with the time step, "
+              f"and {last['energy_defect'] - beyond:.3e} J remains (the integrator's own)",
+              f"  material work defects, JMPS Eq. (64), summed in absolute value over every substep "
+              f"{last['material_work_defect']:.3e} J"]
+    refined = [r["substeps_max"] for r in h if "substeps_max" in r]
+    if refined:
+        tol = run.s.get("substep_tolerance", 1e-3)
+        line = (f"  material substeps: up to {max(refined)} in a step at a point; at every point the loss, gk and "
+                f"internal variables agree with twice the substeps within {tol:.0e}")
+        if run.unresolved:
+            line += (f", except where the limit of {run.s.get('max_substeps', 64)} was reached (largest "
+                     f"disagreement {run.unresolved:.2e}: use a smaller time step)")
+        lines.append(line)
     checks = [r["yield_check"] for r in h if "yield_check" in r]
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
                   "(at most 1: every point admissible)"]
+    checks = [r["pinning_check"] for r in h if "pinning_check" in r]
+    if checks:
+        lines += [f"  pinning: largest end-of-step |2 G (e - zeta)| / r(gk) of a branch inside its ball "
+                  f"{max(checks):.6f} (at most 1: admissible with the end-of-step threshold)"]
     if "heat_generated" in last:
         generated, worst_heat = last["heat_generated"], max(abs(r["heat_defect"]) for r in h)
         lines += ["", "Heat balance, spec Eq. (27)",
