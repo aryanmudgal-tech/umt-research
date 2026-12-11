@@ -566,7 +566,8 @@ def build_section(spec):
 # One step from the committed state at t_n to t_n + dt, at fixed temperature:
 #
 # - relaxation branches (Snoek C and N, reduced dislocation drag, ...): exact update along a
-#   linear strain path, Eq. (59), with tau = tau_ref exp[(H/R)(1/T - 1/T_ref)] gk^q, Eq. (27);
+#   linear strain path, Eq. (59), with tau = tau_ref exp[(H/R)(1/T - 1/T_ref)], Eq. (27) as revised
+#   (no gk factor: no microscopic law makes an atomic relaxation time scale with the stiffness);
 # - bounded pinning branches (magnetic walls, dislocation breakaway): the constrained
 #   incremental minimisation of Eq. (60), with r = r0 gk^q;
 # - microplasticity: the homogenised radial return of Eqs. (35)-(37), with the active fraction
@@ -602,12 +603,13 @@ def _norm(v):
 
 @dataclass
 class Relaxation:
-    """One-time-scale relaxation branch, Eqs. (27)-(28) and (32)."""
+    """One-time-scale relaxation branch, Eqs. (27)-(28) and (32). Revised Eq. (27):
+    tau_j(T) = tau_ref exp[(H_j/R)(1/T - 1/T_ref)], with no factor gk^q_j; gk stays in the stored
+    energy and the entropy production."""
     name: str
     strength: float  # mu_j, Pa (shear modulus units)
     tau_ref: float  # s, at T_ref
     enthalpy: float = 0.0  # H_j, J/mol
-    exponent: float = 0.0  # q_j in tau = ... gk^q
 
 
 @dataclass
@@ -691,16 +693,16 @@ class SteelParameters:
         return m.f_max * (m.seed + (1 - m.seed) * phi_k)
 
     def relaxation_times(self, gk, temperature=None):
-        """tau_j (P, branches) at stiffness integrity gk (P,) and the temperature: the uniform T, or
-        a value at each point (P,) when the temperature field is solved."""
+        """tau_j (P, branches) at the temperature, revised Eq. (27): the uniform T, or a value at
+        each point (P,) when the temperature field is solved. gk (P,) only sets the shape: the
+        relaxation times do not depend on the stiffness integrity."""
         if not self.relaxation:
             return np.zeros((len(gk), 0))
         ref = np.array([b.tau_ref for b in self.relaxation])
         H = np.array([b.enthalpy for b in self.relaxation])
-        q = np.array([b.exponent for b in self.relaxation])
         T = np.broadcast_to(np.asarray(self.temperature if temperature is None else temperature, float), gk.shape)
         arrhenius = np.exp(H / R_GAS * (1 / T[:, None] - 1 / self.T_ref))
-        return ref * arrhenius * gk[:, None] ** q
+        return ref * arrhenius
 
     def validate(self):
         problems = []
@@ -2299,7 +2301,7 @@ def summary(config, problem, run):
               f"  mu0 {_fmt(p.mu0, 'Pa')}, mu_b {_fmt(p.mu_b, 'Pa')}, K0 {_fmt(p.K0, 'Pa')}"]
     for b in p.relaxation:
         lines.append(f"  relaxation '{b.name}': mu {_fmt(b.strength, 'Pa')}, tau_ref {_fmt(b.tau_ref, 's')}, "
-                     f"H {_fmt(b.enthalpy, 'J/mol')}, q {b.exponent}")
+                     f"H {_fmt(b.enthalpy, 'J/mol')}")
     for b in p.pinning:
         lines.append(f"  pinning '{b.name}': G {_fmt(b.strength, 'Pa')}, r0 {_fmt(b.threshold, 'Pa')}, "
                      f"Z {b.saturation:.4g}, q {b.exponent}")
@@ -2883,7 +2885,6 @@ RELAXATION_FIELDS = [
     ("strength", "strength mu_j", "Pa", "positive"),
     ("tau_ref", "relaxation time at T_ref", "s", "positive"),
     ("enthalpy", "activation enthalpy H_j", "J/mol", "nonnegative"),
-    ("exponent", "exponent q_j in tau = ... gk^q", "", "nonnegative"),
 ]
 PINNING_FIELDS = [
     ("strength", "strength G_l", "Pa", "positive"),
@@ -2936,7 +2937,7 @@ def _ask_value(q, question, value, unit, kind):
 
 def _new_branch(family, number):
     if family == "relaxation":
-        return {"name": f"relaxation {number}", "strength": 1e7, "tau_ref": 0.1, "enthalpy": 0.0, "exponent": 0.0}
+        return {"name": f"relaxation {number}", "strength": 1e7, "tau_ref": 0.1, "enthalpy": 0.0}
     return {"name": f"pinning {number}", "strength": 1e9, "threshold": 1e3, "saturation": 1e-5, "exponent": 0.0}
 
 
@@ -3087,12 +3088,23 @@ def ask_material(q):
                 raise
 
 
+def _relaxation(b):
+    """A relaxation branch from its description. An input written before the revision of Eq. (27)
+    may still carry exponent 0, which changes nothing; any other value is refused."""
+    b = dict(b)
+    q = b.pop("exponent", 0.0)
+    if q:
+        raise ValueError(f"relaxation '{b.get('name', '')}' has exponent q_j = {q}: the revised Eq. (27) has "
+                         "no gk factor in the relaxation time, tau_j(T) = tau_ref exp[(H/R)(1/T - 1/T_ref)]")
+    return Relaxation(**b)
+
+
 def parameters(m):
     micro = m["micro"]
     return SteelParameters(
         E0=m["E0"], nu=m["nu"], rho0=m["rho0"], temperature=m["temperature"], T_ref=m["T_ref"],
         molar_mass=m["molar_mass"], phi_c0=m["phi_c0"], phi_k0=m["phi_k0"],
-        relaxation=[Relaxation(**b) for b in m["relaxation"]],
+        relaxation=[_relaxation(b) for b in m["relaxation"]],
         pinning=[Pinning(**b) for b in m["pinning"]],
         micro=Microplastic(**micro) if micro.get("enabled") else Microplastic(enabled=False),
         eta_lattice=m["eta_lattice"], eta_eddy=m["eta_eddy"], reaction_power=m["reaction_power"],

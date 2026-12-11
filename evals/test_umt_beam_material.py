@@ -103,12 +103,20 @@ def test_debye_loss_per_cycle():
     assert math.isclose(last, expected, rel_tol=2e-4)
 
 
-def test_relaxation_time_follows_arrhenius():
-    p = SteelParameters(relaxation=[Relaxation("C", 12e6, 2.2, 84100.0, exponent=1.0)], micro=OFF,
+def test_relaxation_time_follows_arrhenius_and_not_the_stiffness():
+    """Revised Eq. (27): tau_j(T) = tau_ref exp[(H/R)(1/T - 1/T_ref)], the same at any gk."""
+    p = SteelParameters(relaxation=[Relaxation("C", 12e6, 2.2, 84100.0)], micro=OFF,
                         temperature=320.0, T_ref=298.0)
     tau = p.relaxation_times(np.array([1.0, 0.5]))
     expected = 2.2 * math.exp(84100.0 / 8.314462618 * (1 / 320 - 1 / 298))
-    assert np.allclose(tau[:, 0], [expected, 0.5 * expected])
+    assert np.allclose(tau[:, 0], [expected, expected])
+
+
+def test_an_input_with_a_relaxation_exponent_is_refused_unless_it_is_zero():
+    from umt_beam import _relaxation
+    assert _relaxation({"name": "C", "strength": 12e6, "tau_ref": 2.2, "exponent": 0.0}) == Relaxation("C", 12e6, 2.2)
+    with pytest.raises(ValueError, match="revised Eq. \\(27\\)"):
+        _relaxation({"name": "C", "strength": 12e6, "tau_ref": 2.2, "exponent": 1.0})
 
 
 def test_pinning_slides_at_its_threshold_and_saturates():
