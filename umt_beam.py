@@ -1909,8 +1909,9 @@ class Run:
         or a step so short that rounding holds the residual above that, when the residual is
         within ROUNDING_ACCEPT eps of the size of the terms it is summed from (a backward error at
         machine precision: the step then solves equations that differ from the true ones only in
-        the last digits of their terms). The achieved ratio, the iterations and which test stopped
-        the step are kept for the history. residual(y) -> (R, trial, scale, rounding), with
+        the last digits of their terms). The full equilibrium residual of the accepted state (not a
+        correction: M a + f_int - f_ext on the free dofs, in N), its ratio to the force scale, the
+        iterations and which test stopped the step are kept for the history. residual(y) -> (R, trial, scale, rounding), with
         rounding() the term sizes; matrix(y, trial) -> K_eff."""
         free = self.pb.free
         d = d0.copy()
@@ -1936,6 +1937,7 @@ class Run:
                     self.newton_iterations += it
                     self.newton_last = {"newton_iterations": it,
                                         "newton_residual": norm / reference if reference else 0.0,
+                                        "newton_force_residual": norm, "newton_force_scale": reference,
                                         "newton_at_rounding": stop}
                     return d, trial
                 stale = self.lu is None or self.lu_key != key or full or it >= 8 or norm > previous
@@ -2352,6 +2354,15 @@ def _fmt(value, unit=""):
     return f"{value:.4g} {unit}".strip()
 
 
+def strain_drift(run):
+    """Largest |eps - B d| over the largest |eps| at the end of a run: the strain the steps carried,
+    each built from its whole increment d_n+1 - d_n (predictor and corrector together), against the
+    strain of the final displacement. Rounding alone separates them."""
+    eps = run.eps
+    size = np.abs(eps).max()
+    return float(np.abs(eps - run.pb.model.strains(run.d)).max() / size) if size > 0 else 0.0
+
+
 def summary(config, problem, run):
     pb, h = problem, run.history
     last = h[-1]
@@ -2412,11 +2423,19 @@ def summary(config, problem, run):
         tol = run.s.get("tolerance", 1e-8)
         at_rounding = sum(r["newton_at_rounding"] for r in solved)
         worst = max(r["newton_residual"] for r in solved)
-        line = (f"  equilibrium: largest force residual {worst:.2e} of the step's force scale (tolerance {tol:.0e})")
+        newtons = max(r["newton_force_residual"] for r in solved)
+        line = (f"  equilibrium: largest full force residual M a + f_int - f_ext {worst:.2e} of the step's force scale "
+                f"(tolerance {tol:.0e}), largest in newtons {newtons:.2e} N")
         if at_rounding:
             line += (f"; {at_rounding} of {len(solved)} steps stopped at rounding, the residual within "
                      f"{ROUNDING_ACCEPT} eps of the size of the terms it is summed from")
         lines.append(line)
+        lines.append(f"  strain: built step by step from the increments, eps_n + B (d_n+1 - d_n); against B d of the "
+                     f"final displacement it differs by {strain_drift(run):.1e} of the largest strain")
+        if pb.loads.has_reference:
+            lines.append("  tangent: approximate. A reference load transmits gc t_ref, and gc evolves with the state; "
+                         "the tangent leaves out d f_ext / d d, which may slow or stop convergence but not change a "
+                         "converged answer: every step is accepted on the full residual above")
     lines.append("")
     lines += [f"Results at t = {last['time']:.6g} s"]
     if "uy" in last:

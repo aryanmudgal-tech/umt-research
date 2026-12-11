@@ -270,18 +270,24 @@ def test_a_slender_flexible_beam_converges_to_rounding():
     assert run.history[-1]["uy"] > first["uy"]  # it swings back up
 
 
-def test_a_tiny_step_is_solved_to_its_force_tolerance():
+@pytest.mark.parametrize("velocity", ["zero", "continuous"])
+def test_a_tiny_step_is_solved_to_its_force_tolerance(velocity):
     """The review's Kelvin cube (E0 = 200 MPa, nu = 0, eta = 10 MPa s, 0.2 MPa end traction),
     released and run for 200 steps of 1e-8 s. Solved for the total displacement, the inertia
     a0 (d - d_pred) lost its digits and a rule accepting tiny corrections let an 8.2 % force
-    residual through; solved for the corrector, every step meets the force test."""
+    residual through; solved for the corrector, every step meets the force test. Released held
+    still (v = 0) and released while still creeping (v and a both nonzero from the first step),
+    it matches the linear Newmark equations solved directly for the acceleration."""
+    from umt_beam import strain_drift
     params = SteelParameters(E0=200e6, nu=0.0, eta_lattice=1e7, micro=Microplastic(enabled=False))
     mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
     pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}])
     run = solve(pb, {"type": "dynamic", "dt": 1e-8, "steps": 200, "initial": "release",
-                     "preload": {"ramp": 0.05, "hold": 0.02}}, monitor=(1.0, 0.5, 0.5))
+                     "preload": {"ramp": 0.05, "hold": 0.02, "velocity": velocity}}, monitor=(1.0, 0.5, 0.5))
     rows = run.history[1:]
     assert all(r["newton_residual"] <= 1e-8 and r["newton_at_rounding"] == 0 for r in rows)
+    assert all(r["newton_force_residual"] <= 1e-8 * r["newton_force_scale"] for r in rows)
+    assert strain_drift(run) < 1e-12  # the increments carry the predictor: eps = B d to rounding
     # the same linear Newmark equations solved for the acceleration, from the same release state
     import scipy.sparse.linalg as spla
     from umt_beam import VISCOUS_PROJECTOR
@@ -291,8 +297,13 @@ def test_a_tiny_step_is_solved_to_its_force_tolerance():
     M = model.M[free][:, free]
     dt, beta, gamma = 1e-8, 0.25, 0.5
     d, v = run.release_state["d"][free], run.release_state["v"][free]
-    assert np.abs(v).max() == 0
     a = spla.spsolve(M.tocsc(), -(K @ d + C @ v))
+    if velocity == "zero":
+        assert np.abs(v).max() == 0
+    else:  # still creeping at the release: the stress the run starts from carries C v
+        assert np.abs(v).max() > 0 and run.preparation["release_kinetic"] > 0
+        assert math.isclose(run.history[0]["kinetic"], run.preparation["release_kinetic"], rel_tol=1e-12)
+    assert np.abs(a).max() > 0  # the release starts with an acceleration
     lu = spla.splu((M + gamma * dt * C + beta * dt ** 2 * K).tocsc())
     for _ in range(200):
         dp, vp = d + dt * v + (0.5 - beta) * dt ** 2 * a, v + (1 - gamma) * dt * a
