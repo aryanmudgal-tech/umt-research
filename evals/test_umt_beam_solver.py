@@ -227,8 +227,8 @@ def test_the_preparation_carries_its_viscous_stress_and_heat():
     mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
     pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}])
 
-    def prepared(**preload):
-        run = solve(pb, {"type": "dynamic", "dt": 1e-3, "steps": 1, "initial": "release",
+    def prepared(dt=1e-3, **preload):
+        run = solve(pb, {"type": "dynamic", "dt": dt, "steps": 1, "initial": "release",
                          "preload": {"ramp": 0.05, "hold": 0.02, **preload}}, monitor=(1.0, -0.5, 0.0))
         return run, run.preparation_history[-1]["ux"], run.preparation
     _, ux, pr = prepared(rates=False)
@@ -239,6 +239,12 @@ def test_the_preparation_carries_its_viscous_stress_and_heat():
     assert run.preparation_history[0]["time"] == -0.07
     # held still at the release (the default): no motion and no viscous stress at t = 0
     assert pr["release_kinetic"] == 0 and np.abs(run.release_state["v"]).max() == 0
+    state = run.release_state
+    elastic = np.einsum("pab,pb->pa", pb.material.elastic_tangent(np.ones(len(state["eps"]))), state["eps"])
+    assert np.allclose(state["stress"], elastic, rtol=1e-12, atol=1e-12 * np.abs(elastic).max())
+    # the specimen released is the same whatever the vibration step: the preparation has its own
+    other, _, other_pr = prepared(dt=1e-7, steps=500)
+    assert np.array_equal(other.release_state["d"], state["d"]) and other_pr == pr
     # let go while it creeps: the speed of the last preparation step carries over
     run, _, pr = prepared(steps=10, velocity="continuous")
     assert pr["release_kinetic"] > 0 and run.history[0]["kinetic"] == pr["release_kinetic"]

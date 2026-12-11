@@ -2192,7 +2192,8 @@ class Run:
             **({k: last[k] for k in ("heat_generated", "heat_to_surroundings", "heat_stored")} if "heat_stored" in last else {}),
         }
         self.preparation_history = list(self.history)
-        self.release_state = {"d": self.d.copy(), "v": self.v.copy(), "eps": self.eps.copy()}
+        self.release_state = {"d": self.d.copy(), "v": self.v.copy(), "eps": self.eps.copy(),
+                              "stress": self.stress.copy()}
 
     def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False, preload=None):
         pb, model = self.pb, self.pb.model
