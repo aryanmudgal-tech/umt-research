@@ -1220,6 +1220,31 @@ class Model:
                        axis=-1)
         return eps.reshape(-1, 6)
 
+    def magnitudes(self, d):
+        """|B| |d| at every Gauss point (e*q, 6): the size of the terms each strain of d is summed
+        from, for the rounding scale of a residual."""
+        if not hasattr(self, "_Gt_abs"):
+            self._Gt_abs, self._GtT_abs = np.abs(self._Gt), np.abs(self._GtT)
+        u = np.abs(d)[self.edofs].reshape(-1, 20, 3)
+        E, Q = self.w.shape
+        H = (self._Gt_abs @ u).reshape(E, Q, 3, 3)
+        return np.stack([H[..., 0, 0], H[..., 1, 1], H[..., 2, 2], H[..., 1, 2] + H[..., 2, 1],
+                         H[..., 0, 2] + H[..., 2, 0], H[..., 0, 1] + H[..., 1, 0]], axis=-1).reshape(-1, 6)
+
+    def force_magnitudes(self, size):
+        """sum int |B|^T |s| dV0 from stress sizes (e*q, 6): the size of the terms each internal force
+        is summed from."""
+        self.magnitudes(np.zeros(self.ndof)) if not hasattr(self, "_Gt_abs") else None
+        s = np.abs(size).reshape(self.w.shape + (6,))
+        S = np.empty(self.w.shape + (3, 3))
+        S[..., 0, 0], S[..., 1, 1], S[..., 2, 2] = s[..., 0], s[..., 1], s[..., 2]
+        S[..., 1, 2] = S[..., 2, 1] = s[..., 3]
+        S[..., 0, 2] = S[..., 2, 0] = s[..., 4]
+        S[..., 0, 1] = S[..., 1, 0] = s[..., 5]
+        E, Q = self.w.shape
+        f = (self._GtT_abs @ (S * self.w[..., None, None]).reshape(E, Q * 3, 3)).reshape(-1, 60)
+        return np.bincount(self.edofs.ravel(), weights=f.ravel(), minlength=self.ndof)
+
     def internal_force(self, stress):
         """f_int = sum int B^T s dV0 from stresses (e*q, 6) paired with engineering strain."""
         s = stress.reshape(self.w.shape + (6,))
@@ -1615,6 +1640,9 @@ class LoadSet:
 # After each step the program records the energy balance of Eq. (18), with the losses the
 # material reports, and the physical momentum.
 
+ROUNDING_ACCEPT = 16  # a residual within this many eps of its terms' size is at machine precision
+
+
 class SolverError(RuntimeError):
     pass
 
@@ -1682,6 +1710,7 @@ class Run:
         self.monitor = problem.mesh.nearest_node(monitor) if monitor is not None else None
         self.lu, self.lu_key = None, None
         self.newton_iterations = 0
+        self.newton_last = {}  # iterations and achieved residual / force scale of the last step
         self.factorizations = 0
         self.thermal = None
         self.u = self.u_base = self.uq = None  # temperature rise at the nodes, its baseline, at Gauss points
@@ -1779,9 +1808,13 @@ class Run:
         self.factorizations += 1
         return lu
 
-    def _trial(self, d, v, eps_n, dt, mean_rate, still=False):
+    def _trial(self, step, v, eps_n, dt, mean_rate, still=False):
+        """The material at the end of a step whose displacement increment is step (ndof,). The strain
+        is built from the increment, eps_n + B step, never from the total displacement: in a slender
+        body or a very short step the increment is far smaller than the displacement, and B d would
+        lose its digits to rounding (eps |d| / h against the strain itself)."""
         model, mat = self.pb.model, self.pb.material
-        eps = model.strains(d)
+        eps = eps_n + model.strains(step)
         if still:  # loaded infinitely slowly: no viscous stress
             rate = np.zeros_like(eps)
         else:
@@ -1795,8 +1828,33 @@ class Run:
                      "gc": state["gc"] * np.exp(-mat.p.alpha * ds)}
         return eps, rate, stress, state, losses, stored, model.internal_force(stress)
 
+    def _rounding(self, step, vel, acc, fext):
+        """The size of the terms the residual of a step is summed from, at every dof: |K| |strain|
+        through the unrelaxed stiffness, the viscous stress of the rate, |M| |a| and the load. A
+        residual within a few eps of it is as small as double precision can make it."""
+        model, p = self.pb.model, self.pb.params
+        gk = self.state["gk"]
+        strain = model.magnitudes(step) + np.abs(self.eps)
+        if self.uq_trial is not None:
+            strain[:, :3] += self.thermal.alpha_T * np.abs(self.uq_trial)[:, None]
+        size = np.einsum("pab,pb->pa", np.abs(self.pb.material.elastic_tangent(gk)), strain)
+        if vel is not None and p.eta_lattice + p.eta_eddy > 0:
+            size += (2 * (p.eta_lattice + p.eta_eddy) * gk)[:, None] * model.magnitudes(vel)
+        r = model.force_magnitudes(size) + np.abs(fext)
+        if acc is not None:
+            r += abs(model.M) @ np.abs(acc)
+        return r
+
     def _newton(self, d0, residual, matrix, dt, key):
-        """Solve R(d) = 0 on the free dofs, from d0. residual(d) -> (R, trial); matrix(d, trial) -> K_eff."""
+        """Solve R(y) = 0 on the free dofs, from y0 = d0, for the step's unknown y (the displacement
+        increment of a static step, the Newmark corrector d - d_pred of a dynamic one). A step is
+        accepted when the force residual meets tol times the force scale, or, in a body so slender
+        or a step so short that rounding holds the residual above that, when the residual is
+        within ROUNDING_ACCEPT eps of the size of the terms it is summed from (a backward error at
+        machine precision: the step then solves equations that differ from the true ones only in
+        the last digits of their terms). The achieved ratio, the iterations and which test stopped
+        the step are kept for the history. residual(y) -> (R, trial, scale, rounding), with
+        rounding() the term sizes; matrix(y, trial) -> K_eff."""
         free = self.pb.free
         d = d0.copy()
         full = self.s.get("tangent", "modified") == "full"
@@ -1808,10 +1866,20 @@ class Run:
             d = d0.copy()
             xs, fs = [], []
             for it in range(max_iter):
-                R, trial, reference = residual(d)
+                R, trial, reference, rounding = residual(d)
                 norm = np.linalg.norm(R[free])
+                stop = None
                 if norm <= tol * reference or reference == 0:
+                    stop = 0
+                elif norm <= 1e4 * tol * reference:
+                    floor = np.finfo(float).eps * np.abs(rounding()[free]).max()
+                    if np.abs(R[free]).max() <= ROUNDING_ACCEPT * floor:
+                        stop = 1
+                if stop is not None:
                     self.newton_iterations += it
+                    self.newton_last = {"newton_iterations": it,
+                                        "newton_residual": norm / reference if reference else 0.0,
+                                        "newton_at_rounding": stop}
                     return d, trial
                 stale = self.lu is None or self.lu_key != key or full or it >= 8 or norm > previous
                 if stale:
@@ -1821,11 +1889,6 @@ class Run:
                 previous = norm
                 x = d[free]
                 f = -self.lu.solve(R[free])
-                if np.linalg.norm(f) <= 1e-12 * np.linalg.norm(x):
-                    # converged to rounding: in a slender, flexible body the residual can rest above
-                    # tol * reference at machine precision (eps |K| |d| against small forces)
-                    self.newton_iterations += it
-                    return d, trial
                 xs.append(x.copy())
                 fs.append(f)
                 if depth and len(fs) > 1:
@@ -1838,8 +1901,9 @@ class Run:
                     d[free] = x + f
             full = True  # try once more with a fresh tangent at every iteration
             previous = np.inf
-        raise SolverError(f"Newton did not converge in {max_iter} iterations (residual {norm:.3e} against "
-                          f"{reference:.3e}); try a smaller time step")
+        raise SolverError(f"Newton did not converge in {max_iter} iterations: the force residual stopped at "
+                          f"{norm:.3e} N against a force scale of {reference:.3e} N (a ratio of "
+                          f"{norm / reference:.2e}, tolerance {tol:.0e}); try a smaller time step")
 
     # ------------------------------------------------------------------ bookkeeping
 
@@ -1894,6 +1958,7 @@ class Run:
             "von_mises_max": float(von_mises(self.stress).max()),
             **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
             **(self.audit or {}),
+            **self.newton_last,
             "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],
             "J_ref_x": self.J_ref[0], "J_ref_y": self.J_ref[1], "J_ref_z": self.J_ref[2],
             "J_tr_x": self.J_tr[0], "J_tr_y": self.J_tr[1], "J_tr_z": self.J_tr[2],
@@ -1972,21 +2037,22 @@ class Run:
         fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"], scale)
         eps_n = self.eps
 
-        def residual(d):
+        def residual(d):  # d: the step's displacement increment
             trial = self._trial(d, None, eps_n, dt, False, still)
             load = self._load(t, trial[3], scale, fixed=fixed)
             fint, fext = trial[-1], load[0]
             R = fint - fext
             reference = max(np.linalg.norm(fext[pb.free]), np.linalg.norm(fint[pb.free]),
                             np.linalg.norm(fint[pb.fixed]) if len(pb.fixed) else 0.0)
-            return R, (trial, load), reference
+            return R, (trial, load), reference, (lambda: self._rounding(d, None, None, fext))
 
         def matrix(d, packed):
             eps, rate = packed[0][0], packed[0][1]
             return pb.model.stiffness(self._tangent(eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt))
 
         newton = (lambda d0: self._newton(d0, residual, matrix, dt, key or ("static", dt, still)))
-        d, (trial, (fext, ref, trans)) = self._coupled(newton, self.d, eps_n, dt)
+        y, (trial, (fext, ref, trans)) = self._coupled(newton, np.zeros_like(self.d), eps_n, dt)
+        d = self.d + y
         self._commit(t, d, np.zeros_like(d), np.zeros_like(d), trial, fext, ref, trans, dt)
 
     def static(self, duration, steps):
@@ -2041,14 +2107,15 @@ class Run:
                 fixed = pb.loads.at(t, self.state["gc"], 1.0, ("gravity",))
             else:
                 fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"])
-            dp = self.d + dt * self.v + (0.5 - beta) * dt ** 2 * self.a
+            xp = dt * self.v + (0.5 - beta) * dt ** 2 * self.a  # the predictor's increment d_pred - d_n
             vp = self.v + (1 - gamma) * dt * self.a
             eps_n = self.eps
 
-            def residual(d):
-                acc = a0 * (d - dp)
-                vel = vp + a1 * (d - dp)
-                trial = self._trial(d, vel, eps_n, dt, gamma == 0.5)
+            def residual(y):  # y = d - d_pred: no difference of nearly equal displacements is formed
+                acc = a0 * y
+                vel = vp + a1 * y
+                d = self.d + xp + y
+                trial = self._trial(xp + y, vel, eps_n, dt, gamma == 0.5)
                 load = self._load(t, trial[3], fixed=fixed)
                 fint, fext = trial[-1], load[0]
                 inertia = model.M @ acc
@@ -2057,15 +2124,16 @@ class Run:
                                 np.linalg.norm(inertia[free]), 1e-300)
                 if not np.any(fext) and not np.any(d) and not np.any(vel):
                     reference = 0.0
-                return R, (trial, acc, vel, load), reference
+                return R, (trial, acc, vel, load), reference, (lambda: self._rounding(xp + y, vel, acc, fext))
 
             def matrix(d, packed):
                 (eps, rate, *_), *_ = packed
                 return a0 * model.M + model.stiffness(self._tangent(eps_n, eps, rate, dt, a1))
 
-            guess = dp + beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
+            guess = beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
             newton = (lambda d0: self._newton(d0, residual, matrix, dt, ("dynamic", dt, beta, gamma)))
-            d, packed = self._coupled(newton, guess, eps_n, dt)
+            y, packed = self._coupled(newton, guess, eps_n, dt)
+            d = self.d + xp + y
             trial, acc, vel, (fext, ref, trans) = packed
             self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
             self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
@@ -2216,7 +2284,18 @@ def summary(config, problem, run):
                      "overstates the thermoelastic loss (against Zener's beam, about 5 % at 12 times, 10 % at 24, "
                      "20 % at 50); more elements along the length bring it down")
     lines += [f"  {len(h) - 1} steps in {run.seconds:.1f} s, {run.newton_iterations} Newton iterations, "
-              f"{run.factorizations} factorizations", ""]
+              f"{run.factorizations} factorizations"]
+    solved = [r for r in h if "newton_residual" in r]
+    if solved:
+        tol = run.s.get("tolerance", 1e-8)
+        at_rounding = sum(r["newton_at_rounding"] for r in solved)
+        worst = max(r["newton_residual"] for r in solved)
+        line = (f"  equilibrium: largest force residual {worst:.2e} of the step's force scale (tolerance {tol:.0e})")
+        if at_rounding:
+            line += (f"; {at_rounding} of {len(solved)} steps stopped at rounding, the residual within "
+                     f"{ROUNDING_ACCEPT} eps of the size of the terms it is summed from")
+        lines.append(line)
+    lines.append("")
     lines += [f"Results at t = {last['time']:.6g} s"]
     if "uy" in last:
         monitor = np.round(pb.mesh.nodes[run.monitor], 9) + 0.0  # no rounding noise such as 2.8e-17

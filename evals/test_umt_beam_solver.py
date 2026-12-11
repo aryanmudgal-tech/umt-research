@@ -228,14 +228,17 @@ def test_the_beams_own_weight_stays_on_after_the_release():
 
 
 def test_a_slender_flexible_beam_converges_to_rounding():
-    """A 1 mm square cantilever 0.195 m long, released: rounding keeps the residual near 1e-9 N
-    against forces of 1e-4 N, above 1e-8 of them, while the Newton correction falls to 1e-17 m on
-    displacements of 1e-3 m. That is converged, not a failure to converge."""
+    """A 1 mm square cantilever 0.195 m long on elements 78 times longer than their section cells,
+    released: rounding holds the residual near 3e-11 N against forces of 5e-4 N, above 1e-8 of
+    them, but within a few eps of the size of the terms it is summed from (eps |K| |increment|).
+    That is converged to machine precision, not a failure to converge."""
     h, length = 1e-3, 0.195
     mesh = extrude(section.rectangle(h, h, h / 4), stations(length, 10))
     pb = Problem(mesh, SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}],
                  [{"kind": "point", "x": length, "force": [0, -1e-3, 0]}])
     run = solve(pb, {"type": "dynamic", "dt": 1e-3, "steps": 5, "initial": "release"}, monitor=(length, 0, 0))
+    assert any(r["newton_at_rounding"] for r in run.history[1:])
+    assert all(r["newton_residual"] < 1e-6 for r in run.history[1:])
     first = run.history[0]
     assert abs(run.history[-1]["energy_defect"]) < 1e-8 * first["stored"]
     assert run.history[-1]["uy"] > first["uy"]  # it swings back up
