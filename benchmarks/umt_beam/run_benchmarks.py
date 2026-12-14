@@ -137,6 +137,8 @@ def main():
         jobs["across", size] = ("ring_down", {"geometry.section.element_size": size})
     for steps in (160, 320, 640, 1280, 2560, 5120):
         jobs["plastic", steps] = ("ring_down_microplastic", {"analysis.dt": 0.01 / steps, "analysis.steps": steps})
+    jobs["plastic_along", 16] = ("ring_down_microplastic", {"geometry.elements_along": 16})
+    jobs["plastic_across", 0.005] = ("ring_down_microplastic", {"geometry.section.element_size": 0.005})
     for level, (along, size, steps) in enumerate(((4, 0.02, 80), (8, 0.01, 160)), 1):  # level 3 is across 0.005
         jobs["combined", level] = ("ring_down", {"geometry.elements_along": along, "geometry.section.element_size": size,
                                                  "analysis.dt": 0.01 / steps, "analysis.steps": steps})
@@ -187,6 +189,10 @@ def main():
     table(out, "3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2)",
           names, rows, [str(s) for s in steps])
     out(f"   largest substeps {[r['substeps'] for r in rows]}, disagreement left {[r['unresolved'] for r in rows]}")
+    table(out, "3b. The same at 320 steps: 8 elements along the length, then 16", names,
+          [result["plastic", 320], result["plastic_along", 16]], ["8", "16"])
+    table(out, "3c. The same at 320 steps: 2 x 2 elements across the section, then 4 x 4", names,
+          [result["plastic", 320], result["plastic_across", 0.005]], ["2 x 2", "4 x 4"])
     rows = [result["tol", t] for t in (1e-1, 1e-2, 1e-3)]
     table(out, "4. The same at 160 steps: tolerance of the substep check (default 1e-2)", names, rows,
           ["1e-1", "1e-2", "1e-3"])
