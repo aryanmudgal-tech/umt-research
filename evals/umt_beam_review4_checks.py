@@ -1,4 +1,7 @@
-"""The numbers quoted in docs/umt_beam_review4_response.md, computed by umt_beam.py as it stands.
+"""The numbers quoted in docs/umt_beam_review4_response.md, computed by umt_beam.py as it stood at
+commit f7de6a7, before the corrections that response proposed. On the corrected code the "f_n+1"
+column, the pulse split and the growth of Phi_c without vibration are gone; the convergence of the
+corrected code is in benchmarks/umt_beam.
 
     python evals/umt_beam_review4_checks.py        (from the repository root, about a minute)
 """
