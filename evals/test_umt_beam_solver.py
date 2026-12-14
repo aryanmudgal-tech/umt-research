@@ -135,7 +135,7 @@ def test_held_load_creeps_toward_the_relaxed_modulus():
     assert run.history[-1]["loss_relaxation"] > 0
 
 
-def test_viscous_heat_beyond_the_newmark_work_is_reported_and_the_balance_still_closes():
+def test_path_work_beyond_the_newmark_work_is_reported_and_the_balance_still_closes():
     mesh = bar(1.0, 4, size=0.05)
     params = SteelParameters(micro=Microplastic(enabled=False), eta_lattice=2e7)
     loads = [{"kind": "point", "x": 1.0, "force": [0, -1e4, 0], "time": {"type": "half_sine", "t_d": 1e-3}}]
@@ -143,9 +143,9 @@ def test_viscous_heat_beyond_the_newmark_work_is_reported_and_the_balance_still_
     coarse, fine = (solve(pb, {"type": "dynamic", "dt": 4e-3 / n, "steps": n}, monitor=(1.0, 0, 0)) for n in (20, 80))
     for run in (coarse, fine):
         last = run.history[-1]
-        assert last["viscous_heat_beyond_work"] > 0 and last["loss_lattice"] > 0
-        assert abs(last["energy_defect"]) < 1e-8 * last["work"]
-    share = [r.history[-1]["viscous_heat_beyond_work"] / r.history[-1]["loss_lattice"] for r in (coarse, fine)]
+        assert last["path_work_beyond_steps"] > 0 and last["loss_lattice"] > 0
+        assert abs(last["energy_defect"] - last["path_work_beyond_steps"]) < 1e-8 * last["work"]
+    share = [r.history[-1]["path_work_beyond_steps"] / r.history[-1]["loss_lattice"] for r in (coarse, fine)]
     assert share[1] < share[0] / 10  # second order: four times finer, about sixteen times smaller
 
 
@@ -229,7 +229,7 @@ def test_the_preparation_carries_its_viscous_stress_and_heat():
 
     def prepared(dt=1e-3, **preload):
         run = solve(pb, {"type": "dynamic", "dt": dt, "steps": 1, "initial": "release",
-                         "preload": {"ramp": 0.05, "hold": 0.02, **preload}}, monitor=(1.0, -0.5, 0.0))
+                         "preload": {"ramp": 0.05, "hold": 0.02, "tolerance": None, **preload}}, monitor=(1.0, -0.5, 0.0))
         return run, run.preparation_history[-1]["ux"], run.preparation
     _, ux, pr = prepared(rates=False)
     assert math.isclose(ux, 1e-3, rel_tol=1e-9) and pr["loss_lattice"] == 0
@@ -345,8 +345,7 @@ def test_a_half_sine_pulse_delivers_its_exact_impulse_and_a_missed_one_is_flagge
     """F sin(pi t / t_d) delivers 2 F t_d / pi. Over 20 steps the integrator applies it to the
     trapezoid's (pi / 20)^2 / 12; a pulse that ends before the first sample is applied as nothing,
     which the equilibrium and the impulse audit cannot see (they use the same samples), and the
-    summary warns. A rectangle that switches off on a step boundary is sampled there at its mean
-    and applied exactly."""
+    summary warns."""
     td = 1e-3
     run = pulsed({"type": "half_sine", "t_d": td}, td / 20, 30)
     (r,) = run.applied_impulse
@@ -355,8 +354,78 @@ def test_a_half_sine_pulse_delivers_its_exact_impulse_and_a_missed_one_is_flagge
     assert math.isclose(r["relative"], (math.pi / 20) ** 2 / 12, rel_tol=2e-2)
     assert "WARNING" not in section_summary(run)
     missed = pulsed({"type": "half_sine", "t_d": td}, 4 * td, 5)
-    assert missed.applied_impulse[0]["applied"] == 0 and missed.applied_impulse[0]["relative"] == 1.0
+    assert abs(missed.applied_impulse[0]["applied"]) < 1e-15 and missed.applied_impulse[0]["relative"] > 1 - 1e-12
     assert all(r["impulse_audit_nodes"] < 1e-6 for r in missed.history[1:])  # blind to it
     assert "WARNING: the time step does not resolve this load" in section_summary(missed)
-    switch = pulsed({"type": "rectangle", "t_d": 5e-4}, 1e-4, 10)
-    assert switch.applied_impulse[0]["relative"] < 1e-12
+
+
+def test_a_load_that_jumps_is_applied_exactly_in_every_step():
+    """A rectangular pulse ending on a step boundary, and inside a step: each step applies F times
+    its own length while the load is on and nothing after, so the momentum of a free body is
+    exact at every step; displacement and velocity carry through the jump, the acceleration of a
+    rigid translation falls to zero, and the energy balance holds."""
+    F = 1000.0
+    for td, count in ((5e-4, 10), (5.3e-4, 11)):
+        mesh = bar(1.0, 4, size=0.05, width=0.05, depth=0.05)
+        loads = [{"kind": "line", "x1": 0.0, "x2": 1.0, "force_per_length": [0, F, 0],
+                  "time": {"type": "rectangle", "t_d": td}}]
+        pb = Problem(mesh, SteelParameters(**ELASTIC), [], loads)
+        run = solve(pb, {"type": "dynamic", "dt": 1e-4, "steps": 10})
+        h = run.history
+        assert len(h) == count + 1 and any(math.isclose(r["time"], td, rel_tol=1e-12) for r in h)
+        for r in h:
+            assert math.isclose(r["momentum_y"], F * min(r["time"], td), rel_tol=1e-9, abs_tol=1e-12)
+        (load,) = run.applied_impulse
+        assert load["relative"] < 1e-12 and load["interval"] < 1e-9
+        mass = pb.params.rho0 * 0.05 * 0.05
+        assert len(run.events) == 1 and math.isclose(run.events[0]["acceleration_change"], F / mass, rel_tol=1e-6)
+        assert np.abs(run.a).max() < 1e-6 * F / mass  # no force left, no acceleration left
+        assert math.isclose(h[-1]["work"], F * td * F * td / (2 * mass), rel_tol=1e-9)
+        assert abs(h[-1]["energy_defect"]) < 1e-9 * h[-1]["work"]
+
+
+def test_a_jump_changes_neither_displacement_nor_velocity_of_a_bending_beam():
+    """The state a cantilever carries into the step after a switch-off is the one it ended the step
+    before with; the same run cut into steps of another length converges to the same motion."""
+    import umt_beam
+    seen = []
+    original = umt_beam.Run._jump
+    try:
+        def spy(self, t, lu):
+            before = (self.d.copy(), self.v.copy(), self.eps.copy(), {k: v.copy() for k, v in self.state.items()})
+            original(self, t, lu)
+            seen.append(all(np.array_equal(a, b) for a, b in zip(before[:3], (self.d, self.v, self.eps)))
+                        and all(np.array_equal(before[3][k], self.state[k]) for k in self.state))
+        umt_beam.Run._jump = spy
+        mesh = bar(1.0, 4, size=0.05, width=0.05, depth=0.05)
+        loads = [{"kind": "point", "x": 1.0, "force": [0, -1000.0, 0], "time": {"type": "rectangle", "t_d": 2.15e-3}}]
+        pb = Problem(mesh, SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}], loads)
+        tips = [solve(pb, {"type": "dynamic", "dt": 4e-3 / n, "steps": n}, monitor=(1.0, 0, 0)).history[-1]["uy"]
+                for n in (160, 320, 640)]
+    finally:
+        umt_beam.Run._jump = original
+    assert seen == [True] * 3
+    assert abs(tips[2] - tips[1]) < 0.4 * abs(tips[1] - tips[0])
+
+
+def test_the_preparation_doubles_its_steps_until_the_release_settles_or_says_it_did_not():
+    mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
+    params = SteelParameters(micro=Microplastic(enabled=False), eta_lattice=5e10)
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [1e7, 0, 0]}])
+
+    def release(**preload):
+        return solve(pb, {"type": "dynamic", "dt": 1e-3, "steps": 1, "initial": "release",
+                          "preload": {"ramp": 1.0, **preload}})
+
+    run = release(tolerance=2e-3)
+    check = run.preparation["check"]
+    worst = [max(v for k, v in d.items() if k != "steps") for d in check["doublings"]]
+    assert check["converged"] and worst[-1] <= 2e-3 and run.preparation["steps"] > 20
+    assert all(1.7 < a / b < 2.3 for a, b in zip(worst, worst[1:]))  # first order
+    for name in ("displacement", "stress", "stored energy", "lattice loss", "physical entropy", "s_c", "s_k",
+                 "Phi_c", "Phi_k"):
+        assert name in check["doublings"][-1]
+    assert "steps doubled to" in section_summary(run) and "NOT CONVERGED" not in section_summary(run)
+    short = release(tolerance=1e-6, max_steps=40)
+    assert not short.preparation["check"]["converged"] and "NOT CONVERGED" in section_summary(short)
+    assert release(tolerance=None).preparation["check"] is None

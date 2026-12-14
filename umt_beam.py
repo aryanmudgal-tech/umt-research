@@ -770,6 +770,44 @@ def benchmark_parameters():
 
 
 LOSSES = ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release")
+RATIOS = ("yield_ratio", "pinning_ratio")  # the largest over a step's substeps
+
+
+class StrainPath:
+    """The strain through one step at every point, for the material's substeps.
+
+    The strain runs along the chord from eps0 to eps1, the endpoint data of JMPS Section 8.1. The
+    rate is the backward rate of a static step, zero when still, or in a dynamic step the line
+    between the Newmark end rates rate0 and rate1. The chord is also what the equilibrium sees: the
+    work a step gives the material is the mean end stress times eps1 - eps0. (The cubic through the
+    end strains with the end rates would follow a reversal inside the step. But a mode the step does
+    not resolve flips its velocity every step with hardly any strain between, and the cubic then
+    makes excursions, and heat, that no work in the equilibrium equations pays for.) A reversal of
+    the strain inside a step is therefore resolved by the time step, not by the substeps.
+
+    With the temperature field, the thermal strain alpha_T u(s) I, u linear in time, is taken off
+    and T(s) = T0 + u(s) is returned."""
+
+    def __init__(self, eps0, eps1, dt, rate0=None, rate1=None, u0=None, u1=None, alpha=0.0, T0=0.0, still=False):
+        self.eps0, self.eps1, self.dt = eps0, eps1, dt
+        self.rate0, self.rate1, self.still = rate0, rate1, still
+        self.u0, self.u1, self.alpha, self.T0 = u0, u1, alpha, T0
+        self.rate_path = "constant" if rate1 is None else "linear"
+
+    def at(self, s, idx=slice(None)):
+        """(mechanical strain, engineering strain rate, temperature or None) at s in [0, 1]."""
+        p0, p1 = self.eps0[idx], self.eps1[idx]
+        eps = p0 + s * (p1 - p0)
+        if self.rate1 is not None:
+            rate = self.rate0[idx] + s * (self.rate1[idx] - self.rate0[idx])
+        else:
+            rate = np.zeros_like(p0) if self.still else (p1 - p0) / self.dt
+        if self.u0 is None:
+            return eps, rate, None
+        u = self.u0[idx] + s * (self.u1[idx] - self.u0[idx])
+        eps = eps.copy()
+        eps[:, :3] -= (self.alpha * u)[:, None]
+        return eps, rate, self.T0 + u
 
 
 class SteelPoint:
@@ -810,68 +848,51 @@ class SteelPoint:
             psi += b.strength * _norm(e - zeta[:, l]) ** 2
         return psi
 
+    def _rest_stress(self, eps_m, zeta, pbar):
+        """The part of s0 (Eq. 20) whose work is taken by the trapezoid rule (P, 6), Mandel: the
+        elastic, pinning and microplastic terms (the relaxation and viscous work are exact)."""
+        p = self.p
+        e = deviator(eps_m)
+        s = p.K0 * eps_m[:, :3].sum(axis=1)[:, None] * _ONES + 2 * p.mu_b * e
+        if p.micro.enabled:
+            s = s - 2 * p.mu0 * pbar
+        for l, b in enumerate(p.pinning):
+            s = s + 2 * b.strength * (e - zeta[:, l])
+        return s
+
     def _pinning(self, e1, zeta_n, G, r, Z):
         """argmin over |z| <= Z of G|e1 - z|^2 + r|z - zeta_n|, Eq. (60), at every point."""
         t = np.broadcast_to(r / (2 * G), (len(e1),))
-        z = _candidate(e1, zeta_n, t, np.zeros(len(e1)))
-        over = _norm(z) > Z * (1 + 1e-12)
-        if np.any(over):
-            # On the ball the multiplier lam enters through c = 1 + lam: with b = e - c zeta_n, the
-            # minimiser is z = [t zeta_n + (|b| - t) e / c] / |b|, a plane problem in (e, zeta_n), so
-            # the root |z(c)| = Z is bracketed and bisected on scalars alone.
-            idx = np.flatnonzero(over)
-            e, zn, tt = e1[idx], zeta_n[idx], t[idx]
-            ee, ez, zz = (np.einsum("pi,pi->p", e, e), np.einsum("pi,pi->p", e, zn),
-                          np.einsum("pi,pi->p", zn, zn))
-
-            def reach2(c):
-                B = np.sqrt(np.maximum(ee - 2 * c * ez + c * c * zz, 0.0))
-                slide = B > tt
-                Bs = np.where(slide, B, 1.0)
-                r2 = (tt ** 2 * zz + 2 * tt * (Bs - tt) * ez / c + (Bs - tt) ** 2 * ee / c ** 2) / Bs ** 2
-                return np.where(slide, r2, zz)
-
-            Z2 = Z * Z
-            lo = np.ones(len(idx))
-            hi = np.maximum(2.0, 1.0 + 2.0 * np.sqrt(ee) / Z)
-            for _ in range(200):
-                still = reach2(hi) > Z2
-                if not still.any():
-                    break
-                hi = np.where(still, 2 * hi, hi)
-            for _ in range(64):
-                mid = 0.5 * (lo + hi)
-                out = reach2(mid) > Z2
-                lo, hi = np.where(out, mid, lo), np.where(out, hi, mid)
-            B = np.sqrt(np.maximum(ee - 2 * hi * ez + hi * hi * zz, 0.0))
-            slide = B > tt
-            Bs = np.where(slide, B, 1.0)
-            out = np.where(slide[:, None], (tt[:, None] * zn + ((Bs - tt) / hi)[:, None] * e) / Bs[:, None], zn)
-            reach = _norm(out)
-            out *= np.minimum(1.0, Z / np.maximum(reach, 1e-300))[:, None]  # rounding: stay in the ball
-            z[idx] = out
+        z = _candidate(e1, zeta_n, t)
+        over = np.flatnonzero(_norm(z) > Z * (1 + 1e-12))
+        if len(over):
+            z[over] = _on_the_ball(e1[over], zeta_n[over], t[over], Z)
         return z
 
     # ------------------------------------------------------------------ the step
 
-    def update(self, state, eps_n, eps1, rate1, dt, mean_rate=False, rate_path="constant", temperature=None):
-        """Advance every point from the committed state over dt.
+    def update(self, state, eps_n, eps1, rate1, dt, rate_path="constant", temperature=None):
+        """Advance every point from the committed state over one substep dt, with the frozen
+        coefficients of JMPS Section 8.2 (gk, the relaxation times and the pinning thresholds of
+        the substep's start; the strain linear in time between eps_n and eps1).
 
-        eps_n, eps1: engineering strain at the two ends of the step (P, 6); rate1: the
-        engineering strain rate the viscous branches use at the end of the step (P, 6);
-        rate_path: how the strain rate runs through the step, for the viscous heat that the
-        histories receive: "constant" (rate1 throughout, as in a static step's backward rate)
-        or "linear" (from the committed rate to rate1, as within an average-acceleration
-        Newmark step); mean_rate: the integrator's own viscous work, for the energy balance, is
-        dt times the mean of the committed and new rates squared (the trapezoidal Newmark step)
-        instead of the end rate squared. losses["viscous_excess"] is the heat minus that work.
-        temperature: the end-of-step temperature at each point (P,), when the temperature field
-        is solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off);
-        None uses the uniform T.
-        Returns (stress paired with engineering strain (P, 6), new state, per-point
-        energies in J/m^3 over the step (with microplasticity also "yield_ratio", the
-        end-of-step |X| / (sqrt(2/3) sigma_y), at most 1 when admissible), end stored energy
-        gk Psi_0 (P,)).
+        eps_n, eps1: engineering strain at the two ends (P, 6); rate1: the engineering strain
+        rate the viscous branches use at the end (P, 6); rate_path: how the strain rate runs
+        through the substep, for the viscous heat: "constant" (rate1 throughout, as in a static
+        step's backward rate) or "linear" (from the committed rate to rate1, as within a Newmark
+        step). temperature: the temperature at each point (P,), when the temperature field is
+        solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off); None
+        uses the uniform T.
+        Returns (stress paired with engineering strain (P, 6), new state, per-point energies in
+        J/m^3 over the substep, end stored energy gk Psi_0 (P,)). Besides the losses, the energies
+        hold "work", the work done along the substep (exact for the elastic, relaxation and
+        viscous parts, the trapezoid of the endpoint stresses for the pinning and microplastic
+        parts), and "defect", the work defect of JMPS Eq. (64), work - Delta(gk Psi_0) - losses:
+        zero to rounding where every branch is integrated exactly, and the measure of the rest.
+        "yield_ratio" (with microplasticity) is the end |X| / (sqrt(2/3) sigma_y) with the end's own
+        active fraction, and "pinning_ratio" the largest end |2 G (e - zeta)| / r(gk) of a sliding
+        pinning branch inside its ball: each at most 1, but for the lag of the coefficients frozen
+        at the substep's start, which refinement removes.
         """
         p = self.p
         if not dt > 0:
@@ -884,6 +905,10 @@ class SteelPoint:
         T = np.broadcast_to(np.asarray(p.temperature if temperature is None else temperature, float), (P,))
         rhoT = p.rho0 * T
         losses = {name: np.zeros(P) for name in LOSSES}
+        f_n = p.active_fraction(phi_k_n) if p.micro.enabled else np.ones(P)
+        stored_n = gk_n * self._free_energy(en_m, state["xi"], state["zeta"], state["pbar"], f_n)
+        rest_n = gk_n[:, None] * self._rest_stress(en_m, state["zeta"], state["pbar"])
+        work_relaxation = np.zeros(P)
 
         # relaxation branches: exact along e(t) = en + t v, Eq. (59). The imbalance r = e - xi
         # follows r(s) = A (1 - exp(-s/tau)) + c exp(-s/tau), A = tau v, c = r(0); written this way
@@ -903,6 +928,9 @@ class SteelPoint:
                         + np.einsum("pji,pji->pj", A, c) * tau * one_minus_E ** 2  # 2 int (1 - e) e
                         - np.einsum("pji,pji->pj", c, c) * 0.5 * tau * np.expm1(-2 * x))  # int e^2
             losses["relaxation"] = (2 * gk_n[:, None] * mu / tau * np.maximum(integral, 0)).sum(axis=1)
+            # the branch's work, 2 gk mu v . int r dt, int r dt = tau [A (x - (1 - E)) + c (1 - E)]
+            r_integral = tau[..., None] * (A * _ramp_first(x)[..., None] + c * one_minus_E[..., None])
+            work_relaxation = (2 * gk_n[:, None] * mu * np.einsum("pi,pji->pj", v, r_integral)).sum(axis=1)
 
         # bounded pinning branches, Eq. (60)
         zeta1 = state["zeta"].copy()
@@ -919,31 +947,22 @@ class SteelPoint:
             a = p.alpha * q / rhoT
             return gk_n * np.exp(-bchi) / (1 + a * gk_n * h), np.log1p(a * gk_n * h)
 
-        # microplasticity: radial return, Eqs. (35)-(37), at the END-of-step active fraction. f
-        # depends on Phi_k, which the step's own friction and reaction change, so the return is
-        # repeated with f(Phi_k,n+1) until f stops changing: the end state then lies on the yield
-        # surface of the end state (one pass at f(Phi_k,n) left it outside when Phi_k moved a lot)
+        # microplasticity: radial return, Eqs. (35)-(37), with f_n = f(Phi_k,n) held through the
+        # return (Section 8.2). f then follows Phi_k at the end of the substep: a first-order lag,
+        # controlled by refining the substeps
         pbar1 = state["pbar"].copy()
         q_mu0 = np.zeros(P)
-        gk1, log_term = stiffness_index(q_mu0)
         if p.micro.enabled:
             m = p.micro
             ry = math.sqrt(2 / 3) * m.yield_stress
-            f = p.active_fraction(1 - gk1)  # no friction yet: the reaction alone
-            for _ in range(60):
-                stiff = p.h_acc(f) + m.hardening
-                X = 2 * p.mu0 * e1 - (stiff / f)[:, None] * state["pbar"]
-                nX = _norm(X)
-                dgamma = f / stiff * np.maximum(nX - ry, 0.0)
-                q_mu0 = ry * dgamma
-                gk1, log_term = stiffness_index(q_mu0)
-                f_next = p.active_fraction(1 - gk1)
-                done = np.abs(f_next - f).max() <= 1e-14 * m.f_max
-                f = f_next
-                if done:
-                    break
+            stiff = p.h_acc(f_n) + m.hardening
+            X = 2 * p.mu0 * e1 - (stiff / f_n)[:, None] * state["pbar"]
+            nX = _norm(X)
+            dgamma = f_n / stiff * np.maximum(nX - ry, 0.0)
+            q_mu0 = ry * dgamma
             flowing = dgamma > 0
             pbar1[flowing] += (dgamma[flowing] / nX[flowing])[:, None] * X[flowing]
+        gk1, log_term = stiffness_index(q_mu0)
         dsk = (bchi + log_term) / p.alpha
         losses["microplastic"] = rhoT / p.alpha * log_term
         q_chi = p.reaction_power * dt
@@ -952,18 +971,19 @@ class SteelPoint:
         # power 2 gk eta |e'|^2 integrated along the step's declared rate path; a rate that reverses
         # within a step still heats, although the integrator's work, mean stress times strain
         # increment, is then zero. The difference is returned on its own, for the energy balance
+        # gk runs linearly from gk_n to gk1 through the substep, the rate along its path
         d1 = deviator(mandel_strain(rate1))
-        r0 = state["rate"]
+        g0, g1 = gk_n, gk1 - gk_n
         if rate_path == "linear":
-            path = (_norm(r0) ** 2 + np.einsum("pi,pi->p", r0, d1) + _norm(d1) ** 2) / 3
+            a, b = state["rate"], d1 - state["rate"]
+            aa, ab, bb = _norm(a) ** 2, np.einsum("pi,pi->p", a, b), _norm(b) ** 2
+            path = g0 * (aa + ab + bb / 3) + g1 * (aa / 2 + 2 * ab / 3 + bb / 4)
         elif rate_path == "constant":
-            path = _norm(d1) ** 2
+            path = (g0 + 0.5 * g1) * _norm(d1) ** 2
         else:
             raise ValueError(f"unknown rate path {rate_path!r}")
-        work = _norm(0.5 * (r0 + d1)) ** 2 if mean_rate else _norm(d1) ** 2
-        losses["lattice"] = 2 * gk1 * p.eta_lattice * dt * path
-        losses["eddy"] = 2 * gk1 * p.eta_eddy * dt * path
-        losses["viscous_excess"] = 2 * gk1 * (p.eta_lattice + p.eta_eddy) * dt * (path - work)
+        losses["lattice"] = 2 * p.eta_lattice * dt * path
+        losses["eddy"] = 2 * p.eta_eddy * dt * path
 
         # impulse index, Eqs. (10) and (57): vibration losses and shared microplastic friction
         q_o = losses["relaxation"] + losses["pinning"] + losses["lattice"] + losses["eddy"]
@@ -982,16 +1002,30 @@ class SteelPoint:
         sigma = gk1[:, None] * s0 + (2 * gk1 * (p.eta_lattice + p.eta_eddy))[:, None] * d1
 
         # stiffness-release energy at the midpoint state, Eq. (62)
-        f_n = p.active_fraction(phi_k_n) if p.micro.enabled else np.ones(P)
         f_1 = p.active_fraction(1 - gk1) if p.micro.enabled else np.ones(P)
-        mid = (0.5 * (en_m + e1_m), 0.5 * (state["xi"] + xi1), 0.5 * (state["zeta"] + zeta1),
-               0.5 * (state["pbar"] + pbar1))
-        losses["release"] = np.maximum(gk_n * self._free_energy(*mid, f_n) - gk1 * self._free_energy(*mid, f_1), 0)
+        if np.any(gk1 != gk_n):  # with no change of gk nothing is released
+            mid = (0.5 * (en_m + e1_m), 0.5 * (state["xi"] + xi1), 0.5 * (state["zeta"] + zeta1),
+                   0.5 * (state["pbar"] + pbar1))
+            losses["release"] = np.maximum(gk_n * self._free_energy(*mid, f_n)
+                                           - gk1 * self._free_energy(*mid, f_1), 0)
 
         stored = gk1 * self._free_energy(e1_m, xi1, zeta1, pbar1, f_1)
-        if p.micro.enabled:  # end-of-step yield check: |X| / (sqrt(2/3) sigma_y) <= 1 is admissible
+        if p.micro.enabled:  # |X| / (sqrt(2/3) sigma_y) with the end fraction f_n+1: above 1 only by the lag of f
             X1 = 2 * p.mu0 * e1 - ((p.h_acc(f_1) + p.micro.hardening) / f_1)[:, None] * pbar1
             losses["yield_ratio"] = _norm(X1) / (math.sqrt(2 / 3) * p.micro.yield_stress)
+        if p.pinning:  # end check of Eq. (60) with the end threshold r(gk1), inside the ball
+            ratio = np.zeros(P)
+            for l, b in enumerate(p.pinning):
+                r1 = b.threshold * gk1 ** b.exponent
+                inside = _norm(zeta1[:, l]) < b.saturation * (1 - 1e-9)
+                drive = 2 * b.strength * _norm(e1 - zeta1[:, l])
+                ratio = np.maximum(ratio, np.where(inside & (r1 > 0), drive / np.where(r1 > 0, r1, 1.0), 0.0))
+            losses["pinning_ratio"] = ratio
+        # work along the substep and its defect, JMPS Eq. (64)
+        rest_1 = gk1[:, None] * self._rest_stress(e1_m, zeta1, pbar1)
+        losses["work"] = (0.5 * np.einsum("pi,pi->p", rest_n + rest_1, e1_m - en_m) + work_relaxation
+                          + losses["lattice"] + losses["eddy"])
+        losses["defect"] = losses["work"] - (stored - stored_n) - sum(losses[k] for k in LOSSES)
         dsphys = (q_o + losses["microplastic"] + q_chi + losses["release"]) / rhoT
         new = {
             "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1,
@@ -1001,6 +1035,49 @@ class SteelPoint:
             "sphys": state["sphys"] + dsphys,
         }
         return voigt_stress(sigma), new, losses, stored
+
+    def integrate(self, state, path, dt, substeps):
+        """Advance every point over a step along path (a StrainPath) in substeps (P,) uniform
+        substeps each, JMPS Section 8.4: every substep is one update along the chord of the path
+        between its ends. Returns update's four results, with every energy summed over the
+        substeps, "defect_abs" the sum of the absolute substep defects of Eq. (64), "travel" the
+        length of the deviatoric strain path walked, and the admissibility ratios the largest over
+        the substeps."""
+        substeps = np.asarray(substeps)
+        if np.all(substeps == 1):
+            (eps0, _, _), (eps1, rate1, T1) = path.at(0.0), path.at(1.0)
+            out = self.update(state, eps0, eps1, rate1, dt, path.rate_path, T1)
+            out[2]["defect_abs"] = np.abs(out[2]["defect"])
+            out[2]["travel"] = _norm(deviator(mandel_strain(eps1 - eps0)))
+            return out
+        P = len(substeps)
+        stress, stored = np.empty((P, 6)), np.empty(P)
+        new = {k: np.empty_like(v) for k, v in state.items()}
+        losses = None
+        for n in np.unique(substeps):
+            idx = np.flatnonzero(substeps == n)
+            sub = {k: v[idx] for k, v in state.items()}
+            total = None
+            before = path.at(0.0, idx)[0]
+            for k in range(1, int(n) + 1):
+                eps_k, rate_k, T_k = path.at(k / n, idx)
+                s_k, sub, L, psi = self.update(sub, before, eps_k, rate_k, dt / n, path.rate_path, T_k)
+                L["defect_abs"] = np.abs(L["defect"])
+                L["travel"] = _norm(deviator(mandel_strain(eps_k - before)))
+                if total is None:
+                    total = L
+                else:
+                    for key, value in L.items():
+                        total[key] = np.maximum(total[key], value) if key in RATIOS else total[key] + value
+                before = eps_k
+            if losses is None:
+                losses = {key: np.zeros(P) for key in total}
+            for key, value in total.items():
+                losses[key][idx] = value
+            stress[idx], stored[idx] = s_k, psi
+            for key in new:
+                new[key][idx] = sub[key]
+        return stress, new, losses, stored
 
     def stress(self, state, eps_n, eps1, rate1, dt, temperature=None):
         return self.update(state, eps_n, eps1, rate1, dt, temperature=temperature)[0]
@@ -1051,11 +1128,90 @@ def _ramp_integral(x):
     return np.where(small, series, closed)
 
 
-def _candidate(e, zeta_n, t, lam):
-    b = e - zeta_n * (1 + lam)[:, None]
+def _ramp_first(x):
+    """x - (1 - exp(-x)) = int_0^x (1 - exp(-u)) du, by its series below x = 0.05 (x^2/2 for small x)."""
+    x = np.asarray(x, float)
+    small = x < 0.05
+    xs = np.where(small, x, 0.0)
+    series = xs ** 2 * (1 / 2 + xs * (-1 / 6 + xs * (1 / 24 + xs * (-1 / 120 + xs * (1 / 720 + xs * (
+        -1 / 5040 + xs * (1 / 40320 + xs * (-1 / 362880))))))))
+    xl = np.where(small, 1.0, x)
+    return np.where(small, series, xl + np.expm1(-xl))
+
+
+def _candidate(e, zeta_n, t):
+    """The pinning minimiser without the bound: zeta_n, or on the way to e until the drive is at r."""
+    b = e - zeta_n
     nb = _norm(b)
-    shrink = np.where(nb > t, 1 - t / np.maximum(nb, 1e-300), 0.0)
-    return zeta_n + (shrink / (1 + lam))[:, None] * b
+    return zeta_n + np.where(nb > t, 1 - t / np.maximum(nb, 1e-300), 0.0)[:, None] * b
+
+
+def _on_the_ball(e, zn, t, Z):
+    """The pinning minimiser where the bound |z| = Z is active. It lies in the plane of e and zeta_n,
+    at an angle a from zeta_n toward e (itself at the angle w): z = Z (cos a, sin a) with
+    h(a) = |e| sin(a - w) + t |zeta_n| sin(a) / D(a) = 0, D = |z - zeta_n|. The drive is far above the
+    threshold there, so a is close to w and Newton from w takes a few iterations; a point where it
+    does not settle is solved by bisection on the multiplier of the bound. Already on the ball,
+    zeta_n stays where it is while the drive along the surface, |e| sin w, is below the threshold."""
+    rho, size = _norm(zn), _norm(e)
+    rho = np.where(rho >= Z * (1 - 1e-12), Z, rho)
+    u = np.where((rho > 1e-9 * Z)[:, None], zn / np.maximum(rho, 1e-300)[:, None], e / size[:, None])
+    along = np.einsum("pi,pi->p", e, u)
+    v = e - along[:, None] * u
+    across = _norm(v)
+    v = np.where((across > 0)[:, None], v / np.maximum(across, 1e-300)[:, None], 0.0)
+    w = np.arctan2(across, along)
+    stays = (rho == Z) & (across <= t) & (along >= Z)
+    a = np.where(stays, 0.0, w)
+    change = np.full(len(a), np.inf)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for _ in range(12):
+            sin, cos = np.sin(a), np.cos(a)
+            D = np.sqrt((Z - rho) ** 2 + 4 * Z * rho * np.sin(0.5 * a) ** 2)
+            h = size * np.sin(a - w) + t * rho * sin / D
+            slope = size * np.cos(a - w) + t * rho * (cos / D - Z * rho * sin ** 2 / D ** 3)
+            change = np.where(stays, 0.0, h / slope)
+            a = a - change
+            if np.all(np.abs(change) <= 1e-15 * w + 1e-16):
+                break
+        # the multiplier of the bound must not be negative: the drive less the friction points outward
+        D = np.sqrt((Z - rho) ** 2 + 4 * Z * rho * np.sin(0.5 * a) ** 2)
+        outward = size * np.cos(a - w) - Z - t * (Z - rho * np.cos(a)) / D
+        good = stays | ((np.abs(change) <= 1e-13) & (a >= 0) & (a <= w) & (outward >= 0))
+    z = Z * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v)
+    rest = np.flatnonzero(~good)
+    if len(rest):
+        z[rest] = _ball_by_bisection(e[rest], zn[rest], t[rest], Z)
+    return z
+
+
+def _ball_by_bisection(e, zn, t, Z):
+    """The same minimiser from the multiplier lam of the bound: with c = 1 + lam and b = e - c zeta_n,
+    z = [t zeta_n + (|b| - t) e / c] / |b|, and |z(c)| = Z is bisected on scalars."""
+    ee, ez, zz = np.einsum("pi,pi->p", e, e), np.einsum("pi,pi->p", e, zn), np.einsum("pi,pi->p", zn, zn)
+
+    def reach2(c):
+        B = np.sqrt(np.maximum(ee - 2 * c * ez + c * c * zz, 0.0))
+        slide = B > t
+        Bs = np.where(slide, B, 1.0)
+        r2 = (t ** 2 * zz + 2 * t * (Bs - t) * ez / c + (Bs - t) ** 2 * ee / c ** 2) / Bs ** 2
+        return np.where(slide, r2, zz)
+
+    lo, hi = np.ones(len(e)), np.maximum(2.0, 1.0 + 2.0 * np.sqrt(ee) / Z)
+    for _ in range(200):
+        still = reach2(hi) > Z * Z
+        if not still.any():
+            break
+        hi = np.where(still, 2 * hi, hi)
+    for _ in range(64):
+        mid = 0.5 * (lo + hi)
+        out = reach2(mid) > Z * Z
+        lo, hi = np.where(out, mid, lo), np.where(out, hi, mid)
+    B = np.sqrt(np.maximum(ee - 2 * hi * ez + hi * hi * zz, 0.0))
+    slide = B > t
+    Bs = np.where(slide, B, 1.0)
+    z = np.where(slide[:, None], (t[:, None] * zn + ((Bs - t) / hi)[:, None] * e) / Bs[:, None], zn)
+    return z * np.minimum(1.0, Z / np.maximum(_norm(z), 1e-300))[:, None]  # rounding: stay in the ball
 
 
 # ==================================================================================================
@@ -1338,8 +1494,14 @@ class Model:
 # what the mechanics releases. The field is solved for the rise u = T - T0 above the initial
 # temperature, so a rise of a thousandth of a kelvin is not lost in the rounding of 298 K. The
 # outer surfaces are insulated, or convect to surroundings held at the initial temperature. With no external heating every gradient comes from the
-# deformation, so its Fourier entropy k_h |grad T|^2 / T^2 (manuscript Eq. 41) advances Phi_c
-# as well as the physical entropy (spec Eq. 11, Sigma_q,vib = Sigma_q).
+# deformation. Its Fourier entropy k_h |grad T|^2 / T^2 (manuscript Eq. 41) always enters the
+# physical entropy in full. Only the part identified as generated by vibration advances Phi_c
+# (spec Eq. 11, Sigma_q,vib), and a magnitude cannot identify it: the gradient's origin must be
+# known. So by default the Fourier entropy is kept as "unresolved": out of Phi_c, and reported with
+# the Phi_c it would give if all of it belonged there, an interval. The option
+# "fourier_to_phi_c": "vibration" assigns it to Phi_c, and is honoured only in the dynamic steps
+# of a run that starts at a uniform temperature with no independent heat source, where every
+# gradient has come from the motion.
 
 class ThermalField:
     """Nodal temperature rises u = T - T0: the capacity and conduction matrices, the surfaces, the step."""
@@ -1431,6 +1593,13 @@ class ThermalField:
             return 0.0
         return dt * float((self.H @ (self.theta * u1 + (1 - self.theta) * un)).sum())
 
+    def entropy_to_surroundings(self, un, u1, dt):
+        """Entropy that leaves with that heat, dt int h (T - T0) / T dA (J/K)."""
+        if self.h == 0:
+            return 0.0
+        mean = self.theta * u1 + (1 - self.theta) * un
+        return dt * float((1 / (self.T0 + mean)) @ (self.H @ mean))
+
     def stored(self, u, u_base):
         """int rho0 c (u - u_base) dV0 (J)."""
         return float((self.C @ (u - u_base)).sum())
@@ -1493,12 +1662,22 @@ TIME_FUNCTIONS = {
     "harmonic": "sin(2 pi f t)",
     "half_sine": "a half-sine pulse sin(pi t / t_d) for t <= t_d, then zero",
     "triangle": "rises to full value at t_d/2 and back to zero at t_d",
-    "rectangle": "full value for t < t_d, then zero (half value at t_d itself)",
+    "rectangle": "full value up to t_d, then zero",
     "table": "linear between (time, factor) pairs; holds the last factor",
 }
 
 
-def time_factor(spec, t):
+def time_events(spec):
+    """The times after 0 at which a time function jumps or changes slope: a step never crosses one."""
+    kind = spec.get("type", "constant")
+    times = {"ramp": lambda: [spec["t_ramp"]], "half_sine": lambda: [spec["t_d"]],
+             "triangle": lambda: [spec["t_d"] / 2, spec["t_d"]], "rectangle": lambda: [spec["t_d"]],
+             "table": lambda: [float(x) for x in spec["times"]]}.get(kind, lambda: [])()
+    return [x for x in times if x > 0]
+
+
+def time_factor(spec, t, after=False):
+    """The time function at t: at a jump the value before it, or with after the value after it."""
     kind = spec.get("type", "constant")
     if kind == "constant":
         return 1.0
@@ -1511,10 +1690,10 @@ def time_factor(spec, t):
     if kind == "triangle":
         td = spec["t_d"]
         return max(0.0, 1 - abs(2 * t / td - 1)) if 0 <= t <= td else 0.0
-    if kind == "rectangle":  # a step that ends on the switch-off takes the mean of its two sides
+    if kind == "rectangle":
         td = spec["t_d"]
         if abs(t - td) <= 1e-9 * td:
-            return 0.5
+            return 0.0 if after else 1.0
         return 1.0 if 0 <= t < td else 0.0
     if kind == "table":
         times, values = np.asarray(spec["times"], float), np.asarray(spec["values"], float)
@@ -1656,16 +1835,36 @@ class LoadSet:
         k = item["station"]
         return self.model.section_force(k, item["traction"], self.face_gc(k, gc_points))
 
-    def at(self, t, gc_points, scale=None, kinds=None):
+    def time_steps(self, dt, steps):
+        """[(end, length)] of every step of a dynamic run: steps of dt, split at each event of a time
+        function that falls inside one."""
+        events = sorted({e for item in self.items for e in time_events(item["time"])})
+        out = []
+        for n in range(1, steps + 1):
+            t0, t1 = (n - 1) * dt, n * dt
+            t1 = next((e for e in events if abs(e - t1) <= 1e-9 * dt), t1)
+            inside = [e for e in events if t0 + 1e-9 * dt < e < t1 - 1e-9 * dt]
+            if inside:
+                points = [t0, *inside, t1]
+                out += [(b, b - a) for a, b in zip(points[:-1], points[1:])]
+            else:
+                out.append((t1, dt))
+        return out
+
+    def jumps(self, t):
+        """True when some load jumps at t."""
+        return any(time_factor(i["time"], t) != time_factor(i["time"], t, after=True) for i in self.items)
+
+    def at(self, t, gc_points, scale=None, kinds=None, after=False):
         """(f_ext,phys (ndof,), reference resultant (3,), transmitted resultant (3,)) at time t, with
         gc_points the impulse integrity at the Gauss points of the state the load acts on; kinds,
-        if given, keeps only those kinds of load."""
+        if given, keeps only those kinds of load; at a jump, the value before it, or after it."""
         f = np.zeros(self.model.ndof)
         ref, trans = np.zeros(3), np.zeros(3)
         for item in self.items:
             if kinds is not None and item["kind"] not in kinds:
                 continue
-            factor = time_factor(item["time"], t) if scale is None else scale
+            factor = time_factor(item["time"], t, after) if scale is None else scale
             if factor == 0:
                 continue
             vector = self.vector(item, gc_points)
@@ -1693,6 +1892,7 @@ class LoadSet:
 # After each step the program records the energy balance of Eq. (18), with the losses the
 # material reports, and the physical momentum.
 
+SUBSTEP_TOLERANCE, MAX_SUBSTEPS = 1e-2, 64  # defaults of the substep check, JMPS Section 8.4
 ROUNDING_ACCEPT = 16  # a residual within this many eps of its terms' size is at machine precision
 
 
@@ -1755,7 +1955,12 @@ class Run:
         self.fext = np.zeros(n)
         self.stored = np.zeros(model.gauss_count)
         self.losses = {k: 0.0 for k in LOSSES}
-        self.viscous_excess = 0.0  # viscous heat on the rate path minus the integrator's viscous work
+        self.beyond = 0.0  # work along the resolved path inside the steps beyond their endpoint quadrature
+        self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
+        self.substeps = np.ones(model.gauss_count, dtype=int)  # material substeps at each point
+        self.substep_check = {}  # the last step's substep acceptance, for the history
+        self.unresolved, self.unresolved_points = 0.0, 0  # disagreement left at the substep limit, and where
+        self._largest = {}  # the largest change of each quantity at a point in one step so far
         self.work = 0.0
         self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
         self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
@@ -1763,17 +1968,31 @@ class Run:
         self.monitor = problem.mesh.nearest_node(monitor) if monitor is not None else None
         self.lu, self.lu_key = None, None
         self.newton_iterations = 0
+        self._largest_force = 0.0  # the largest force scale of a step so far
         self.newton_last = {}  # iterations and achieved residual / force scale of the last step
         self.factorizations = 0
         self.thermal = None
         self.u = self.u_base = self.uq = None  # temperature rise at the nodes, its baseline, at Gauss points
         if problem.params.thermal.enabled:
             self.thermal = ThermalField(model, problem.params, problem.thermal)
-            self.u = np.zeros(len(problem.mesh.nodes))
-            self.uq = np.zeros(model.gauss_count)
+            rise = problem.thermal.get("initial_rise")  # T - T0 at every node, K; none: uniform T0
+            self.u = np.zeros(len(problem.mesh.nodes)) if rise is None else np.array(rise, float)
+            self.uq = self.thermal.gauss(self.u)
+            if rise is not None:  # the body starts undeformed at this temperature, under its thermal stress
+                eps, gk = self._mech(self.eps, self.uq), self.state["gk"]
+                self.stress = np.einsum("pab,pb->pa", problem.material.elastic_tangent(gk), eps)
+                f = problem.params.active_fraction(1 - gk) if problem.params.micro.enabled else np.ones(len(gk))
+                self.stored = gk * problem.material._free_energy(
+                    mandel_strain(eps), self.state["xi"], self.state["zeta"], self.state["pbar"], f)
+            if problem.thermal.get("fourier_to_phi_c", "unresolved") not in ("unresolved", "vibration"):
+                raise ValueError("fourier_to_phi_c is 'unresolved' or 'vibration'")
+        self.su = np.zeros(model.gauss_count)  # Fourier entropy of unresolved origin, J/(kg K)
+        self.attribution = "unresolved"  # where the Fourier entropy of the current steps goes
+        self.attribution_why = "no origin was declared for the temperature gradients"
         self.u_trial, self.uq_trial = self.u, self.uq
         self._reset_heat()
         self.yield_check = None  # largest end-of-step |X| / (sqrt(2/3) sigma_y) of the last step
+        self.pinning_check = None  # largest end-of-step pinning drive / r(gk) inside the ball, last step
         self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
         self.preparation = None  # totals of the preparation before a release, kept apart from the run's
         self.applied_impulse = None  # each load's exact impulse against the one the integrator applied
@@ -1782,6 +2001,11 @@ class Run:
 
     def _reset_heat(self):
         self.heat = {"generated": 0.0, "surroundings": 0.0}
+        self.caloric = 0.0  # int 9 alpha_T^2 gk K0 T dT dV: the constant-stress part of the heat content
+        self.state_entropy = 0.0  # change of the body's entropy
+        self.entropy_out = 0.0  # entropy given to the surroundings with the heat, int int h (T - T0) / T dA dt
+        self.entropy_reaction = 0.0  # entropy of the reaction power, which heats nothing here
+        self._coupling0 = self._sphys0 = None
         self.exchange = 0.0  # mechanical energy turned into heat through the thermal strain
         self.conduction = 0.0  # int int k_h |grad T|^2 / T dV dt: the conduction loss
         self.fourier = 0.0  # int rho0 s_q dV: the Fourier entropy, J/K
@@ -1815,12 +2039,14 @@ class Run:
 
     def _heat(self, trial, eps_n):
         """The step's heat at every Gauss point, J/m^3 (spec Eq. 27): every mechanical loss plus the
-        reversible thermoelastic source, linearised about T0."""
+        reversible thermoelastic source -3 T alpha_T K0 d(gk theta')/dt of spec Section 10, at the step's
+        mean temperature T. (Linearised about T0 it would return over a cycle exactly the heat it
+        took, and the mechanical energy lost to thermoelastic damping would appear nowhere.)"""
         eps, state, losses = trial[0], trial[3], trial[4]
         th, K0 = self.thermal, self.pb.params.K0
         gk0, gk1 = self.state["gk"], state["gk"]
         theta = 0.5 * (self._mech(eps_n, self.uq)[:, :3].sum(axis=1) + self._mech(eps, self.uq_trial)[:, :3].sum(axis=1))
-        reversible = 3 * th.alpha_T * K0 * th.T0 * (
+        reversible = 3 * th.alpha_T * K0 * (th.T0 + 0.5 * (self.uq + self.uq_trial)) * (
             -0.5 * (gk0 + gk1) * (eps[:, :3].sum(axis=1) - eps_n[:, :3].sum(axis=1)) + theta * (gk0 - gk1))
         return sum(losses[k] for k in LOSSES) + reversible
 
@@ -1850,6 +2076,69 @@ class Run:
                 return d, packed
         raise SolverError("the temperature and the displacement did not settle together; try a smaller time step")
 
+    def _solve(self, newton, y0, eps_n, dt):
+        """The step's equilibrium with the material's substeps held fixed through the iterations,
+        then the substep check of JMPS Section 8.4 at the solution; where it fails, those points
+        take more substeps and the step is solved again from where it stood."""
+        for _ in range(16):
+            y, packed = self._coupled(newton, y0, eps_n, dt)
+            if not self._refine(packed[0], dt):
+                return y, packed
+            y0 = y
+        raise SolverError("the material substeps did not settle; try a smaller time step")
+
+    def _refine(self, trial, dt):
+        """The acceptance of JMPS Section 8.4: the step is integrated again with twice the substeps at
+        every point, and the two must agree within substep_tolerance in each mechanism's loss, the
+        stored energy, the three entropies (s_c and s_k carry Phi_c and Phi_k) and every internal
+        variable. Each difference is measured against the point's own change over the step plus a
+        hundredth of the largest change of that quantity any point has had in a step so far, so
+        that a point where almost nothing happens cannot demand substeps. The work defect of Eq.
+        (64) is recorded, not used: it cannot by itself show that the path was followed.
+        True when some point was given more substeps."""
+        n = self.substeps
+        tol = self.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
+        limit = self.s.get("max_substeps", MAX_SUBSTEPS)
+        state1, loss1, stored1 = trial[3], trial[4], trial[5]
+        _, state2, loss2, stored2 = self.pb.material.integrate(self.state, self._path, dt, 2 * n)
+        seen = dict(self._largest)
+
+        def against(key, change, floor=0.0):
+            seen[key] = max(seen.get(key, 0.0), float(change.max(initial=0.0)))
+            return change + 1e-2 * seen[key] + floor + 1e-300
+
+        worst = np.zeros(len(n))
+        total = sum(loss2[k] for k in LOSSES)
+        whole = against("loss", total)
+        for k in LOSSES:
+            if loss2[k].any() or loss1[k].any():
+                worst = np.maximum(worst, np.abs(loss2[k] - loss1[k]) / against(k, loss2[k], 1e-2 * whole))
+        worst = np.maximum(worst, np.abs(stored2 - stored1) / (whole + 1e-3 * np.abs(stored2)))
+        for k, one in self._entropies.items():  # of the material alone, not the Fourier entropy
+            base = self.state[k]
+            rounding = 8 * np.finfo(float).eps * np.abs(base)  # a history far larger than its change
+            apart = np.maximum(np.abs(state2[k] - one) - rounding, 0.0)
+            worst = np.maximum(worst, apart / against(k, np.abs(state2[k] - base)))
+        travel = against("travel", loss2["travel"])
+        for k in ("xi", "zeta", "pbar"):
+            if state2[k].size:
+                apart = np.linalg.norm((state2[k] - state1[k]).reshape(len(n), -1, 6), axis=2).max(axis=1)
+                worst = np.maximum(worst, apart / travel)
+        bad = worst > tol
+        more = bad & (n < limit)
+        self.substep_check = {"substeps_max": int(n.max()), "substeps_refined": int((n > 1).sum()),
+                              "substep_disagreement": float(worst.max())}
+        if np.any(more):  # the error falls at least in proportion to 1/n: go straight to what that asks for
+            factor = 2 ** np.ceil(np.log2(np.clip(worst / tol, 2, 8)))
+            self.substeps = np.where(more, np.minimum(limit, n * factor), n).astype(int)
+            return True
+        self._largest = seen
+        if np.any(bad):
+            self.unresolved = max(self.unresolved, float(worst[bad].max()))
+            self.unresolved_points = max(self.unresolved_points, int(bad.sum()))
+        self.substeps = np.where(worst < 0.2 * tol, np.maximum(1, n // 2), n)  # for the next step
+        return False
+
     # ------------------------------------------------------------------ linear algebra
 
     def _factor(self, K):
@@ -1865,7 +2154,7 @@ class Run:
         self.factorizations += 1
         return lu
 
-    def _trial(self, step, v, eps_n, dt, mean_rate, still=False):
+    def _trial(self, step, v, eps_n, dt, still=False):
         """The material at the end of a step whose displacement increment is step (ndof,). The strain
         is built from the increment, eps_n + B step, never from the total displacement: in a slender
         body or a very short step the increment is far smaller than the displacement, and B d would
@@ -1876,13 +2165,17 @@ class Run:
             rate = np.zeros_like(eps)
         else:
             rate = model.strains(v) if v is not None else (eps - eps_n) / dt
-        stress, state, losses, stored = mat.update(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
-                                                   rate, dt, mean_rate, "linear" if v is not None else "constant",
-                                                   self._temperature(self.uq_trial))
+        th = self.thermal
+        self._path = StrainPath(eps_n, eps, dt, self._rate_n if v is not None else None,
+                                rate if v is not None else None, self.uq, self.uq_trial,
+                                th.alpha_T if th else 0.0, th.T0 if th else 0.0, still)
+        stress, state, losses, stored = mat.integrate(self.state, self._path, dt, self.substeps)
+        self._entropies = {k: state[k] for k in ("sphys", "sc", "sk")}  # the material's own, for _refine
         if self.thermal is not None:  # the Fourier entropy of the trial temperatures, spec Eq. (11)
             ds = self.thermal.conduction_entropy(self.u, self.u_trial, dt)
-            state = {**state, "sc": state["sc"] + ds, "sphys": state["sphys"] + ds,
-                     "gc": state["gc"] * np.exp(-mat.p.alpha * ds)}
+            dc = ds if self.attribution == "vibration" else np.zeros_like(ds)
+            state = {**state, "sc": state["sc"] + dc, "sphys": state["sphys"] + ds,
+                     "gc": state["gc"] * np.exp(-mat.p.alpha * dc)}
         return eps, rate, stress, state, losses, stored, model.internal_force(stress)
 
     def _rounding(self, step, vel, acc, fext):
@@ -1929,11 +2222,12 @@ class Run:
                 stop = None
                 if norm <= tol * reference or reference == 0:
                     stop = 0
-                elif norm <= 1e4 * tol * reference:
+                elif norm <= 1e4 * tol * max(reference, self._largest_force):  # a body coasting free has no force left
                     floor = np.finfo(float).eps * np.abs(rounding()[free]).max()
                     if np.abs(R[free]).max() <= ROUNDING_ACCEPT * floor:
                         stop = 1
                 if stop is not None:
+                    self._largest_force = max(self._largest_force, reference)
                     self.newton_iterations += it
                     self.newton_last = {"newton_iterations": it,
                                         "newton_residual": norm / reference if reference else 0.0,
@@ -1972,9 +2266,16 @@ class Run:
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
-        self.viscous_excess += model.volume_integral(losses["viscous_excess"])
+        # the step's endpoint (trapezoid) work at each point, which the structure delivers, against the
+        # work along the resolved path inside the step, which the material's heat and storage account for
+        step_work = 0.5 * np.einsum("pi,pi->p", self.stress + stress,
+                                    self._mech(eps, self.uq_trial) - self._mech(self.eps, self.uq))
+        self.beyond += model.volume_integral(losses["work"] - step_work)
+        self.material_defect += model.volume_integral(losses["defect_abs"])
         if "yield_ratio" in losses:
             self.yield_check = float(losses["yield_ratio"].max())
+        if "pinning_ratio" in losses:
+            self.pinning_check = float(losses["pinning_ratio"].max())
         if self.thermal is not None:
             th, p = self.thermal, self.pb.params
             gk = 0.5 * (self.state["gk"] + state["gk"])
@@ -1982,11 +2283,23 @@ class Run:
                            + self._mech(eps, self.uq_trial)[:, :3].sum(axis=1))
             # sigma : eps' = Psi' + losses + 3 alpha_T gk K0 theta T': the last term leaves the mechanics
             self.exchange += model.volume_integral(3 * th.alpha_T * p.K0 * gk * theta * (self.uq_trial - self.uq))
+            T_mid, du = th.T0 + 0.5 * (self.uq + self.uq_trial), self.uq_trial - self.uq
+            theta0 = self._mech(self.eps, self.uq)[:, :3].sum(axis=1)
+            theta1 = self._mech(eps, self.uq_trial)[:, :3].sum(axis=1)
+            swell = 9 * th.alpha_T ** 2 * p.K0 * gk * du
+            self.caloric += model.volume_integral(swell * T_mid)
+            self.state_entropy += model.volume_integral(
+                p.rho0 * p.thermal.specific_heat * np.log1p(du / (th.T0 + self.uq)) + swell
+                + 3 * th.alpha_T * p.K0 * (state["gk"] * theta1 - self.state["gk"] * theta0))
+            self.entropy_out += th.entropy_to_surroundings(self.u, self.u_trial, dt)
+            self.entropy_reaction += model.volume_integral(p.reaction_power * dt / T_mid)
             self.heat["generated"] += model.volume_integral(self._heat_now)
             self.heat["surroundings"] += th.to_surroundings(self.u, self.u_trial, dt)
             ds = th.conduction_entropy(self.u, self.u_trial, dt)
             self.conduction += model.volume_integral(p.rho0 * ds * (th.T0 + 0.5 * (self.uq + self.uq_trial)))
             self.fourier += model.volume_integral(p.rho0 * ds)
+            if self.attribution == "unresolved":
+                self.su = self.su + ds
             self.fourier_within += model.volume_integral(p.rho0 * th.conduction_within_step(self.u, self.u_trial, dt))
             self.u, self.uq = self.u_trial, self.uq_trial
         self.J_ref += 0.5 * dt * (self._last_ref + ref)
@@ -2009,15 +2322,19 @@ class Run:
         row = {
             "time": t,
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
-            # Eq. (18) with the integrator's own viscous work; the histories take the path heat
-            "energy_defect": kinetic + stored - self.baseline - self.work + lost - self.viscous_excess + self.exchange,
-            "viscous_heat_beyond_work": self.viscous_excess,
+            # Eq. (18) with the heat of the resolved path; of it, the path's work beyond the steps'
+            # endpoint quadrature (shrinks with the step) and the material's own defect, Eq. (64)
+            "energy_defect": kinetic + stored - self.baseline - self.work + lost + self.exchange,
+            "path_work_beyond_steps": self.beyond,
+            "material_work_defect": self.material_defect,
+            **self.substep_check,
             **{f"loss_{k}": v for k, v in self.losses.items()},
             "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
             "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "von_mises_max": float(von_mises(self.stress).max()),
             **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
+            **({"pinning_check": self.pinning_check} if self.pinning_check is not None else {}),
             **(self.audit or {}),
             **self.newton_last,
             "momentum_x": momentum[0], "momentum_y": momentum[1], "momentum_z": momentum[2],
@@ -2033,6 +2350,23 @@ class Run:
                         "heat_stored": heat, "heat_defect": heat - self.heat["generated"] + self.heat["surroundings"],
                         "thermoelastic_exchange": self.exchange, "conduction_loss": self.conduction,
                         "fourier_entropy": self.fourier, "fourier_entropy_within_steps": self.fourier_within})
+            p, th, gk = self.pb.params, self.thermal, self.state["gk"]
+            theta = self._mech(self.eps, self.uq)[:, :3].sum(axis=1)
+            coupling = model.volume_integral(3 * th.alpha_T * p.K0 * gk * theta * (T0 + self.uq))
+            if self._coupling0 is None:
+                self._coupling0, self._sphys0 = coupling, row["entropy_generated"]
+            # internal energy U = stored + T (3 alpha_T gk K0 theta) + heat content; the first law of the
+            # whole body is kinetic + U + heat to the surroundings = work, with no loss term left
+            recoverable = coupling - self._coupling0 + self.caloric
+            produced = row["entropy_generated"] - self._sphys0 - self.entropy_reaction
+            upper = self.state["gc"] * np.exp(-p.alpha * self.su)
+            row.update({"coupling_energy": recoverable,
+                        "first_law_defect": kinetic + stored - self.baseline + recoverable + heat
+                        + self.heat["surroundings"] - self.work,
+                        "entropy_state": self.state_entropy, "entropy_to_surroundings": self.entropy_out,
+                        "entropy_defect": self.state_entropy - produced + self.entropy_out,
+                        "fourier_unresolved": model.volume_integral(p.rho0 * self.su),
+                        "phi_c_upper_max": float(1 - upper.min()), "phi_c_upper_mean": 1 - model.volume_mean(upper)})
         for i, dofs in enumerate(pb.support_groups):
             r = np.zeros(model.ndof)
             r[dofs] = reaction[dofs]
@@ -2054,6 +2388,20 @@ class Run:
             "phi_k": 1 - model.element_average(self.state["gk"]),
             **({"temperature": self.thermal.T0 + model.element_average(self.uq)} if self.thermal else {}),
         }
+
+    def _attribute(self):
+        """Where the Fourier entropy of the dynamic steps goes, decided once at their start."""
+        if self.thermal is None or self.pb.thermal.get("fourier_to_phi_c", "unresolved") != "vibration":
+            return
+        if float(np.ptp(self.u)) > 1e-9 * self.thermal.T0:
+            self.attribution_why = ("'vibration' was asked for, but the dynamic steps start from a non-uniform "
+                                    "temperature, whose gradient the vibration did not make")
+        elif self.pb.params.reaction_power != 0:
+            self.attribution_why = "'vibration' was asked for, but the reaction power is an independent source"
+        else:
+            self.attribution = "vibration"
+            self.attribution_why = ("declared by the user; the dynamic steps start at a uniform temperature with no "
+                                    "independent heat source, so every gradient comes from the motion")
 
     def _tell(self, step, steps, t):
         if self.progress and (step == steps or step % max(1, steps // 10) == 0):
@@ -2088,22 +2436,29 @@ class Run:
         self.audit = {"impulse_audit_nodes": nodal, "impulse_audit_nodes_abs": float(np.linalg.norm(dh - quad)),
                       "impulse_audit_identity": identity, "impulse_audit_momentum": integral}
 
-    def _applied_impulse(self, dt, steps, gamma):
-        """Each load's impulse over the run: the exact integral of its time function against the
-        Newmark quadrature dt [(1 - gamma) f_n + gamma f_n+1] of its samples, which is what the
-        integrator applied. A pulse that falls between the samples, or a jump inside a step, shows
-        here, where the equilibrium and the impulse audit cannot see it (both use the samples)."""
+    def _applied_impulse(self, plan, gamma):
+        """Each load's impulse, in every step and over the run: the exact integral of its time
+        function against the Newmark quadrature h [(1 - gamma) f(t_n, after) + gamma f(t_n+1, before)]
+        of its samples, which is what the integrator applied. A pulse that falls between the
+        samples shows here, where the equilibrium and the impulse audit cannot see it (both use
+        the samples). "interval" is the largest error of one step over the load's full value times
+        that step (or its exact impulse, if larger); "relative" is the error of the whole run."""
         out = []
+        ends = np.array([0.0] + [t for t, _ in plan])
+        h = np.array([h for _, h in plan])
         for i, item in enumerate(self.pb.loads.items):
             spec = item["time"]
-            phi = np.array([time_factor(spec, n * dt) for n in range(steps + 1)])
-            applied = dt * float(np.sum((1 - gamma) * phi[:-1] + gamma * phi[1:]))
-            size = dt * float(np.sum((1 - gamma) * np.abs(phi[:-1]) + gamma * np.abs(phi[1:])))
-            exact = time_impulse(spec, steps * dt)
-            scale = max(abs(exact), size)
+            before = np.array([time_factor(spec, t) for t in ends[1:]])
+            after = np.array([time_factor(spec, t, after=True) for t in ends[:-1]])
+            applied = h * ((1 - gamma) * after + gamma * before)
+            exact = np.diff([time_impulse(spec, t) for t in ends])
+            full = max(np.abs(before).max(), np.abs(after).max())
+            size = np.maximum(np.maximum(full * h, np.abs(exact)), 1e-300)
+            total = max(abs(exact.sum()), float(np.sum(h * ((1 - gamma) * np.abs(after) + gamma * np.abs(before)))))
             out.append({"load": i + 1, "kind": item["kind"], "time": spec.get("type", "constant"),
-                        "convention": item["convention"], "exact": exact, "applied": applied,
-                        "relative": abs(applied - exact) / scale if scale > 0 else 0.0,
+                        "convention": item["convention"], "exact": float(exact.sum()), "applied": float(applied.sum()),
+                        "relative": float(abs(applied.sum() - exact.sum()) / total) if total > 0 else 0.0,
+                        "interval": float(np.max(np.abs(applied - exact) / size)),
                         "resultant": np.asarray(item["resultant"], float)})
         return out
 
@@ -2119,7 +2474,7 @@ class Run:
         eps_n = self.eps
 
         def residual(d):  # d: the step's displacement increment
-            trial = self._trial(d, None, eps_n, dt, False, still)
+            trial = self._trial(d, None, eps_n, dt, still)
             load = self._load(t, trial[3], scale, fixed=fixed)
             fint, fext = trial[-1], load[0]
             R = fint - fext
@@ -2132,7 +2487,7 @@ class Run:
             return pb.model.stiffness(self._tangent(eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt))
 
         newton = (lambda d0: self._newton(d0, residual, matrix, dt, key or ("static", dt, still)))
-        y, (trial, (fext, ref, trans)) = self._coupled(newton, np.zeros_like(self.d), eps_n, dt)
+        y, (trial, (fext, ref, trans)) = self._solve(newton, np.zeros_like(self.d), eps_n, dt)
         d = self.d + y
         self._commit(t, d, np.zeros_like(d), np.zeros_like(d), trial, fext, ref, trans, dt)
 
@@ -2148,6 +2503,64 @@ class Run:
         return self
 
     def _prepare(self, preload):
+        """The preparation of _prepare_once with its steps doubled until the released state agrees
+        with that of half the steps within "tolerance", in every quantity of _released, or until
+        "max_steps"; the finer one is kept, and the agreement reached is reported either way.
+        With "tolerance" None the given steps are used as they are, and reported as not checked."""
+        pre = {"ramp": 1.0, "hold": 0.0, "steps": 10, "rates": True, "velocity": "zero", "tolerance": 1e-2,
+               "max_steps": 320, **(preload or {})}
+        tol, n = pre["tolerance"], int(pre["steps"])
+        if tol is None:
+            self._prepare_once(pre)
+            self.preparation["check"] = None
+            return
+        if not tol > 0:
+            raise ValueError("the preparation tolerance must be positive, or None for no check")
+        coarse = Run(self.pb, self.s)
+        coarse.monitor = self.monitor
+        coarse._prepare_once({**pre, "steps": n})
+        iterations, factorizations = coarse.newton_iterations, coarse.factorizations
+        checks = []
+        while True:
+            n *= 2
+            fine = Run(self.pb, self.s)
+            fine.monitor = self.monitor
+            fine._prepare_once({**pre, "steps": n})
+            iterations, factorizations = iterations + fine.newton_iterations, factorizations + fine.factorizations
+            apart = fine._apart(coarse)
+            checks.append({"steps": n, **apart})
+            coarse = fine
+            if max(apart.values()) <= tol or 2 * n > pre["max_steps"]:
+                break
+        own = {"progress": self.progress, "newton_iterations": iterations,
+               "factorizations": factorizations}
+        self.__dict__.update({**fine.__dict__, **own})
+        self.preparation["check"] = {"tolerance": tol, "converged": max(apart.values()) <= tol, "doublings": checks}
+
+    def _apart(self, other):
+        """How far this preparation's released state is from another's, each quantity relative to its
+        own largest size; a loss below a hundredth of the total loss is measured against that."""
+        def gap(a, b):
+            size = max(np.abs(a).max(initial=0.0), np.abs(b).max(initial=0.0))
+            return float(np.abs(a - b).max(initial=0.0) / size) if size > 0 else 0.0
+
+        out = {"displacement": gap(self.d, other.d), "velocity": gap(self.v, other.v),
+               "stress": gap(self.stress, other.stress),
+               "stored energy": gap(*(np.array([r.preparation["stored"]]) for r in (self, other))),
+               "physical entropy": gap(self.state["sphys"], other.state["sphys"]),
+               "s_c": gap(self.state["sc"], other.state["sc"]), "s_k": gap(self.state["sk"], other.state["sk"]),
+               "Phi_c": gap(1 - self.state["gc"], 1 - other.state["gc"]),
+               "Phi_k": gap(1 - self.state["gk"], 1 - other.state["gk"])}
+        total = sum(self.losses.values())
+        for k in LOSSES:
+            a, b = self.losses[k], other.losses[k]
+            size = max(abs(a), abs(b), 1e-2 * total)
+            out[f"{k} loss"] = abs(a - b) / size if size > 0 else 0.0
+        if self.u is not None:
+            out["temperature"] = gap(self.u, other.u)
+        return out
+
+    def _prepare_once(self, pre):
         """The specimen before a release at t = 0: the loads come on over a ramp and are held, on the
         preload's own clock and in its own steps (so the specimen released is the same whatever the
         vibration step), with the strain rates of that schedule in every rate-dependent branch.
@@ -2157,7 +2570,6 @@ class Run:
         specimen let go while it still creeps). rates False is the limiting
         infinitely slow preparation (no viscous stress at any time). The preparation's totals and
         history are kept on their own; the run's totals start at the release."""
-        pre = {"ramp": 1.0, "hold": 0.0, "steps": 10, "rates": True, "velocity": "zero", **(preload or {})}
         n_pre = int(pre["steps"])
         if not (pre["ramp"] > 0 and pre["hold"] >= 0 and n_pre >= 1):
             raise ValueError("the preload needs a positive ramp time, a hold time not below 0 and steps")
@@ -2195,17 +2607,30 @@ class Run:
         self.release_state = {"d": self.d.copy(), "v": self.v.copy(), "eps": self.eps.copy(),
                               "stress": self.stress.copy()}
 
+    def _jump(self, t, lu_m):
+        """A load jumps at t, the end of the step just committed. The displacement, the velocity, the
+        material and the temperature are continuous; the acceleration is not, and is solved again
+        from M a = f_ext(t, after) - f_int. The next step starts from the force after the jump."""
+        pb, free = self.pb, self.pb.free
+        fint = pb.model.internal_force(self.stress)
+        before = self.a.copy()
+        self.fext, self._last_ref, self._last_trans = pb.loads.at(t, self.state["gc"], after=True)
+        self._F = (self.fext - fint)[free]
+        self.a = np.zeros_like(self.a)
+        self.a[free] = lu_m.solve(self._F)
+        self.events.append({"time": t, "acceleration_change": float(np.abs(self.a - before).max())})
+
     def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False, preload=None):
         pb, model = self.pb, self.pb.model
         if not (dt > 0 and steps >= 1 and beta > 0 and gamma >= 0):
             raise ValueError("a dynamic analysis needs dt > 0, at least one step, beta > 0 and gamma >= 0")
-        a0, a1 = 1 / (beta * dt ** 2), gamma / (beta * dt)
         free = pb.free
         if release:
             self._prepare(preload)
             self.history.clear()
             self.peak, self.baseline = None, None
-            self.work, self.losses, self.viscous_excess = 0.0, {k: 0.0 for k in LOSSES}, 0.0
+            self.work, self.losses = 0.0, {k: 0.0 for k in LOSSES}
+            self.beyond = self.material_defect = 0.0
             self._reset_heat()
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
             f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"], 1.0, ("gravity",))
@@ -2219,23 +2644,26 @@ class Run:
         lu_m = spla.splu(model.M[free][:, free].tocsc())
         self.a[free] = lu_m.solve((f0 - fint0)[free])
         self._F = (f0 - fint0)[free]  # f_ext - f_int at the start of the step, for the impulse audit
+        self._attribute()
         self._record(0.0, fint0)
         self.lu = None
-        for n in range(1, steps + 1):
-            t = n * dt
+        plan = [(n * dt, dt) for n in range(1, steps + 1)] if release else pb.loads.time_steps(dt, steps)
+        self.events = []  # the jumps of the loads the run stopped at, and the momentum across each
+        for n, (t, h) in enumerate(plan, 1):
+            a0, a1 = 1 / (beta * h ** 2), gamma / (beta * h)
             if release:  # only the beam's own weight, which is a physical load, stays
                 fixed = pb.loads.at(t, self.state["gc"], 1.0, ("gravity",))
             else:
                 fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"])
-            xp = dt * self.v + (0.5 - beta) * dt ** 2 * self.a  # the predictor's increment d_pred - d_n
-            vp = self.v + (1 - gamma) * dt * self.a
+            xp = h * self.v + (0.5 - beta) * h ** 2 * self.a  # the predictor's increment d_pred - d_n
+            vp = self.v + (1 - gamma) * h * self.a
             eps_n = self.eps
 
             def residual(y):  # y = d - d_pred: no difference of nearly equal displacements is formed
                 acc = a0 * y
                 vel = vp + a1 * y
                 d = self.d + xp + y
-                trial = self._trial(xp + y, vel, eps_n, dt, gamma == 0.5)
+                trial = self._trial(xp + y, vel, eps_n, h)
                 load = self._load(t, trial[3], fixed=fixed)
                 fint, fext = trial[-1], load[0]
                 inertia = model.M @ acc
@@ -2248,26 +2676,31 @@ class Run:
 
             def matrix(d, packed):
                 (eps, rate, *_), *_ = packed
-                return a0 * model.M + model.stiffness(self._tangent(eps_n, eps, rate, dt, a1))
+                return a0 * model.M + model.stiffness(self._tangent(eps_n, eps, rate, h, a1))
 
-            guess = beta * dt ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
-            newton = (lambda d0: self._newton(d0, residual, matrix, dt, ("dynamic", dt, beta, gamma)))
-            y, packed = self._coupled(newton, guess, eps_n, dt)
+            guess = beta * h ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
+            newton = (lambda d0: self._newton(d0, residual, matrix, h, ("dynamic", h, beta, gamma)))
+            self._rate_n = model.strains(self.v)
+            y, packed = self._solve(newton, guess, eps_n, h)
             d = self.d + xp + y
             trial, acc, vel, (fext, ref, trans) = packed
-            self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
-            self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
-            self._tell(n, steps, t)
+            self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], h, gamma)
+            self._commit(t, d, vel, acc, trial, fext, ref, trans, h)
+            if not release and n < len(plan) and pb.loads.jumps(t):
+                self._jump(t, lu_m)
+            self._tell(n, len(plan), t)
         if not release:  # a release removes the loads at t = 0 (gravity, constant, stays)
-            self.applied_impulse = self._applied_impulse(dt, steps, gamma)
+            self.applied_impulse = self._applied_impulse(plan, gamma)
         return self
 
 
 def solve(problem, analysis, monitor=None, progress=None):
     """Run the analysis described by a dict: {"type": "static", "duration", "steps"} or
     {"type": "dynamic", "dt", "steps", "beta", "gamma", "initial": "rest" | "release",
-    "preload": {"ramp": s, "hold": s, "steps": n, "rates": True, "velocity": "zero" | "continuous"}}
-    (the preload only for a release; rates False is the limiting infinitely slow preparation)."""
+    "preload": {"ramp": s, "hold": s, "steps": n, "rates": True, "velocity": "zero" | "continuous",
+    "tolerance": 1e-2, "max_steps": 320}}
+    (the preload only for a release; rates False is the limiting infinitely slow preparation; its
+    steps are doubled until the released state settles within the tolerance)."""
     started = clock.time()
     run = Run(problem, analysis, monitor, progress)
     if analysis["type"] == "static":
@@ -2362,6 +2795,22 @@ def strain_drift(run):
     eps = run.eps
     size = np.abs(eps).max()
     return float(np.abs(eps - run.pb.model.strains(run.d)).max() / size) if size > 0 else 0.0
+
+
+def cycle_losses(run):
+    """The net thermoelastic loss over each full period of the loading, J: the change of the
+    thermoelastic exchange from period to period, when every varying load is harmonic at one
+    frequency. Within a period most of the exchange is heat borrowed and returned; only what is
+    left after it is lost, and the conduction that causes it is not a further loss."""
+    h = run.history
+    frequencies = {i["time"]["frequency"] for i in run.pb.loads.items if i["time"].get("type") == "harmonic"}
+    others = any(i["time"].get("type", "constant") not in ("harmonic", "constant") for i in run.pb.loads.items)
+    if "thermoelastic_exchange" not in h[-1] or len(frequencies) != 1 or others:
+        return np.zeros(0)
+    period = 1 / frequencies.pop()
+    t = np.array([r["time"] for r in h])
+    ends = period * np.arange(int(t[-1] / period * (1 + 1e-9)) + 1)
+    return np.diff(np.interp(ends, t, [r["thermoelastic_exchange"] for r in h]))
 
 
 def summary(config, problem, run):
@@ -2469,6 +2918,17 @@ def summary(config, problem, run):
                   + (f" ({', '.join(lost)})" if lost else "") + f", stored at the release {_fmt(pr['stored'], 'J')}",
                   f"  release velocity {'kept from the last preparation step' if pr['velocity'] == 'continuous' else 'set to zero'}"
                   f": largest {pr['release_speed_max']:.3e} m/s, kinetic energy {_fmt(pr['release_kinetic'], 'J')}"]
+        check = pr["check"]
+        if check is None:
+            lines.append("  its steps were not checked for convergence")
+        else:
+            final = {k: v for k, v in check["doublings"][-1].items() if k != "steps"}
+            name = max(final, key=final.get)
+            lines.append(f"  steps doubled to {pr['steps']}: against half of them the released state (displacement, "
+                         f"stress, stored energy, each loss, the entropies, Phi_c, Phi_k) differs by at most "
+                         f"{final[name]:.1e}, in the {name} (tolerance {check['tolerance']:g})"
+                         + ("" if check["converged"] else " - WARNING: NOT CONVERGED at the largest number of steps "
+                            "allowed; raise preload max_steps or lengthen the ramp"))
         if "heat_stored" in pr:
             lines.append(f"  heat generated {_fmt(pr['heat_generated'], 'J')}, given to the surroundings "
                          f"{_fmt(pr['heat_to_surroundings'], 'J')}, held by the beam at the release "
@@ -2487,17 +2947,32 @@ def summary(config, problem, run):
     worst = max(abs(r["energy_defect"]) for r in h)
     share = f", {worst / last['lost']:.2e} of the energy dissipated" if last["lost"] > 0 else ""
     lines += [f"  largest imbalance over the run {worst:.3e} J ({worst / scale:.2e} of the energy in play{share})"]
-    viscous = last["loss_lattice"] + last["loss_eddy"]
-    if viscous:
-        excess = last["viscous_heat_beyond_work"]
-        lines += [f"  viscous heat along each step's rate path {_fmt(viscous, 'J')}, of which "
-                  f"{_fmt(excess, 'J')} ({excess / viscous:.2e}) exceeds the integrator's viscous work: the "
-                  "histories use the path heat, the balance the work; a large share means the time step "
-                  "does not resolve the motion"]
+    beyond = last["path_work_beyond_steps"]
+    lines += [f"  at the end {last['energy_defect']:.3e} J: {beyond:.3e} J of it is work done along the strain path "
+              f"inside the steps beyond the steps' endpoint (trapezoid) work, which shrinks with the time step, "
+              f"and {last['energy_defect'] - beyond:.3e} J remains (the integrator's own)",
+              f"  material work defects, JMPS Eq. (64), summed in absolute value over every substep "
+              f"{last['material_work_defect']:.3e} J"]
+    refined = [r["substeps_max"] for r in h if "substeps_max" in r]
+    if refined:
+        tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
+        line = (f"  material substeps: up to {max(refined)} in a step at a point; at every point each mechanism's "
+                f"loss, the stored energy, the three entropies and the internal variables agree with twice the "
+                f"substeps within {tol:.0e}")
+        if run.unresolved:
+            line += (f" - WARNING: except at up to {run.unresolved_points} points, where the limit of "
+                     f"{run.s.get('max_substeps', MAX_SUBSTEPS)} substeps was reached with a disagreement of up to "
+                     f"{run.unresolved:.2e}; use a smaller time step")
+        lines.append(line)
     checks = [r["yield_check"] for r in h if "yield_check" in r]
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
-                  "(at most 1: every point admissible)"]
+                  "with f at the end of the step (the return holds f at its value at the start of a substep, JMPS "
+                  "Section 8.2: above 1 by that lag, which shrinks with the substeps)"]
+    checks = [r["pinning_check"] for r in h if "pinning_check" in r]
+    if checks:
+        lines += [f"  pinning: largest end-of-step |2 G (e - zeta)| / r(gk) of a branch inside its ball "
+                  f"{max(checks):.6f} (at most 1: admissible with the end-of-step threshold)"]
     if "heat_generated" in last:
         generated, worst_heat = last["heat_generated"], max(abs(r["heat_defect"]) for r in h)
         lines += ["", "Heat balance, spec Eq. (27)",
@@ -2505,8 +2980,35 @@ def summary(config, problem, run):
                   f"thermoelastic source {_fmt(generated - last['lost'], 'J')}), given to the surroundings "
                   f"{_fmt(last['heat_to_surroundings'], 'J')}, held by the beam {_fmt(last['heat_stored'], 'J')}",
                   f"  largest imbalance over the run {worst_heat:.3e} J",
-                  f"  conduction loss int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: its "
-                  "entropy is in Phi_c and the physical entropy"]
+                  f"  int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: what conduction "
+                  "destroys of the heat's ability to do work. It is the cause of the thermoelastic loss above, "
+                  "not a further loss, and enters no energy balance"]
+        net = cycle_losses(run)
+        if len(net):
+            text = ", ".join(_fmt(x, "J") for x in net[-3:])
+            lines.append(f"  net thermoelastic loss of the last {min(3, len(net))} of {len(net)} loading periods: {text}"
+                         + (f"; the last two differ by {abs(net[-1] - net[-2]) / max(abs(net[-1]), 1e-300):.1e}"
+                            if len(net) > 1 else ""))
+        worst_law = max(abs(r["first_law_defect"]) for r in h)
+        lines += ["", "First law of the whole body, mechanical and thermal together",
+                  f"  external work {_fmt(last['work'], 'J')} = change of kinetic plus stored energy "
+                  f"{_fmt(last['kinetic'] + last['stored'] - run.baseline, 'J')} + thermoelastic coupling energy "
+                  f"{_fmt(last['coupling_energy'], 'J')} + heat held by the beam {_fmt(last['heat_stored'], 'J')} + "
+                  f"heat to the surroundings {_fmt(last['heat_to_surroundings'], 'J')}",
+                  f"  largest imbalance over the run {worst_law:.3e} J",
+                  "", "Entropy balance, J/K: the change of the body's entropy is what is produced inside less what "
+                  "leaves with the heat",
+                  f"  change of state {last['entropy_state']:.6e}, to the surroundings "
+                  f"{last['entropy_to_surroundings']:.6e}, produced inside (of which Fourier "
+                  f"{last['fourier_entropy']:.6e}) {last['entropy_state'] + last['entropy_to_surroundings'] - last['entropy_defect']:.6e}",
+                  f"  imbalance at the end {last['entropy_defect']:.3e}",
+                  "", "Fourier entropy and Phi_c, spec Eq. (11): all of it is in the physical entropy",
+                  f"  assigned to {'Phi_c as vibration-generated' if run.attribution == 'vibration' else 'neither index: origin UNRESOLVED'}"
+                  f" ({run.attribution_why})"]
+        if last["fourier_unresolved"] > 0:
+            lines.append(f"  {_fmt(last['fourier_unresolved'], 'J/K')} is unresolved: the largest Phi_c lies between "
+                         f"{last['phi_c_max']:.4e} (none of it from vibration) and {last['phi_c_upper_max']:.4e} (all "
+                         f"of it), the volume mean between {last['phi_c_mean']:.4e} and {last['phi_c_upper_mean']:.4e}")
         fourier, within = last["fourier_entropy"], last["fourier_entropy_within_steps"]
         if fourier > 0:
             share = within / fourier
@@ -2528,16 +3030,20 @@ def summary(config, problem, run):
     if applied:
         gamma = run.s.get("gamma", 0.5)
         lines += ["", "Applied impulse of each load: the exact integral of its time function over the run against "
-                  f"what the integrator applied, dt [(1 - gamma) f_n + gamma f_n+1] of its samples (gamma {gamma})"]
+                  f"what the integrator applied, dt [(1 - gamma) f_n + gamma f_n+1] of its samples (gamma {gamma}), "
+                  "over the run and in the worst single step"]
+        if run.events:
+            lines.append(f"  the loads jump at t = {', '.join(_fmt(e['time'], 's') for e in run.events)}: a step ends there, "
+                         "displacement and velocity carry through, and the acceleration is solved again")
         for r in applied:
             force = r["resultant"]
             newtons = (f"; resultant impulse ({', '.join(f'{c:.4e}' for c in r['exact'] * force)}) N s exact, "
                        f"({', '.join(f'{c:.4e}' for c in r['applied'] * force)}) applied") if np.any(force) else ""
             channel = ", a reference channel: it transmits gc times this, below" if r["convention"] == "reference" else ""
             lines.append(f"  load {r['load']} ({r['kind']}, {r['time']}{channel}): int f dt {r['exact']:.6e} s exact, "
-                         f"{r['applied']:.6e} s applied, {r['relative']:.2e} apart{newtons}"
+                         f"{r['applied']:.6e} s applied, {r['relative']:.2e} apart (worst step {r['interval']:.2e}){newtons}"
                          + (" - WARNING: the time step does not resolve this load (a pulse shorter than a step, "
-                            "or a jump inside one); use a smaller step" if r["relative"] > 1e-2 else ""))
+                            "or a curve too coarsely sampled); use a smaller step" if max(r["relative"], r["interval"]) > 1e-2 else ""))
     if any(r.get(f"J_ref_{c}") for r in h for c in "xyz"):
         lines += ["", "Reference impulse channels, spec Eq. (3), trapezoidal in time",
                   f"  J_ref = ({last['J_ref_x']:.4e}, {last['J_ref_y']:.4e}, {last['J_ref_z']:.4e}) N s, "
@@ -3278,11 +3784,15 @@ def ask_surfaces(q, temperature):
     """The thermal boundary, asked only when the temperature field is on."""
     q.say("\n--- Outer surfaces (temperature field) ---")
     kind = q.choice("Surfaces:", SURFACES, "insulated")
+    origin = q.choice("Fourier entropy of the temperature gradients, in Phi_c:", [
+        ("unresolved", "keep it apart and report Phi_c as an interval (its origin is not established)"),
+        ("vibration", "count it as vibration-generated (only honoured in a dynamic run from a uniform temperature)")],
+        "unresolved")
     if kind == "insulated":
-        return {"surfaces": "insulated"}
+        return {"surfaces": "insulated", "fourier_to_phi_c": origin}
     h = q.positive(f"Heat transfer coefficient h (still air about 10, moving air 25 to 100; surroundings at "
                    f"{temperature:g} K)", 10.0, "W/(m^2 K)")
-    return {"surfaces": "convection", "h": h}
+    return {"surfaces": "convection", "h": h, "fourier_to_phi_c": origin}
 
 
 def ask_analysis(q, support_kind):
@@ -3307,7 +3817,9 @@ def ask_analysis(q, support_kind):
                   "the beam's own weight stays on after the release")
             a["preload"] = {"ramp": q.positive("Time the loads take to come on", 1.0, "s"),
                             "hold": q.number("Time they are held before the release", 0.0, "s", low=0),
-                            "steps": 10}
+                            "steps": 10,
+                            "tolerance": q.positive("Tolerance on the released state (the preparation's steps are "
+                                                    "doubled until it settles)", 1e-2)}
         a["dt"] = q.positive("Time step dt", 1e-4, "s")
         a["steps"] = q.number("Number of steps", 200, integer=True, low=1)
     return a
