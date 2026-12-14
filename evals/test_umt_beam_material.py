@@ -363,3 +363,18 @@ def test_the_saturated_pinning_update_is_the_constrained_minimum():
         near = z + 1e-3 * Z * rng.normal(size=z.shape)
         near *= np.minimum(1, Z / np.linalg.norm(near, axis=1))[:, None]
         assert np.all(cost(z) <= cost(near) * (1 + 1e-12))
+
+
+def test_the_specifications_unsymmetric_tangent():
+    """Spec Eq. (26) and the numbers printed under it: a microplastic step in pure shear has a symmetric
+    tangent; with 0.001 added to each normal strain |D - D^T| / |D| = 4.52e-5. Both move Phi_k by 1.20924e-5."""
+    p = SteelParameters(E0=200e9, nu=0.25, temperature=300.0, T_ref=300.0,
+                        micro=Microplastic(True, 60e6, 1e9, 0.10, 1.0, "fixed"))
+    point = SteelPoint(p)
+    start, zero = point.initial_state(1), np.zeros((1, 6))
+    for normal, expected in ((0.0, 0.0), (1e-3, 4.52e-5)):
+        eps = np.array([[normal, normal, normal, 1e-3, 0, 0]])
+        _, state, _, _ = point.update(start, zero, eps, eps / 0.1, 0.1)
+        assert abs((1 - state["gk"][0]) - 1.20924e-5) < 1e-10
+        D = point.tangent(start, zero, eps, eps / 0.1, 0.1, 0.0)[0]
+        assert abs(np.linalg.norm(D - D.T) / np.linalg.norm(D) - expected) < 1e-7
