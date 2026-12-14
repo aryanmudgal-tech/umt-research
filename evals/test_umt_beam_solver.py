@@ -9,7 +9,7 @@ import pytest
 import umt_beam as section
 from umt_beam import Microplastic, Relaxation, SteelParameters, benchmark_parameters
 from umt_beam import extrude, stations
-from umt_beam import Problem, SolverError, solve
+from umt_beam import Problem, Run, SolverError, solve
 
 ELASTIC = dict(micro=Microplastic(enabled=False))
 
@@ -429,3 +429,40 @@ def test_the_preparation_doubles_its_steps_until_the_release_settles_or_says_it_
     short = release(tolerance=1e-6, max_steps=40)
     assert not short.preparation["check"]["converged"] and "NOT CONVERGED" in section_summary(short)
     assert release(tolerance=None).preparation["check"] is None
+
+
+def test_the_specifications_impulse_example():
+    """Spec Eq. (22): F_ref = 100 (1 + t/t_p) N through g_c = 0.9 - 0.2 t/t_p over 0.2 s gives
+    J_ref = 30, J_tr = 71/3 and g_c(t_p) J_ref = 21 N s: the state changes while the load acts."""
+    tp, steps = 0.2, 400
+    loads = [{"kind": "point", "x": 0.5, "force": [0, 100.0, 0], "convention": "reference",
+              "time": {"type": "table", "times": [0.0, tp], "values": [1.0, 2.0]}}]
+    pb = Problem(bar(1.0, 6, [0.5]), SteelParameters(**ELASTIC), [], loads)
+    ref, through = [], []
+    for t in np.linspace(0, tp, steps + 1):
+        gc = np.full(pb.model.gauss_count, 0.9 - 0.2 * t / tp)
+        _, a, b = pb.loads.at(t, gc)
+        ref.append(a[1])
+        through.append(b[1])
+    J_ref, J_tr = (np.trapezoid(f, dx=tp / steps) for f in (ref, through))
+    assert math.isclose(J_ref, 30, rel_tol=1e-12) and math.isclose(J_tr, 71 / 3, rel_tol=1e-5)
+    assert math.isclose(0.7 * J_ref, 21, rel_tol=1e-12)
+
+
+def test_a_moving_observer_sees_the_same_material():
+    """Spec Eq. (19): a uniform velocity added to a free, dissipating bar changes no strain, loss or
+    index, and adds exactly its own momentum."""
+    runs = []
+    for V in (0.0, 3.0):
+        loads = [{"kind": "point", "x": 0.5, "force": [0, 20000.0, 0], "time": {"type": "half_sine", "t_d": 2e-3}}]
+        pb = Problem(bar(1.0, 6, [0.5]), benchmark_parameters(), [], loads)
+        run = Run(pb, {"type": "dynamic"}, (1.0, 0, 0))
+        run.v = np.tile([V, 0.0, 0.0], len(run.v) // 3)
+        runs.append(run.dynamic(1e-4, 30))
+    still, moving = (r.history[-1] for r in runs)
+    assert still["lost"] > 0 and still["phi_c_max"] > 0
+    for key in ("lost", "stored", "phi_c_max", "phi_k_max", "entropy_generated", "momentum_y"):
+        assert math.isclose(still[key], moving[key], rel_tol=1e-6), key
+    mass = runs[0].pb.model.volume_integral(np.full(runs[0].pb.model.gauss_count, runs[0].pb.params.rho0))
+    assert math.isclose(moving["momentum_x"] - still["momentum_x"], 3.0 * mass, rel_tol=1e-9)
+    assert math.isclose(moving["ux"] - still["ux"], 3.0 * 3e-3, rel_tol=1e-6)
