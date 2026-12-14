@@ -227,8 +227,8 @@ def test_the_preparation_carries_its_viscous_stress_and_heat():
     mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
     pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}])
 
-    def prepared(**preload):
-        run = solve(pb, {"type": "dynamic", "dt": 1e-3, "steps": 1, "initial": "release",
+    def prepared(dt=1e-3, **preload):
+        run = solve(pb, {"type": "dynamic", "dt": dt, "steps": 1, "initial": "release",
                          "preload": {"ramp": 0.05, "hold": 0.02, **preload}}, monitor=(1.0, -0.5, 0.0))
         return run, run.preparation_history[-1]["ux"], run.preparation
     _, ux, pr = prepared(rates=False)
@@ -239,6 +239,12 @@ def test_the_preparation_carries_its_viscous_stress_and_heat():
     assert run.preparation_history[0]["time"] == -0.07
     # held still at the release (the default): no motion and no viscous stress at t = 0
     assert pr["release_kinetic"] == 0 and np.abs(run.release_state["v"]).max() == 0
+    state = run.release_state
+    elastic = np.einsum("pab,pb->pa", pb.material.elastic_tangent(np.ones(len(state["eps"]))), state["eps"])
+    assert np.allclose(state["stress"], elastic, rtol=1e-12, atol=1e-12 * np.abs(elastic).max())
+    # the specimen released is the same whatever the vibration step: the preparation has its own
+    other, _, other_pr = prepared(dt=1e-7, steps=500)
+    assert np.array_equal(other.release_state["d"], state["d"]) and other_pr == pr
     # let go while it creeps: the speed of the last preparation step carries over
     run, _, pr = prepared(steps=10, velocity="continuous")
     assert pr["release_kinetic"] > 0 and run.history[0]["kinetic"] == pr["release_kinetic"]
@@ -270,18 +276,24 @@ def test_a_slender_flexible_beam_converges_to_rounding():
     assert run.history[-1]["uy"] > first["uy"]  # it swings back up
 
 
-def test_a_tiny_step_is_solved_to_its_force_tolerance():
+@pytest.mark.parametrize("velocity", ["zero", "continuous"])
+def test_a_tiny_step_is_solved_to_its_force_tolerance(velocity):
     """The review's Kelvin cube (E0 = 200 MPa, nu = 0, eta = 10 MPa s, 0.2 MPa end traction),
     released and run for 200 steps of 1e-8 s. Solved for the total displacement, the inertia
     a0 (d - d_pred) lost its digits and a rule accepting tiny corrections let an 8.2 % force
-    residual through; solved for the corrector, every step meets the force test."""
+    residual through; solved for the corrector, every step meets the force test. Released held
+    still (v = 0) and released while still creeping (v and a both nonzero from the first step),
+    it matches the linear Newmark equations solved directly for the acceleration."""
+    from umt_beam import strain_drift
     params = SteelParameters(E0=200e6, nu=0.0, eta_lattice=1e7, micro=Microplastic(enabled=False))
     mesh = extrude(section.rectangle(1.0, 1.0, 1.0), np.array([0.0, 1.0]))
     pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [{"kind": "point", "x": 1.0, "force": [2e5, 0, 0]}])
     run = solve(pb, {"type": "dynamic", "dt": 1e-8, "steps": 200, "initial": "release",
-                     "preload": {"ramp": 0.05, "hold": 0.02}}, monitor=(1.0, 0.5, 0.5))
+                     "preload": {"ramp": 0.05, "hold": 0.02, "velocity": velocity}}, monitor=(1.0, 0.5, 0.5))
     rows = run.history[1:]
     assert all(r["newton_residual"] <= 1e-8 and r["newton_at_rounding"] == 0 for r in rows)
+    assert all(r["newton_force_residual"] <= 1e-8 * r["newton_force_scale"] for r in rows)
+    assert strain_drift(run) < 1e-12  # the increments carry the predictor: eps = B d to rounding
     # the same linear Newmark equations solved for the acceleration, from the same release state
     import scipy.sparse.linalg as spla
     from umt_beam import VISCOUS_PROJECTOR
@@ -291,8 +303,13 @@ def test_a_tiny_step_is_solved_to_its_force_tolerance():
     M = model.M[free][:, free]
     dt, beta, gamma = 1e-8, 0.25, 0.5
     d, v = run.release_state["d"][free], run.release_state["v"][free]
-    assert np.abs(v).max() == 0
     a = spla.spsolve(M.tocsc(), -(K @ d + C @ v))
+    if velocity == "zero":
+        assert np.abs(v).max() == 0
+    else:  # still creeping at the release: the stress the run starts from carries C v
+        assert np.abs(v).max() > 0 and run.preparation["release_kinetic"] > 0
+        assert math.isclose(run.history[0]["kinetic"], run.preparation["release_kinetic"], rel_tol=1e-12)
+    assert np.abs(a).max() > 0  # the release starts with an acceleration
     lu = spla.splu((M + gamma * dt * C + beta * dt ** 2 * K).tocsc())
     for _ in range(200):
         dp, vp = d + dt * v + (0.5 - beta) * dt ** 2 * a, v + (1 - gamma) * dt * a
@@ -300,3 +317,46 @@ def test_a_tiny_step_is_solved_to_its_force_tolerance():
         d, v = dp + beta * dt ** 2 * a, vp + gamma * dt * a
     assert np.linalg.norm(run.v[free] - v) <= 1e-9 * np.linalg.norm(v)
     assert np.linalg.norm(run.a[free] - a) <= 1e-9 * np.linalg.norm(a)
+
+
+def test_the_exact_impulse_of_each_time_function():
+    from umt_beam import time_impulse
+    cases = [({"type": "constant"}, 2.0, 2.0),
+             ({"type": "ramp", "t_ramp": 1.0}, 2.0, 1.5),
+             ({"type": "harmonic", "frequency": 5.0}, 0.2, 0.0),
+             ({"type": "harmonic", "frequency": 5.0}, 0.1, 2 / (2 * math.pi * 5.0)),
+             ({"type": "half_sine", "t_d": 0.3}, 1.0, 2 * 0.3 / math.pi),
+             ({"type": "triangle", "t_d": 0.3}, 1.0, 0.15),
+             ({"type": "triangle", "t_d": 0.4}, 0.1, 0.4 * 0.25 ** 2),
+             ({"type": "rectangle", "t_d": 0.3}, 1.0, 0.3),
+             ({"type": "table", "times": [0.0, 1.0, 2.0], "values": [0.0, 1.0, 1.0]}, 3.0, 2.5)]
+    for spec, t, expected in cases:
+        assert math.isclose(time_impulse(spec, t), expected, rel_tol=1e-12, abs_tol=1e-15), spec
+
+
+def pulsed(time, dt, steps):
+    mesh = bar(1.0, 4, size=0.05, width=0.05, depth=0.05)
+    loads = [{"kind": "point", "x": 1.0, "force": [0, -1000.0, 0], "time": time}]
+    pb = Problem(mesh, SteelParameters(**ELASTIC), [{"x": 0.0, "type": "fixed"}], loads)
+    return solve(pb, {"type": "dynamic", "dt": dt, "steps": steps})
+
+
+def test_a_half_sine_pulse_delivers_its_exact_impulse_and_a_missed_one_is_flagged():
+    """F sin(pi t / t_d) delivers 2 F t_d / pi. Over 20 steps the integrator applies it to the
+    trapezoid's (pi / 20)^2 / 12; a pulse that ends before the first sample is applied as nothing,
+    which the equilibrium and the impulse audit cannot see (they use the same samples), and the
+    summary warns. A rectangle that switches off on a step boundary is sampled there at its mean
+    and applied exactly."""
+    td = 1e-3
+    run = pulsed({"type": "half_sine", "t_d": td}, td / 20, 30)
+    (r,) = run.applied_impulse
+    assert math.isclose(r["exact"], 2 * td / math.pi, rel_tol=1e-12)
+    assert math.isclose(r["exact"] * r["resultant"][1], -2000.0 * td / math.pi, rel_tol=1e-12)
+    assert math.isclose(r["relative"], (math.pi / 20) ** 2 / 12, rel_tol=2e-2)
+    assert "WARNING" not in section_summary(run)
+    missed = pulsed({"type": "half_sine", "t_d": td}, 4 * td, 5)
+    assert missed.applied_impulse[0]["applied"] == 0 and missed.applied_impulse[0]["relative"] == 1.0
+    assert all(r["impulse_audit_nodes"] < 1e-6 for r in missed.history[1:])  # blind to it
+    assert "WARNING: the time step does not resolve this load" in section_summary(missed)
+    switch = pulsed({"type": "rectangle", "t_d": 5e-4}, 1e-4, 10)
+    assert switch.applied_impulse[0]["relative"] < 1e-12

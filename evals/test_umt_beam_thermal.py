@@ -212,3 +212,48 @@ def test_elongated_elements_are_named_in_the_summary():
     run.seconds = 0.0
     config = {"geometry": {"length": 0.2}, "analysis": {"type": "static"}}
     assert "up to 10 times longer than the section cells" in summary(config, pb, run)
+
+
+def test_the_fourier_entropy_of_a_reversing_gradient_is_a_third_of_the_endpoint_mean():
+    """The gradient going linearly from g0 to -g0 in one step, at a nearly constant T: k h |g0|^2 /
+    (3 rho0 T^2), where the endpoint mean gives three times that and the midpoint nothing. A
+    gradient halving in the step gives 7/12 of k h |g0|^2 / (rho0 T^2)."""
+    params = elastic()
+    mesh = extrude(section.rectangle(0.1, 0.1, 0.05), stations(1.0, 4))
+    model = Model(mesh, params.rho0)
+    field = ThermalField(model, params)
+    g0, h, T0, k = 1e-6, 0.5, params.temperature, params.thermal.conductivity
+    un = g0 * mesh.nodes[:, 0]
+    unit = k * h * g0 ** 2 / (params.rho0 * T0 ** 2)
+    assert np.allclose(field.conduction_entropy(un, -un, h), unit / 3, rtol=1e-7)
+    assert np.allclose(field.conduction_within_step(un, -un, h), unit / 3, rtol=1e-7)  # all of it: unresolved
+    assert np.allclose(field.conduction_entropy(un, 0.5 * un, h), 7 * unit / 12, rtol=1e-7)
+
+
+def test_the_fourier_entropy_of_free_diffusion_converges_at_second_order():
+    """A cosine temperature in an insulated bar decays as exp(-lambda t); its Fourier entropy over
+    one decay time is k pi^2 A^2 A_s (1 - e^-2) / (4 lambda T0^2). Two-point Gauss in time on the
+    Crank-Nicolson temperatures converges to it at second order, and the share from the change of
+    the gradient inside the steps falls with the error."""
+    params = elastic()
+    th = params.thermal
+    area, amplitude = 0.02 * 0.02, 1e-3
+    mesh = extrude(section.rectangle(0.02, 0.02, 0.01), stations(1.0, 20))
+    model = Model(mesh, params.rho0)
+    field = ThermalField(model, params)
+    lam = th.conductivity * math.pi ** 2 / (params.rho0 * th.specific_heat)
+    exact = (th.conductivity * math.pi ** 2 * amplitude ** 2 * area * (1 - math.exp(-2))
+             / (4 * lam * params.temperature ** 2))
+    errors, shares = [], []
+    for n in (4, 8, 16):
+        dt, u = 1 / lam / n, amplitude * np.cos(math.pi * mesh.nodes[:, 0])
+        total = within = 0.0
+        for _ in range(n):
+            u1 = field.step(u, np.zeros(model.gauss_count), dt)
+            total += model.volume_integral(params.rho0 * field.conduction_entropy(u, u1, dt))
+            within += model.volume_integral(params.rho0 * field.conduction_within_step(u, u1, dt))
+            u = u1
+        errors.append(total / exact - 1)
+        shares.append(within / total)
+    assert 3.8 < errors[0] / errors[1] < 4.2 and 3.8 < errors[1] / errors[2] < 4.2
+    assert abs(errors[2]) < 5e-4 and shares[2] < 1e-3 and shares[0] > shares[1] > shares[2]

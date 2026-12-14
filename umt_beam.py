@@ -566,7 +566,8 @@ def build_section(spec):
 # One step from the committed state at t_n to t_n + dt, at fixed temperature:
 #
 # - relaxation branches (Snoek C and N, reduced dislocation drag, ...): exact update along a
-#   linear strain path, Eq. (59), with tau = tau_ref exp[(H/R)(1/T - 1/T_ref)] gk^q, Eq. (27);
+#   linear strain path, Eq. (59), with tau = tau_ref exp[(H/R)(1/T - 1/T_ref)], Eq. (27) as revised
+#   (no gk factor: no microscopic law makes an atomic relaxation time scale with the stiffness);
 # - bounded pinning branches (magnetic walls, dislocation breakaway): the constrained
 #   incremental minimisation of Eq. (60), with r = r0 gk^q;
 # - microplasticity: the homogenised radial return of Eqs. (35)-(37), with the active fraction
@@ -602,12 +603,13 @@ def _norm(v):
 
 @dataclass
 class Relaxation:
-    """One-time-scale relaxation branch, Eqs. (27)-(28) and (32)."""
+    """One-time-scale relaxation branch, Eqs. (27)-(28) and (32). Revised Eq. (27):
+    tau_j(T) = tau_ref exp[(H_j/R)(1/T - 1/T_ref)], with no factor gk^q_j; gk stays in the stored
+    energy and the entropy production."""
     name: str
     strength: float  # mu_j, Pa (shear modulus units)
     tau_ref: float  # s, at T_ref
     enthalpy: float = 0.0  # H_j, J/mol
-    exponent: float = 0.0  # q_j in tau = ... gk^q
 
 
 @dataclass
@@ -691,16 +693,16 @@ class SteelParameters:
         return m.f_max * (m.seed + (1 - m.seed) * phi_k)
 
     def relaxation_times(self, gk, temperature=None):
-        """tau_j (P, branches) at stiffness integrity gk (P,) and the temperature: the uniform T, or
-        a value at each point (P,) when the temperature field is solved."""
+        """tau_j (P, branches) at the temperature, revised Eq. (27): the uniform T, or a value at
+        each point (P,) when the temperature field is solved. gk (P,) only sets the shape: the
+        relaxation times do not depend on the stiffness integrity."""
         if not self.relaxation:
             return np.zeros((len(gk), 0))
         ref = np.array([b.tau_ref for b in self.relaxation])
         H = np.array([b.enthalpy for b in self.relaxation])
-        q = np.array([b.exponent for b in self.relaxation])
         T = np.broadcast_to(np.asarray(self.temperature if temperature is None else temperature, float), gk.shape)
         arrhenius = np.exp(H / R_GAS * (1 / T[:, None] - 1 / self.T_ref))
-        return ref * arrhenius * gk[:, None] ** q
+        return ref * arrhenius
 
     def validate(self):
         problems = []
@@ -1566,17 +1568,32 @@ class ThermalField:
         """int rho0 c (u - u_base) dV0 (J)."""
         return float((self.C @ (u - u_base)).sum())
 
+    def _fourier_rate(self, u):
+        grad = self.gradient(u)
+        return self.k * np.einsum("pi,pi->p", grad, grad) / (self.T0 + self.gauss(u)) ** 2
+
     def conduction_entropy(self, un, u1, dt):
-        """Fourier entropy per unit mass at every Gauss point over the step, J/(kg K): the
-        trapezoidal rule on k_h |grad T|^2 / T^2 (manuscript Eq. 41), divided by rho0."""
+        """Fourier entropy per unit mass at every Gauss point over the step, J/(kg K): k_h |grad T|^2
+        / T^2 (manuscript Eq. 41), divided by rho0, integrated in time by two-point Gauss over the
+        temperature interpolated linearly through the step. It is positive, and exact while T stays
+        near T0: the gradient g0 -> g1 gives (|g0|^2 + g0.g1 + |g1|^2) / 3 per unit time. The
+        endpoint mean would give (|g0|^2 + |g1|^2) / 2 and the midpoint |g0 + g1|^2 / 4: for a gradient
+        that reverses in the step (g1 = -g0) three times and zero times the true |g0|^2 / 3."""
         if self.k == 0:
             return np.zeros(self.model.gauss_count)
+        a = 0.5 - 0.5 / math.sqrt(3.0)
+        early, late = (1 - a) * un + a * u1, a * un + (1 - a) * u1
+        return 0.5 * dt * (self._fourier_rate(early) + self._fourier_rate(late)) / self.rho0
 
-        def rate(u):
-            grad = self.gradient(u)
-            return self.k * np.einsum("pi,pi->p", grad, grad) / (self.T0 + self.gauss(u)) ** 2
-
-        return 0.5 * dt * (rate(un) + rate(u1)) / self.rho0
+    def conduction_within_step(self, un, u1, dt):
+        """The part of the step's Fourier entropy that comes from the change of the gradient inside
+        the step, k |g1 - g0|^2 / (12 T^2) dt / rho0 (the Gauss value less the midpoint one): when it
+        is not small against the whole, the step does not resolve the thermal history."""
+        if self.k == 0:
+            return np.zeros(self.model.gauss_count)
+        change = self.gradient(u1 - un)
+        T = self.T0 + self.gauss(0.5 * (un + u1))
+        return dt * self.k * np.einsum("pi,pi->p", change, change) / (12 * T ** 2) / self.rho0
 
 
 # ==================================================================================================
@@ -1609,7 +1626,7 @@ TIME_FUNCTIONS = {
     "harmonic": "sin(2 pi f t)",
     "half_sine": "a half-sine pulse sin(pi t / t_d) for t <= t_d, then zero",
     "triangle": "rises to full value at t_d/2 and back to zero at t_d",
-    "rectangle": "full value for t <= t_d, then zero",
+    "rectangle": "full value for t < t_d, then zero (half value at t_d itself)",
     "table": "linear between (time, factor) pairs; holds the last factor",
 }
 
@@ -1627,11 +1644,42 @@ def time_factor(spec, t):
     if kind == "triangle":
         td = spec["t_d"]
         return max(0.0, 1 - abs(2 * t / td - 1)) if 0 <= t <= td else 0.0
-    if kind == "rectangle":
-        return 1.0 if 0 <= t <= spec["t_d"] else 0.0
+    if kind == "rectangle":  # a step that ends on the switch-off takes the mean of its two sides
+        td = spec["t_d"]
+        if abs(t - td) <= 1e-9 * td:
+            return 0.5
+        return 1.0 if 0 <= t < td else 0.0
     if kind == "table":
         times, values = np.asarray(spec["times"], float), np.asarray(spec["values"], float)
         return float(np.interp(t, times, values, left=values[0], right=values[-1]))
+    raise ValueError(f"unknown time function {kind!r}")
+
+
+def time_impulse(spec, t):
+    """int_0^t of the time function, exactly (t >= 0): the impulse a unit load delivers by time t."""
+    kind = spec.get("type", "constant")
+    if kind == "constant":
+        return t
+    if kind == "ramp":
+        tr = spec["t_ramp"]
+        return t if tr <= 0 else (t * t / (2 * tr) if t <= tr else tr / 2 + t - tr)
+    if kind == "harmonic":
+        w, phase = 2 * math.pi * spec["frequency"], spec.get("phase", 0.0)
+        return (math.cos(phase) - math.cos(w * t + phase)) / w
+    if kind == "half_sine":
+        td = spec["t_d"]
+        return td / math.pi * (1 - math.cos(math.pi * min(t, td) / td))
+    if kind == "triangle":
+        td = spec["t_d"]
+        x = min(t, td) / td
+        return td * x * x if x <= 0.5 else td * (2 * x - x * x - 0.5)
+    if kind == "rectangle":
+        return min(t, spec["t_d"])
+    if kind == "table":
+        times, values = np.asarray(spec["times"], float), np.asarray(spec["values"], float)
+        points = np.unique(np.concatenate([[0.0, t], times[(times > 0) & (times < t)]]))
+        f = np.interp(points, times, values, left=values[0], right=values[-1])
+        return float(np.sum(0.5 * (f[1:] + f[:-1]) * np.diff(points)))
     raise ValueError(f"unknown time function {kind!r}")
 
 
@@ -1866,6 +1914,7 @@ class Run:
         self.pinning_check = None  # largest end-of-step pinning drive / r(gk) inside the ball, last step
         self.audit = None  # the impulse audit of spec Eq. (16) for the last dynamic step
         self.preparation = None  # totals of the preparation before a release, kept apart from the run's
+        self.applied_impulse = None  # each load's exact impulse against the one the integrator applied
         self.history = []
         self.peak = None
 
@@ -1873,6 +1922,8 @@ class Run:
         self.heat = {"generated": 0.0, "surroundings": 0.0}
         self.exchange = 0.0  # mechanical energy turned into heat through the thermal strain
         self.conduction = 0.0  # int int k_h |grad T|^2 / T dV dt: the conduction loss
+        self.fourier = 0.0  # int rho0 s_q dV: the Fourier entropy, J/K
+        self.fourier_within = 0.0  # of which from the change of the gradient inside the steps
         self._heat_now = None
         self._u_rate = None  # the last step's temperature rate, to start the next step's rounds
         if self.u is not None:
@@ -2048,8 +2099,9 @@ class Run:
         or a step so short that rounding holds the residual above that, when the residual is
         within ROUNDING_ACCEPT eps of the size of the terms it is summed from (a backward error at
         machine precision: the step then solves equations that differ from the true ones only in
-        the last digits of their terms). The achieved ratio, the iterations and which test stopped
-        the step are kept for the history. residual(y) -> (R, trial, scale, rounding), with
+        the last digits of their terms). The full equilibrium residual of the accepted state (not a
+        correction: M a + f_int - f_ext on the free dofs, in N), its ratio to the force scale, the
+        iterations and which test stopped the step are kept for the history. residual(y) -> (R, trial, scale, rounding), with
         rounding() the term sizes; matrix(y, trial) -> K_eff."""
         free = self.pb.free
         d = d0.copy()
@@ -2075,6 +2127,7 @@ class Run:
                     self.newton_iterations += it
                     self.newton_last = {"newton_iterations": it,
                                         "newton_residual": norm / reference if reference else 0.0,
+                                        "newton_force_residual": norm, "newton_force_scale": reference,
                                         "newton_at_rounding": stop}
                     return d, trial
                 stale = self.lu is None or self.lu_key != key or full or it >= 8 or norm > previous
@@ -2130,6 +2183,8 @@ class Run:
             self.heat["surroundings"] += th.to_surroundings(self.u, self.u_trial, dt)
             ds = th.conduction_entropy(self.u, self.u_trial, dt)
             self.conduction += model.volume_integral(p.rho0 * ds * (th.T0 + 0.5 * (self.uq + self.uq_trial)))
+            self.fourier += model.volume_integral(p.rho0 * ds)
+            self.fourier_within += model.volume_integral(p.rho0 * th.conduction_within_step(self.u, self.u_trial, dt))
             self.u, self.uq = self.u_trial, self.uq_trial
         self.J_ref += 0.5 * dt * (self._last_ref + ref)
         self.J_tr += 0.5 * dt * (self._last_trans + trans)
@@ -2177,7 +2232,8 @@ class Run:
                         "T_mean": T0 + model.volume_mean(self.uq),
                         "heat_generated": self.heat["generated"], "heat_to_surroundings": self.heat["surroundings"],
                         "heat_stored": heat, "heat_defect": heat - self.heat["generated"] + self.heat["surroundings"],
-                        "thermoelastic_exchange": self.exchange, "conduction_loss": self.conduction})
+                        "thermoelastic_exchange": self.exchange, "conduction_loss": self.conduction,
+                        "fourier_entropy": self.fourier, "fourier_entropy_within_steps": self.fourier_within})
         for i, dofs in enumerate(pb.support_groups):
             r = np.zeros(model.ndof)
             r[dofs] = reaction[dofs]
@@ -2230,8 +2286,27 @@ class Run:
         nodes = (model.M @ v1).reshape(-1, 3).sum(axis=0)
         size = max(np.linalg.norm(nodes), np.linalg.norm(points))
         integral = float(np.linalg.norm(points - nodes) / size) if size > 0 else 0.0
-        self.audit = {"impulse_audit_nodes": nodal, "impulse_audit_identity": identity,
-                      "impulse_audit_momentum": integral}
+        self.audit = {"impulse_audit_nodes": nodal, "impulse_audit_nodes_abs": float(np.linalg.norm(dh - quad)),
+                      "impulse_audit_identity": identity, "impulse_audit_momentum": integral}
+
+    def _applied_impulse(self, dt, steps, gamma):
+        """Each load's impulse over the run: the exact integral of its time function against the
+        Newmark quadrature dt [(1 - gamma) f_n + gamma f_n+1] of its samples, which is what the
+        integrator applied. A pulse that falls between the samples, or a jump inside a step, shows
+        here, where the equilibrium and the impulse audit cannot see it (both use the samples)."""
+        out = []
+        for i, item in enumerate(self.pb.loads.items):
+            spec = item["time"]
+            phi = np.array([time_factor(spec, n * dt) for n in range(steps + 1)])
+            applied = dt * float(np.sum((1 - gamma) * phi[:-1] + gamma * phi[1:]))
+            size = dt * float(np.sum((1 - gamma) * np.abs(phi[:-1]) + gamma * np.abs(phi[1:])))
+            exact = time_impulse(spec, steps * dt)
+            scale = max(abs(exact), size)
+            out.append({"load": i + 1, "kind": item["kind"], "time": spec.get("type", "constant"),
+                        "convention": item["convention"], "exact": exact, "applied": applied,
+                        "relative": abs(applied - exact) / scale if scale > 0 else 0.0,
+                        "resultant": np.asarray(item["resultant"], float)})
+        return out
 
     # ------------------------------------------------------------------ analyses
 
@@ -2318,7 +2393,8 @@ class Run:
             **({k: last[k] for k in ("heat_generated", "heat_to_surroundings", "heat_stored")} if "heat_stored" in last else {}),
         }
         self.preparation_history = list(self.history)
-        self.release_state = {"d": self.d.copy(), "v": self.v.copy(), "eps": self.eps.copy()}
+        self.release_state = {"d": self.d.copy(), "v": self.v.copy(), "eps": self.eps.copy(),
+                              "stress": self.stress.copy()}
 
     def dynamic(self, dt, steps, beta=0.25, gamma=0.5, release=False, preload=None):
         pb, model = self.pb, self.pb.model
@@ -2385,6 +2461,8 @@ class Run:
             self._impulse_audit(vel, fext, trial[-1], trial[3]["gc"], dt, gamma)
             self._commit(t, d, vel, acc, trial, fext, ref, trans, dt)
             self._tell(n, steps, t)
+        if not release:  # a release removes the loads at t = 0 (gravity, constant, stays)
+            self.applied_impulse = self._applied_impulse(dt, steps, gamma)
         return self
 
 
@@ -2480,6 +2558,15 @@ def _fmt(value, unit=""):
     return f"{value:.4g} {unit}".strip()
 
 
+def strain_drift(run):
+    """Largest |eps - B d| over the largest |eps| at the end of a run: the strain the steps carried,
+    each built from its whole increment d_n+1 - d_n (predictor and corrector together), against the
+    strain of the final displacement. Rounding alone separates them."""
+    eps = run.eps
+    size = np.abs(eps).max()
+    return float(np.abs(eps - run.pb.model.strains(run.d)).max() / size) if size > 0 else 0.0
+
+
 def summary(config, problem, run):
     pb, h = problem, run.history
     last = h[-1]
@@ -2502,7 +2589,7 @@ def summary(config, problem, run):
               f"  mu0 {_fmt(p.mu0, 'Pa')}, mu_b {_fmt(p.mu_b, 'Pa')}, K0 {_fmt(p.K0, 'Pa')}"]
     for b in p.relaxation:
         lines.append(f"  relaxation '{b.name}': mu {_fmt(b.strength, 'Pa')}, tau_ref {_fmt(b.tau_ref, 's')}, "
-                     f"H {_fmt(b.enthalpy, 'J/mol')}, q {b.exponent}")
+                     f"H {_fmt(b.enthalpy, 'J/mol')}")
     for b in p.pinning:
         lines.append(f"  pinning '{b.name}': G {_fmt(b.strength, 'Pa')}, r0 {_fmt(b.threshold, 'Pa')}, "
                      f"Z {b.saturation:.4g}, q {b.exponent}")
@@ -2540,11 +2627,19 @@ def summary(config, problem, run):
         tol = run.s.get("tolerance", 1e-8)
         at_rounding = sum(r["newton_at_rounding"] for r in solved)
         worst = max(r["newton_residual"] for r in solved)
-        line = (f"  equilibrium: largest force residual {worst:.2e} of the step's force scale (tolerance {tol:.0e})")
+        newtons = max(r["newton_force_residual"] for r in solved)
+        line = (f"  equilibrium: largest full force residual M a + f_int - f_ext {worst:.2e} of the step's force scale "
+                f"(tolerance {tol:.0e}), largest in newtons {newtons:.2e} N")
         if at_rounding:
             line += (f"; {at_rounding} of {len(solved)} steps stopped at rounding, the residual within "
                      f"{ROUNDING_ACCEPT} eps of the size of the terms it is summed from")
         lines.append(line)
+        lines.append(f"  strain: built step by step from the increments, eps_n + B (d_n+1 - d_n); against B d of the "
+                     f"final displacement it differs by {strain_drift(run):.1e} of the largest strain")
+        if pb.loads.has_reference:
+            lines.append("  tangent: approximate. A reference load transmits gc t_ref, and gc evolves with the state; "
+                         "the tangent leaves out d f_ext / d d, which may slow or stop convergence but not change a "
+                         "converged answer: every step is accepted on the full residual above")
     lines.append("")
     lines += [f"Results at t = {last['time']:.6g} s"]
     if "uy" in last:
@@ -2627,17 +2722,39 @@ def summary(config, problem, run):
                   f"  largest imbalance over the run {worst_heat:.3e} J",
                   f"  conduction loss int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: its "
                   "entropy is in Phi_c and the physical entropy"]
+        fourier, within = last["fourier_entropy"], last["fourier_entropy_within_steps"]
+        if fourier > 0:
+            share = within / fourier
+            lines += [f"  Fourier entropy {_fmt(fourier, 'J/K')}, two-point Gauss in time over each step; the change "
+                      f"of the gradient inside the steps gives {share:.2e} of it"
+                      + (" - WARNING: above 1e-2 the time step does not resolve the thermal history; use a "
+                         "smaller step" if share > 1e-2 else "")]
     audits = [r for r in h if "impulse_audit_nodes" in r]
     if audits:
         worst = {k: max(r[k] for r in audits) for k in audits[0] if k.startswith("impulse_audit")}
         lines += ["", "Impulse audit, spec Eq. (16), largest over the run",
                   f"  nodes: Delta(M d') against the Newmark quadrature of f_ext - f_int on the free dofs "
-                  f"{worst['impulse_audit_nodes']:.2e} of the step's impulse (support reactions balance the rest)",
+                  f"{worst['impulse_audit_nodes']:.2e} of the step's impulse, {worst['impulse_audit_nodes_abs']:.2e} N s "
+                  "(support reactions balance the rest)",
                   f"  points: Delta(gc pi0) = mean(gc) Delta(pi0) - mean(pi0) Delta(Phi_c) to "
                   f"{worst['impulse_audit_identity']:.2e}, with pi0 = rho0 N d' / gc at each Gauss point; "
                   f"int gc pi0 dV0 against the nodal momentum {worst['impulse_audit_momentum']:.2e}"]
+    applied = getattr(run, "applied_impulse", None)
+    if applied:
+        gamma = run.s.get("gamma", 0.5)
+        lines += ["", "Applied impulse of each load: the exact integral of its time function over the run against "
+                  f"what the integrator applied, dt [(1 - gamma) f_n + gamma f_n+1] of its samples (gamma {gamma})"]
+        for r in applied:
+            force = r["resultant"]
+            newtons = (f"; resultant impulse ({', '.join(f'{c:.4e}' for c in r['exact'] * force)}) N s exact, "
+                       f"({', '.join(f'{c:.4e}' for c in r['applied'] * force)}) applied") if np.any(force) else ""
+            channel = ", a reference channel: it transmits gc times this, below" if r["convention"] == "reference" else ""
+            lines.append(f"  load {r['load']} ({r['kind']}, {r['time']}{channel}): int f dt {r['exact']:.6e} s exact, "
+                         f"{r['applied']:.6e} s applied, {r['relative']:.2e} apart{newtons}"
+                         + (" - WARNING: the time step does not resolve this load (a pulse shorter than a step, "
+                            "or a jump inside one); use a smaller step" if r["relative"] > 1e-2 else ""))
     if any(r.get(f"J_ref_{c}") for r in h for c in "xyz"):
-        lines += ["", "Reference impulse channels, spec Eq. (3)",
+        lines += ["", "Reference impulse channels, spec Eq. (3), trapezoidal in time",
                   f"  J_ref = ({last['J_ref_x']:.4e}, {last['J_ref_y']:.4e}, {last['J_ref_z']:.4e}) N s, "
                   f"transmitted gc J_ref = ({last['J_tr_x']:.4e}, {last['J_tr_y']:.4e}, {last['J_tr_z']:.4e}) N s"]
     lines += ["", "Files: history.csv (every step), result.vtk and peak.vtk (ParaView), plots/*.png, "
@@ -3098,7 +3215,6 @@ RELAXATION_FIELDS = [
     ("strength", "strength mu_j", "Pa", "positive"),
     ("tau_ref", "relaxation time at T_ref", "s", "positive"),
     ("enthalpy", "activation enthalpy H_j", "J/mol", "nonnegative"),
-    ("exponent", "exponent q_j in tau = ... gk^q", "", "nonnegative"),
 ]
 PINNING_FIELDS = [
     ("strength", "strength G_l", "Pa", "positive"),
@@ -3151,7 +3267,7 @@ def _ask_value(q, question, value, unit, kind):
 
 def _new_branch(family, number):
     if family == "relaxation":
-        return {"name": f"relaxation {number}", "strength": 1e7, "tau_ref": 0.1, "enthalpy": 0.0, "exponent": 0.0}
+        return {"name": f"relaxation {number}", "strength": 1e7, "tau_ref": 0.1, "enthalpy": 0.0}
     return {"name": f"pinning {number}", "strength": 1e9, "threshold": 1e3, "saturation": 1e-5, "exponent": 0.0}
 
 
@@ -3302,12 +3418,23 @@ def ask_material(q):
                 raise
 
 
+def _relaxation(b):
+    """A relaxation branch from its description. An input written before the revision of Eq. (27)
+    may still carry exponent 0, which changes nothing; any other value is refused."""
+    b = dict(b)
+    q = b.pop("exponent", 0.0)
+    if q:
+        raise ValueError(f"relaxation '{b.get('name', '')}' has exponent q_j = {q}: the revised Eq. (27) has "
+                         "no gk factor in the relaxation time, tau_j(T) = tau_ref exp[(H/R)(1/T - 1/T_ref)]")
+    return Relaxation(**b)
+
+
 def parameters(m):
     micro = m["micro"]
     return SteelParameters(
         E0=m["E0"], nu=m["nu"], rho0=m["rho0"], temperature=m["temperature"], T_ref=m["T_ref"],
         molar_mass=m["molar_mass"], phi_c0=m["phi_c0"], phi_k0=m["phi_k0"],
-        relaxation=[Relaxation(**b) for b in m["relaxation"]],
+        relaxation=[_relaxation(b) for b in m["relaxation"]],
         pinning=[Pinning(**b) for b in m["pinning"]],
         micro=Microplastic(**micro) if micro.get("enabled") else Microplastic(enabled=False),
         eta_lattice=m["eta_lattice"], eta_eddy=m["eta_eddy"], reaction_power=m["reaction_power"],
