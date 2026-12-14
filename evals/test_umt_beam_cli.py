@@ -195,6 +195,7 @@ def test_the_temperature_field_is_a_switch_in_the_table_and_asks_for_its_surface
         ("thermal conductivity", "45"),
         ("thermal expansion", "11.5e-6"),
         ("Surfaces:", "2"),  # convection
+        ("Fourier entropy of the temperature gradients", "2"),  # vibration
         ("Heat transfer coefficient", "25"),
         ("Run the analysis now", "n"),
     ])
@@ -202,7 +203,7 @@ def test_the_temperature_field_is_a_switch_in_the_table_and_asks_for_its_surface
     config = json.loads((tmp_path / "inputs.json").read_text())
     assert config["material"]["thermal"] == {"enabled": True, "specific_heat": 460.0, "conductivity": 45.0,
                                              "expansion": 11.5e-6}
-    assert config["thermal"] == {"surfaces": "convection", "h": 25.0}
+    assert config["thermal"] == {"surfaces": "convection", "h": 25.0, "fourier_to_phi_c": "vibration"}
     assert parameters(config["material"]).thermal.conductivity == 45.0
     # the rows for its values appear only once it is on
     shown = [line for line in console.lines if "thermal expansion" in line and line.split()[0].isdigit()]
