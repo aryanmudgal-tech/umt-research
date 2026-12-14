@@ -1,0 +1,81 @@
+{
+  "geometry": {
+    "length": 0.04,
+    "elements_along": 40,
+    "section": {
+      "type": "rectangle",
+      "width": 0.001,
+      "depth": 0.001,
+      "element_size": 0.0005
+    }
+  },
+  "material": {
+    "E0": 200000000000.0,
+    "nu": 0.3,
+    "rho0": 7800.0,
+    "temperature": 298.0,
+    "T_ref": 298.0,
+    "molar_mass": 0.05585,
+    "relaxation": [],
+    "pinning": [],
+    "micro": {
+      "enabled": false,
+      "yield_stress": 155000000.0,
+      "hardening": 1000000000.0,
+      "f_max": 0.1,
+      "seed": 0.2,
+      "activation": "seeded"
+    },
+    "eta_lattice": 0.0,
+    "eta_eddy": 0.0,
+    "reaction_power": 0.0,
+    "thermal": {
+      "enabled": true,
+      "specific_heat": 470.0,
+      "conductivity": 50.0,
+      "expansion": 1.2e-05
+    },
+    "phi_c0": 0.0,
+    "phi_k0": 0.0
+  },
+  "supports": [
+    {
+      "x": 0.0,
+      "type": "fixed"
+    }
+  ],
+  "loads": [
+    {
+      "kind": "point",
+      "x": 0.04,
+      "force": [
+        0,
+        -0.01,
+        0
+      ],
+      "time": {
+        "type": "harmonic",
+        "frequency": 21.42384515541321
+      },
+      "convention": "physical"
+    }
+  ],
+  "analysis": {
+    "type": "static",
+    "duration": 0.1400308851299732,
+    "steps": 120
+  },
+  "thermal": {
+    "surfaces": "convection",
+    "h": 10.0,
+    "fourier_to_phi_c": "unresolved"
+  },
+  "output": {
+    "monitor": [
+      0.04,
+      0.0,
+      0.0
+    ],
+    "folder": "umt_beam_results/thermoelastic_bending"
+  }
+}
