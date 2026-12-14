@@ -23,3 +23,6 @@ web_runs/
 # Agent Platform deploy tooling and its leftovers
 .venv-deploy/
 beam_agent_tmp*/
+
+# Saved runs of the beam benchmarks
+benchmarks/umt_beam/runs/

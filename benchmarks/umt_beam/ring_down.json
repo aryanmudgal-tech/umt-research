@@ -103,7 +103,7 @@
       "tolerance": 0.01
     },
     "dt": 3.125e-05,
-    "steps": 640
+    "steps": 320
   },
   "output": {
     "monitor": [

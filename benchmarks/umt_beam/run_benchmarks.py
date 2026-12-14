@@ -2,7 +2,10 @@
 
     .venv/bin/python benchmarks/umt_beam/run_benchmarks.py
 
-writes results.txt beside this file (an hour or so on eight cores). Every beam case is an
+writes results.txt beside this file (about twenty minutes on an idle machine with four fast cores; give
+another number of processes as an argument). Each finished run is kept in runs/ under the SHA-256 of
+umt_beam.py, so a run that was interrupted picks up where it stopped, and never with another version's
+numbers. Every beam case is an
 ordinary input file of the program, also run by hand with python umt_beam.py --input <case>.json;
 the script changes only the time step, the mesh or the preparation, as each table says.
 """
@@ -12,8 +15,9 @@ import math
 import os
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
+from types import SimpleNamespace
 
 for name in ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):
     os.environ.setdefault(name, "1")  # one thread a run: the runs themselves go side by side
@@ -29,7 +33,8 @@ BEAM = ["uy", "kinetic", "stored", "loss_relaxation", "loss_pinning", "loss_micr
 
 
 def beam(job):
-    """One run of an input file with some of its values replaced; the last row of its history."""
+    """One run of an input file with some of its values replaced: the last row of its history, its
+    outcomes for the convergence studies, and what the program's acceptance reads of it."""
     case, changes = job
     config = json.loads((HERE / f"{case}.json").read_text())
     for path, value in changes.items():
@@ -42,6 +47,10 @@ def beam(job):
     h = run.history
     row = dict(h[-1])
     whole, local = u.outcomes(run)
+    row["outcomes"] = {"whole": whole, "local": local}
+    if case == "ring_down":
+        row["facts"] = {"history": h, "s": run.s, "unresolved": run.unresolved, "preparation": run.preparation,
+                        "applied_impulse": run.applied_impulse}
     row.update({k: v for k, v in {**whole, **local}.items() if k.startswith("largest") or k == "vibration frequency"})
     state = run.state
     row.update({"s_c max": state["sc"].max(), "s_k max": state["sk"].max(),
@@ -78,15 +87,15 @@ def table(out, title, names, rows, columns):
         out(line)
 
 
-def strict(case):
-    """The strict acceptance of an input file: its report, accepted or not."""
-    config = json.loads((HERE / f"{case}.json").read_text())
-    config["acceptance"] = {"mode": "strict", "tolerance": 1e-2}
-    problem = u.build(config)
-    run = u.solve(problem, config["analysis"], config["output"]["monitor"])
-    result = u.assess(config, run, u.convergence_studies(config, run, lambda *a: None))
+def strict(base, half, along, across):
+    """The program's strict acceptance, from the four runs it makes itself under --strict."""
+    studies = {name: {kind: u.changes(base["outcomes"][kind], finer["outcomes"][kind]) for kind in ("whole", "local")}
+               for name, finer in (("half the time step", half), ("twice the elements along the length", along),
+                                   ("half the element size across the section", across))}
+    run = SimpleNamespace(**base["facts"], thermal=None)
+    result = u.assess({"acceptance": {"mode": "strict", "tolerance": 1e-2}}, run, studies)
     lines = u.acceptance_lines(result)
-    for name, study in result["studies"].items():
+    for name, study in studies.items():
         lines.insert(-1, f"  every outcome, {name}: " + ", ".join(f"{k} {v:.1e}" for k, v in study["whole"].items() if v))
     return lines
 
@@ -120,13 +129,15 @@ def main():
         print(text, flush=True)
 
     jobs = {}
-    for steps in (40, 80, 160, 320, 640, 1280):
-        jobs["ring", steps] = ("ring_down", {"analysis.dt": 0.02 / steps, "analysis.steps": steps})
+    for steps in (20, 40, 80, 160, 320, 640):
+        jobs["ring", steps] = ("ring_down", {"analysis.dt": 0.01 / steps, "analysis.steps": steps})
     for n in (8, 32):
-        jobs["mesh", n] = ("ring_down", {"analysis.dt": 0.02 / 640, "analysis.steps": 640, "geometry.elements_along": n})
+        jobs["along", n] = ("ring_down", {"geometry.elements_along": n})
+    for size in (0.02, 0.005):
+        jobs["across", size] = ("ring_down", {"geometry.section.element_size": size})
     for steps in (160, 320, 640, 1280, 2560, 5120):
         jobs["plastic", steps] = ("ring_down_microplastic", {"analysis.dt": 0.01 / steps, "analysis.steps": steps})
-    for level, (along, size, steps) in enumerate(((8, 0.02, 160), (16, 0.01, 320), (32, 0.005, 640)), 1):
+    for level, (along, size, steps) in enumerate(((4, 0.02, 80), (8, 0.01, 160)), 1):  # level 3 is across 0.005
         jobs["combined", level] = ("ring_down", {"geometry.elements_along": along, "geometry.section.element_size": size,
                                                  "analysis.dt": 0.01 / steps, "analysis.steps": steps})
     for steps in (10, 20, 40, 80):
@@ -141,17 +152,19 @@ def main():
         jobs["pulse", td] = ("rectangular_pulse", {"loads": [{"kind": "point", "x": 1.0, "force": [0, -1000.0, 0],
                                                               "convention": "physical",
                                                               "time": {"type": "rectangle", "t_d": td}}]})
-    with ProcessPoolExecutor(8) as pool:
-        started = time.time()
-        accepted = pool.submit(strict, "ring_down")
-        # the long ones first
-        order = sorted(jobs, key=lambda k: (k != ("combined", 3), -float(jobs[k][1].get("analysis.steps", 1))))
-        futures = {k: pool.submit(beam, jobs[k]) for k in order}
-        result = {}
-        for k in order:
-            result[k] = futures[k].result()
+    keep = HERE / "runs" / u.source_sha256()[:16]
+    keep.mkdir(parents=True, exist_ok=True)
+    files = {k: keep / ("_".join(map(str, k)) + ".json") for k in jobs}
+    started = time.time()
+    with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 5) as pool:
+        first = [("plastic", 5120), ("across", 0.005), ("along", 32), ("plastic", 2560), ("ring", 640)]  # the long ones
+        order = [k for k in first + [k for k in jobs if k not in first] if not files[k].exists()]
+        futures = {pool.submit(beam, jobs[k]): k for k in order}
+        for done in as_completed(futures):
+            k = futures[done]
+            files[k].write_text(json.dumps(done.result(), default=float))
             print(f"{time.time() - started:7.0f} s  {k}", file=sys.stderr, flush=True)
-        accepted = accepted.result()
+    result = {k: json.loads(f.read_text()) for k, f in files.items()}
 
     out("Benchmarks of umt_beam.py (benchmarks/umt_beam/run_benchmarks.py). SI units throughout.")
     out(f"umt_beam.py {u.__version__}, SHA-256 {u.source_sha256()}")
@@ -159,14 +172,16 @@ def main():
         out(f"compared with {name}, SHA-256 {digest}")
     names = BEAM + ["vibration frequency", "largest kinetic energy", "largest stored energy", "largest displacement",
                     "largest von Mises stress"] + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max"]
-    steps = (40, 80, 160, 320, 640, 1280)
+    steps = (20, 40, 80, 160, 320, 640)
     rows = [result["ring", s] for s in steps]
-    table(out, "1. Ring-down, 100 N release, 20 ms after it: time steps (16 x 2 x 2 elements)", names, rows,
+    table(out, "1. Ring-down, 100 N release, 10 ms after it: time steps (16 x 2 x 2 elements)", names, rows,
           [str(s) for s in steps])
     out(f"   largest substeps {[r['substeps'] for r in rows]}, disagreement left at the substep limit "
         f"{[r['unresolved'] for r in rows]}, seconds {[round(r['seconds']) for r in rows]}")
-    table(out, "2. The same at 640 steps: elements along the length", names,
-          [result["mesh", 8], result["ring", 640], result["mesh", 32]], ["8", "16", "32"])
+    table(out, "2a. The same at 320 steps: elements along the length", names,
+          [result["along", 8], result["ring", 320], result["along", 32]], ["8", "16", "32"])
+    table(out, "2b. The same at 320 steps: elements across the section", names,
+          [result["across", 0.02], result["ring", 320], result["across", 0.005]], ["1 x 1", "2 x 2", "4 x 4"])
     steps = (160, 320, 640, 1280, 2560, 5120)
     rows = [result["plastic", s] for s in steps]
     table(out, "3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2)",
@@ -177,9 +192,9 @@ def main():
           ["1e-1", "1e-2", "1e-3"])
     out(f"   largest substeps {[r['substeps'] for r in rows]}, disagreement left {[r['unresolved'] for r in rows]}")
 
-    table(out, "9. Ring-down, 100 N, 10 ms: time step, length and section refined together (8 x 1 x 1 elements and 160 "
-          "steps, 16 x 2 x 2 and 320, 32 x 4 x 4 and 640)", names, [result["combined", k] for k in (1, 2, 3)],
-          ["level 1", "level 2", "level 3"])
+    table(out, "9. Ring-down, 100 N, 10 ms: time step, length and section refined together (4 x 1 x 1 elements and 80 "
+          "steps, 8 x 2 x 2 and 160, 16 x 4 x 4 and 320)", names,
+          [result["combined", 1], result["combined", 2], result["across", 0.005]], ["level 1", "level 2", "level 3"])
 
     rows = [result["reaction", k] for k in (10, 20, 40, 80)]
     for r in rows:
@@ -192,10 +207,10 @@ def main():
            "fourier_entropy", "phi_k_max", "phi_k_mean", "phi_c_max", "T_mean"], rows, ["10", "20", "40", "80"])
 
     out("\n11. The strict acceptance of ring_down.json (python umt_beam.py --input ring_down.json --strict)")
-    for line in accepted:
+    for line in strict(result["ring", 320], result["ring", 640], result["along", 32], result["across", 0.005]):
         out("   " + line)
 
-    for case, key in (("100 N", ("ring", 640)), ("microplastic", ("plastic", 640))):
+    for case, key in (("100 N", ("ring", 320)), ("microplastic", ("plastic", 640))):
         check = result[key]["preparation"]["check"]
         out(f"\n5. Preparation of the {case} ring-down: steps doubled until the released state agrees with half the "
             f"steps within {check['tolerance']} (converged: {check['converged']})")
