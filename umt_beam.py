@@ -29,6 +29,8 @@ folder, impulse convention) wait behind one "Change any of these?" question.
     python umt_beam.py                      # asks the questions (about 20 on the default path)
     python umt_beam.py --input inputs.json  # reruns a saved set of answers without asking
     python umt_beam.py --defaults           # takes every default (a quick demonstration)
+    python umt_beam.py --input inputs.json --strict   # for results to quote: also halves the time step
+                                            # and the mesh, and fails unless every check passes
 
 Units are SI; a value may carry a prefixed unit (200 GPa, 150 mm, 84.1 kJ/mol, 20 kN).
 Needs Python 3.9+, numpy and scipy; matplotlib for the plots (optional). Anaconda has all three:
@@ -37,8 +39,10 @@ Jupyter cell; the questions come up in the console or below the cell.
 """
 
 import argparse
+import copy
 import csv
 import datetime
+import hashlib
 import json
 import math
 import re
@@ -75,6 +79,21 @@ QUAD8_NODES = np.array([
     (-1, -1), (1, -1), (1, 1), (-1, 1),
     (0, -1), (1, 0), (0, 1), (-1, 0),
 ], dtype=float)
+
+
+__version__ = "6.0"  # 14 December 2026
+MANUSCRIPTS = {  # the two documents this version was compared with, equation by equation
+    "JMPS_TFE_Eq27_Revision.tex (10 December 2026)": "4a701f869e1f40a474b97bf30f4ce9ce69f63143ba5fe124fc2755f19633c3a7",
+    "UMT_FE_Final_Specification.tex (4 December 2026)": "b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916",
+}
+
+
+def source_sha256():
+    """The SHA-256 of this file, which says exactly which code made a result."""
+    try:
+        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    except (NameError, OSError):  # pasted into a console
+        return "unknown"
 
 
 def gauss_1d(order):
@@ -2786,10 +2805,169 @@ SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a
 TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 
 
+# ------------------------------------------------------------------ numerical acceptance
+#
+# A run ends "ACCEPTED" only when every check below passes, the convergence studies included; "NOT
+# ACCEPTED" when one fails; and "NOT ASSESSED" when nothing failed but the studies were not asked
+# for, as in an exploratory run. In the strict mode anything but ACCEPTED is an error. Acceptance is
+# about the numbers: it says nothing of whether the material parameters describe a real steel.
+
+ACCEPTANCE_TOLERANCE = 1e-2  # default largest change of any outcome when the step or the mesh is halved
+
+
+class NotAccepted(SolverError):
+    """A strict run that failed a numerical check, or could not be assessed."""
+
+
+def vibration_frequency(run):
+    """The frequency of the monitored displacement, Hz, from its crossings of its mean: the component
+    that moves most. None with less than one full period."""
+    if run.monitor is None or len(run.history) < 4:
+        return None
+    t = np.array([r["time"] for r in run.history])
+    u = np.array([[r["ux"], r["uy"], r["uz"]] for r in run.history])
+    u = u[:, np.argmax(np.ptp(u, axis=0))]
+    u = u - 0.5 * (u.max() + u.min())
+    k = np.flatnonzero(u[:-1] * u[1:] < 0)
+    if len(k) < 3:
+        return None
+    zeros = t[k] - u[k] * (t[k + 1] - t[k]) / (u[k + 1] - u[k])
+    return float((len(zeros) - 1) / (2 * (zeros[-1] - zeros[0])))
+
+
+def outcomes(run):
+    """(whole-body outcomes, largest values at one Gauss point) of a run, for the convergence studies.
+    Energies that swing within a cycle are taken at their largest over the run, not at its last
+    instant, where a small change of the frequency alone would move them."""
+    h = run.history
+    last = h[-1]
+    whole = {"largest kinetic energy": max(r["kinetic"] for r in h), "largest stored energy": max(r["stored"] for r in h),
+             "total loss": last["lost"], **{f"{k} loss": last[f"loss_{k}"] for k in LOSSES},
+             "physical entropy": last["entropy_generated"],
+             "mean Phi_c": last["phi_c_mean"], "mean Phi_k": last["phi_k_mean"]}
+    if run.peak is not None:
+        whole["largest displacement"] = run.peak["size"]
+    frequency = vibration_frequency(run) if run.s["type"] == "dynamic" else None
+    if frequency is not None:
+        whole["vibration frequency"] = frequency
+    if "reaction_heat" in last:
+        whole["reaction heat"] = last["reaction_heat"]
+    if run.thermal is not None:
+        whole.update({"Fourier entropy": last["fourier_entropy"],
+                      "largest thermoelastic exchange": max(abs(r["thermoelastic_exchange"]) for r in h)})
+    local = {"largest von Mises stress": max(r["von_mises_max"] for r in h), "largest Phi_c": last["phi_c_max"],
+             "largest Phi_k": last["phi_k_max"]}
+    return whole, local
+
+
+def changes(a, b):
+    """The relative change of every outcome from a to b; a single loss below a hundredth of the total
+    is measured against that."""
+    floor = 1e-2 * max(a.get("total loss", 0.0), b.get("total loss", 0.0))
+    out = {}
+    for k in b:
+        if k not in a:
+            continue
+        size = max(abs(a[k]), abs(b[k]), floor if k.endswith(" loss") else 0.0)
+        out[k] = abs(a[k] - b[k]) / size if size > 0 else 0.0
+    return out
+
+
+def convergence_studies(config, run, say=print):
+    """The run again with the time step halved, then with twice the elements along the length, then
+    with half the element size across the section: how much each changes every outcome."""
+    def again(name, **edit):
+        c = copy.deepcopy(config)
+        if "steps" in edit:
+            c["analysis"]["steps"] = 2 * int(c["analysis"]["steps"])
+            if "dt" in c["analysis"]:
+                c["analysis"]["dt"] = 0.5 * c["analysis"]["dt"]
+        if "along" in edit:
+            c["geometry"]["elements_along"] = 2 * int(c["geometry"]["elements_along"])
+        if "across" in edit:
+            c["geometry"]["section"]["element_size"] = 0.5 * c["geometry"]["section"]["element_size"]
+        say(f"\nConvergence study: {name}")
+        finer = solve(build(c), c["analysis"], c.get("output", {}).get("monitor"), say)
+        (whole, local), (whole2, local2) = outcomes(run), outcomes(finer)
+        return {"whole": changes(whole, whole2), "local": changes(local, local2)}
+
+    return {name: again(name, **edit) for name, edit in (
+        ("half the time step", {"steps": True}), ("twice the elements along the length", {"along": True}),
+        ("half the element size across the section", {"across": True}))}
+
+
+def assess(config, run, studies=None):
+    """The numerical checks of a run: {"status", "checks": [{"check", "value", "tolerance", "passed"}], ...},
+    written to acceptance.json. passed None: not assessed."""
+    h = run.history
+    tol = config.get("acceptance", {}).get("tolerance", ACCEPTANCE_TOLERANCE)
+    checks = []
+
+    def check(name, value, tolerance, passed=None):
+        checks.append({"check": name, "value": value, "tolerance": tolerance,
+                       "passed": bool(value <= tolerance) if passed is None else passed})
+
+    solved = [r for r in h if "newton_residual" in r]
+    off = [r["newton_residual"] for r in solved if not r["newton_at_rounding"]]
+    check("equilibrium: largest residual over the force scale (steps stopped at rounding aside)",
+          max(off, default=0.0), run.s.get("tolerance", 1e-8))
+    check("material substeps: largest disagreement left at the substep limit", run.unresolved, 0.0)
+    if run.preparation is not None:
+        c = run.preparation["check"]
+        worst = max(v for k, v in c["doublings"][-1].items() if k != "steps") if c else None
+        checks.append({"check": "preparation: change of the released state when its steps are doubled", "value": worst,
+                       "tolerance": c["tolerance"] if c else None, "passed": c["converged"] if c else None})
+    if run.applied_impulse:
+        check("applied impulse: worst error of a load, in one step or over the run",
+              max(max(r["relative"], r["interval"]) for r in run.applied_impulse), 1e-2)
+    if "chemical_defect" in h[-1]:
+        check("chemical energy: imbalance over the work supplied",
+              abs(h[-1]["chemical_defect"]) / max(abs(h[-1]["chemical_work"]), 1e-300), 1e-9)
+    if run.thermal is not None:
+        last = h[-1]
+        play = max(abs(last["work"]), abs(last.get("chemical_work", 0.0)), abs(last["heat_stored"]),
+                   max(r["kinetic"] + r["stored"] for r in h), 1e-300)
+        check("first law of the whole body: largest imbalance less the path work, over the energy in play",
+              max(abs(r["first_law_defect"] - r["path_work_beyond_steps"]) for r in h) / play, 1e-3)
+        produced = last["entropy_generated"] - run._sphys0
+        if produced > 0:
+            check("entropy balance: imbalance over the entropy produced", abs(last["entropy_defect"]) / produced, 1e-2)
+    for name in ("half the time step", "twice the elements along the length", "half the element size across the section"):
+        if studies is None:
+            checks.append({"check": f"{name}: largest change of an outcome", "value": None, "tolerance": tol, "passed": None})
+        else:
+            whole = studies[name]["whole"]
+            worst = max(whole, key=whole.get)
+            check(f"{name}: largest change of an outcome ({worst})", whole[worst], tol)
+    failed = any(c["passed"] is False for c in checks)
+    open_ = any(c["passed"] is None for c in checks)
+    return {"status": "NOT ACCEPTED" if failed else "NOT ASSESSED" if open_ else "ACCEPTED", "checks": checks,
+            "studies": studies, "program": __version__, "source_sha256": source_sha256(), "manuscripts": MANUSCRIPTS}
+
+
+def acceptance_lines(result):
+    say = {"ACCEPTED": "every numerical check passed", "NOT ACCEPTED": "a numerical check FAILED: do not quote these results",
+           "NOT ASSESSED": "exploratory run, its convergence in time step and mesh was not studied: do not quote "
+                           "these results as converged (choose the strict acceptance, or --strict)"}
+    lines = [f"Numerical status: {result['status']} - {say[result['status']]}"]
+    for c in result["checks"]:
+        mark = {True: "pass", False: "FAIL", None: "not assessed"}[c["passed"]]
+        value = "" if c["value"] is None else f" {c['value']:.2e} (tolerance {c['tolerance']:.0e})"
+        lines.append(f"  [{mark}] {c['check']}{value}")
+    if result["studies"]:
+        lines.append("  largest values at a single Gauss point, reported but not tested (the stress at the edge of a "
+                     "clamped end grows without limit as the mesh is refined):")
+        for name, study in result["studies"].items():
+            lines.append(f"    {name}: " + ", ".join(f"{k} {v:.1e}" for k, v in study["local"].items()))
+    return lines + ["  acceptance is numerical only: it does not say the material parameters describe a real steel", ""]
+
+
 def write_all(folder, config, problem, run):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "inputs.json").write_text(json.dumps(config, indent=2))
+    if getattr(run, "acceptance", None):
+        (folder / "acceptance.json").write_text(json.dumps(run.acceptance, indent=2))
     write_history(folder / "history.csv", run.history)
     if run.preparation is not None:
         write_history(folder / "preparation.csv", run.preparation_history)
@@ -2879,7 +3057,11 @@ def summary(config, problem, run):
     last = h[-1]
     props = pb.props
     p = pb.params
-    lines = ["UMT 3-D beam analysis (Galerkin, 20-node hexahedra, 27 Gauss points)", ""]
+    lines = ["UMT 3-D beam analysis (Galerkin, 20-node hexahedra, 27 Gauss points)",
+             f"umt_beam.py {__version__}, SHA-256 {source_sha256()}",
+             "compared with " + " and ".join(MANUSCRIPTS), ""]
+    if getattr(run, "acceptance", None):
+        lines += acceptance_lines(run.acceptance)
     g = config["geometry"]
     lines += ["Geometry",
               f"  length {_fmt(g['length'], 'm')}, section {pb.mesh.section.name}",
@@ -4026,7 +4208,19 @@ def ask_everything(q, folder=None):
     config = {"geometry": geometry, "material": material, "supports": supports, "loads": loads,
               "analysis": analysis, **({"thermal": thermal} if thermal else {})}
     ask_advanced(q, config, support_kind, folder)
+    config["acceptance"] = ask_acceptance(q)
     return config
+
+
+def ask_acceptance(q):
+    q.say("\n--- Numerical acceptance ---")
+    mode = q.choice("This run is:", [
+        ("exploratory", "exploratory: one run, its results marked as not assessed for convergence"),
+        ("strict", "for quoting: run again with half the time step and finer meshes (some ten times longer), and "
+                   "fail unless every check passes")], "exploratory")
+    if mode == "exploratory":
+        return {"mode": mode}
+    return {"mode": mode, "tolerance": q.positive("Largest relative change allowed in any outcome", ACCEPTANCE_TOLERANCE)}
 
 
 # ------------------------------------------------------------------ building and running
@@ -4050,9 +4244,11 @@ def run_config(config, say=print, write=True):
     say(f"\nMesh: {len(problem.mesh.elements)} elements, {problem.model.ndof} unknowns, "
         f"{problem.model.gauss_count} Gauss points. Solving...")
     run = solve(problem, config["analysis"], config.get("output", {}).get("monitor"), say)
-    if not write:
-        return problem, run, None, []
-    text, plots = write_all(config["output"]["folder"], config, problem, run)
+    strict = config.get("acceptance", {}).get("mode", "exploratory") == "strict"
+    run.acceptance = assess(config, run, convergence_studies(config, run, say) if strict else None)
+    text, plots = write_all(config["output"]["folder"], config, problem, run) if write else (None, [])
+    if strict and run.acceptance["status"] != "ACCEPTED":
+        raise NotAccepted("\n".join(acceptance_lines(run.acceptance)))
     return problem, run, text, plots
 
 
@@ -4061,6 +4257,8 @@ def main(argv=None, ask=input, say=print):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", help="rerun the answers saved in an inputs.json, without asking")
     parser.add_argument("--defaults", action="store_true", help="take every default without asking")
+    parser.add_argument("--strict", action="store_true",
+                        help="study the convergence in time step and mesh too, and fail unless every check passes")
     parser.add_argument("--output", help="results folder (overrides the saved one)")
     args, unknown = parser.parse_known_args(argv)
     if unknown and "ipykernel" not in sys.modules:  # a Jupyter kernel passes arguments of its own
@@ -4078,6 +4276,8 @@ def main(argv=None, ask=input, say=print):
             return 0
     if args.output:
         config["output"]["folder"] = args.output
+    if args.strict:
+        config["acceptance"] = {"tolerance": ACCEPTANCE_TOLERANCE, **config.get("acceptance", {}), "mode": "strict"}
     try:
         _, _, text, plots = run_config(config, say)
     except (SolverError, ValueError) as exc:
