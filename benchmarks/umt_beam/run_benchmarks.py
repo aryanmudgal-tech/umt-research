@@ -2,19 +2,23 @@
 
     .venv/bin/python benchmarks/umt_beam/run_benchmarks.py
 
-writes results.txt beside this file (about a quarter of an hour on eight cores). Every beam case is an
+writes results.txt beside this file (an hour or so on eight cores). Every beam case is an
 ordinary input file of the program, also run by hand with python umt_beam.py --input <case>.json;
 the script changes only the time step, the mesh or the preparation, as each table says.
 """
 
-import copy
 import json
 import math
+import os
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import numpy as np
+for name in ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"):
+    os.environ.setdefault(name, "1")  # one thread a run: the runs themselves go side by side
+
+import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
@@ -37,6 +41,8 @@ def beam(job):
     problem, run, _, _ = u.run_config(config, say=lambda *a: None, write=False)
     h = run.history
     row = dict(h[-1])
+    whole, local = u.outcomes(run)
+    row.update({k: v for k, v in {**whole, **local}.items() if k.startswith("largest") or k == "vibration frequency"})
     state = run.state
     row.update({"s_c max": state["sc"].max(), "s_k max": state["sk"].max(),
                 **{f"|{k}| max": np.linalg.norm(state[k], axis=-1).max() for k in ("xi", "zeta", "pbar") if state[k].size},
@@ -72,6 +78,19 @@ def table(out, title, names, rows, columns):
         out(line)
 
 
+def strict(case):
+    """The strict acceptance of an input file: its report, accepted or not."""
+    config = json.loads((HERE / f"{case}.json").read_text())
+    config["acceptance"] = {"mode": "strict", "tolerance": 1e-2}
+    problem = u.build(config)
+    run = u.solve(problem, config["analysis"], config["output"]["monitor"])
+    result = u.assess(config, run, u.convergence_studies(config, run, lambda *a: None))
+    lines = u.acceptance_lines(result)
+    for name, study in result["studies"].items():
+        lines.insert(-1, f"  every outcome, {name}: " + ", ".join(f"{k} {v:.1e}" for k, v in study["whole"].items() if v))
+    return lines
+
+
 def point_path(substeps):
     """One material point: axial strain out and back with shear a quarter period behind, with
     relaxation, pinning, microplastic flow and a reaction moving Phi_k together."""
@@ -105,8 +124,13 @@ def main():
         jobs["ring", steps] = ("ring_down", {"analysis.dt": 0.02 / steps, "analysis.steps": steps})
     for n in (8, 32):
         jobs["mesh", n] = ("ring_down", {"analysis.dt": 0.02 / 640, "analysis.steps": 640, "geometry.elements_along": n})
-    for steps in (80, 160, 320, 640, 1280, 2560):
+    for steps in (160, 320, 640, 1280, 2560, 5120):
         jobs["plastic", steps] = ("ring_down_microplastic", {"analysis.dt": 0.01 / steps, "analysis.steps": steps})
+    for level, (along, size, steps) in enumerate(((8, 0.02, 160), (16, 0.01, 320), (32, 0.005, 640)), 1):
+        jobs["combined", level] = ("ring_down", {"geometry.elements_along": along, "geometry.section.element_size": size,
+                                                 "analysis.dt": 0.01 / steps, "analysis.steps": steps})
+    for steps in (10, 20, 40, 80):
+        jobs["reaction", steps] = ("structural_reaction", {"analysis.steps": steps})
     for tol in (1e-1, 1e-2, 1e-3):
         jobs["tol", tol] = ("ring_down_microplastic", {"analysis.dt": 0.01 / 160, "analysis.steps": 160,
                                                        "analysis.substep_tolerance": tol, "analysis.max_substeps": 512})
@@ -118,11 +142,23 @@ def main():
                                                               "convention": "physical",
                                                               "time": {"type": "rectangle", "t_d": td}}]})
     with ProcessPoolExecutor(8) as pool:
-        order = sorted(jobs, key=lambda k: -float(jobs[k][1].get("analysis.steps", 1)))  # the long ones first
-        result = dict(zip(order, pool.map(beam, [jobs[k] for k in order])))
+        started = time.time()
+        accepted = pool.submit(strict, "ring_down")
+        # the long ones first
+        order = sorted(jobs, key=lambda k: (k != ("combined", 3), -float(jobs[k][1].get("analysis.steps", 1))))
+        futures = {k: pool.submit(beam, jobs[k]) for k in order}
+        result = {}
+        for k in order:
+            result[k] = futures[k].result()
+            print(f"{time.time() - started:7.0f} s  {k}", file=sys.stderr, flush=True)
+        accepted = accepted.result()
 
     out("Benchmarks of umt_beam.py (benchmarks/umt_beam/run_benchmarks.py). SI units throughout.")
-    names = BEAM + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max"]
+    out(f"umt_beam.py {u.__version__}, SHA-256 {u.source_sha256()}")
+    for name, digest in u.MANUSCRIPTS.items():
+        out(f"compared with {name}, SHA-256 {digest}")
+    names = BEAM + ["vibration frequency", "largest kinetic energy", "largest stored energy", "largest displacement",
+                    "largest von Mises stress"] + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max"]
     steps = (40, 80, 160, 320, 640, 1280)
     rows = [result["ring", s] for s in steps]
     table(out, "1. Ring-down, 100 N release, 20 ms after it: time steps (16 x 2 x 2 elements)", names, rows,
@@ -131,7 +167,7 @@ def main():
         f"{[r['unresolved'] for r in rows]}, seconds {[round(r['seconds']) for r in rows]}")
     table(out, "2. The same at 640 steps: elements along the length", names,
           [result["mesh", 8], result["ring", 640], result["mesh", 32]], ["8", "16", "32"])
-    steps = (80, 160, 320, 640, 1280, 2560)
+    steps = (160, 320, 640, 1280, 2560, 5120)
     rows = [result["plastic", s] for s in steps]
     table(out, "3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2)",
           names, rows, [str(s) for s in steps])
@@ -140,6 +176,24 @@ def main():
     table(out, "4. The same at 160 steps: tolerance of the substep check (default 1e-2)", names, rows,
           ["1e-1", "1e-2", "1e-3"])
     out(f"   largest substeps {[r['substeps'] for r in rows]}, disagreement left {[r['unresolved'] for r in rows]}")
+
+    table(out, "9. Ring-down, 100 N, 10 ms: time step, length and section refined together (8 x 1 x 1 elements and 160 "
+          "steps, 16 x 2 x 2 and 320, 32 x 4 x 4 and 640)", names, [result["combined", k] for k in (1, 2, 3)],
+          ["level 1", "level 2", "level 3"])
+
+    rows = [result["reaction", k] for k in (10, 20, 40, 80)]
+    for r in rows:
+        r["heat + chemical store"] = r["reaction_heat"] + r["chemical_stored"]
+        r["entropy produced"] = r["entropy_state"] + r["entropy_to_surroundings"] - r["entropy_defect"]
+    table(out, "10. Structural reaction with load, microplastic flow, relaxation, pinning and convection, one cycle: steps",
+          ["work", "chemical_work", "chemical_stored", "reaction_heat", "heat + chemical store", "chemical_defect",
+           "reaction_progress_mean", "lost", "stored", "coupling_energy", "heat_stored", "heat_to_surroundings",
+           "first law max", "entropy produced", "entropy_state", "entropy_to_surroundings", "entropy_defect",
+           "fourier_entropy", "phi_k_max", "phi_k_mean", "phi_c_max", "T_mean"], rows, ["10", "20", "40", "80"])
+
+    out("\n11. The strict acceptance of ring_down.json (python umt_beam.py --input ring_down.json --strict)")
+    for line in accepted:
+        out("   " + line)
 
     for case, key in (("100 N", ("ring", 640)), ("microplastic", ("plastic", 640))):
         check = result[key]["preparation"]["check"]
