@@ -770,18 +770,23 @@ def benchmark_parameters():
 
 
 LOSSES = ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release")
-RATIOS = ("yield_ratio", "pinning_ratio", "unconverged")  # the largest over a step's substeps
+RATIOS = ("yield_ratio", "pinning_ratio")  # the largest over a step's substeps
 
 
 class StrainPath:
     """The strain through one step at every point, for the material's substeps.
 
-    Static: the chord from eps0 to eps1, at the backward rate (eps1 - eps0) / dt, or with no
-    rate when still. Dynamic: the cubic Hermite curve through the end strains with the end
-    rates of the Newmark velocities, so a rate that reverses inside the step walks to its
-    turning point and back (with average-acceleration Newmark the curve is the quadratic of a
-    rate linear in time). With the temperature field, the thermal strain alpha_T u(s) I, u
-    linear in time, is taken off and T(s) = T0 + u(s) is returned."""
+    The strain runs along the chord from eps0 to eps1, the endpoint data of JMPS Section 8.1. The
+    rate is the backward rate of a static step, zero when still, or in a dynamic step the line
+    between the Newmark end rates rate0 and rate1. The chord is also what the equilibrium sees: the
+    work a step gives the material is the mean end stress times eps1 - eps0. (The cubic through the
+    end strains with the end rates would follow a reversal inside the step. But a mode the step does
+    not resolve flips its velocity every step with hardly any strain between, and the cubic then
+    makes excursions, and heat, that no work in the equilibrium equations pays for.) A reversal of
+    the strain inside a step is therefore resolved by the time step, not by the substeps.
+
+    With the temperature field, the thermal strain alpha_T u(s) I, u linear in time, is taken off
+    and T(s) = T0 + u(s) is returned."""
 
     def __init__(self, eps0, eps1, dt, rate0=None, rate1=None, u0=None, u1=None, alpha=0.0, T0=0.0, still=False):
         self.eps0, self.eps1, self.dt = eps0, eps1, dt
@@ -792,15 +797,11 @@ class StrainPath:
     def at(self, s, idx=slice(None)):
         """(mechanical strain, engineering strain rate, temperature or None) at s in [0, 1]."""
         p0, p1 = self.eps0[idx], self.eps1[idx]
-        if self.rate1 is None:
-            eps = p0 + s * (p1 - p0)
-            rate = np.zeros_like(p0) if self.still else (p1 - p0) / self.dt
+        eps = p0 + s * (p1 - p0)
+        if self.rate1 is not None:
+            rate = self.rate0[idx] + s * (self.rate1[idx] - self.rate0[idx])
         else:
-            m0, m1 = self.dt * self.rate0[idx], self.dt * self.rate1[idx]
-            s2, s3 = s * s, s * s * s
-            eps = (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * m0 + (3 * s2 - 2 * s3) * p1 + (s3 - s2) * m1
-            rate = ((6 * s2 - 6 * s) * p0 + (3 * s2 - 4 * s + 1) * m0 + (6 * s - 6 * s2) * p1
-                    + (3 * s2 - 2 * s) * m1) / self.dt
+            rate = np.zeros_like(p0) if self.still else (p1 - p0) / self.dt
         if self.u0 is None:
             return eps, rate, None
         u = self.u0[idx] + s * (self.u1[idx] - self.u0[idx])
@@ -862,43 +863,10 @@ class SteelPoint:
     def _pinning(self, e1, zeta_n, G, r, Z):
         """argmin over |z| <= Z of G|e1 - z|^2 + r|z - zeta_n|, Eq. (60), at every point."""
         t = np.broadcast_to(r / (2 * G), (len(e1),))
-        z = _candidate(e1, zeta_n, t, np.zeros(len(e1)))
-        over = _norm(z) > Z * (1 + 1e-12)
-        if np.any(over):
-            # On the ball the multiplier lam enters through c = 1 + lam: with b = e - c zeta_n, the
-            # minimiser is z = [t zeta_n + (|b| - t) e / c] / |b|, a plane problem in (e, zeta_n), so
-            # the root |z(c)| = Z is bracketed and bisected on scalars alone.
-            idx = np.flatnonzero(over)
-            e, zn, tt = e1[idx], zeta_n[idx], t[idx]
-            ee, ez, zz = (np.einsum("pi,pi->p", e, e), np.einsum("pi,pi->p", e, zn),
-                          np.einsum("pi,pi->p", zn, zn))
-
-            def reach2(c):
-                B = np.sqrt(np.maximum(ee - 2 * c * ez + c * c * zz, 0.0))
-                slide = B > tt
-                Bs = np.where(slide, B, 1.0)
-                r2 = (tt ** 2 * zz + 2 * tt * (Bs - tt) * ez / c + (Bs - tt) ** 2 * ee / c ** 2) / Bs ** 2
-                return np.where(slide, r2, zz)
-
-            Z2 = Z * Z
-            lo = np.ones(len(idx))
-            hi = np.maximum(2.0, 1.0 + 2.0 * np.sqrt(ee) / Z)
-            for _ in range(200):
-                still = reach2(hi) > Z2
-                if not still.any():
-                    break
-                hi = np.where(still, 2 * hi, hi)
-            for _ in range(64):
-                mid = 0.5 * (lo + hi)
-                out = reach2(mid) > Z2
-                lo, hi = np.where(out, mid, lo), np.where(out, hi, mid)
-            B = np.sqrt(np.maximum(ee - 2 * hi * ez + hi * hi * zz, 0.0))
-            slide = B > tt
-            Bs = np.where(slide, B, 1.0)
-            out = np.where(slide[:, None], (tt[:, None] * zn + ((Bs - tt) / hi)[:, None] * e) / Bs[:, None], zn)
-            reach = _norm(out)
-            out *= np.minimum(1.0, Z / np.maximum(reach, 1e-300))[:, None]  # rounding: stay in the ball
-            z[idx] = out
+        z = _candidate(e1, zeta_n, t)
+        over = np.flatnonzero(_norm(z) > Z * (1 + 1e-12))
+        if len(over):
+            z[over] = _on_the_ball(e1[over], zeta_n[over], t[over], Z)
         return z
 
     # ------------------------------------------------------------------ the step
@@ -921,10 +889,10 @@ class SteelPoint:
         viscous parts, the trapezoid of the endpoint stresses for the pinning and microplastic
         parts), and "defect", the work defect of JMPS Eq. (64), work - Delta(gk Psi_0) - losses:
         zero to rounding where every branch is integrated exactly, and the measure of the rest.
-        "yield_ratio" (with microplasticity) is the end |X| / (sqrt(2/3) sigma_y) and
-        "pinning_ratio" the largest end |2 G (e - zeta)| / r(gk) of a sliding pinning branch
-        inside its ball, each at most 1 when admissible; "unconverged" is 1 where the
-        microplastic return's fixed point on the active fraction did not converge.
+        "yield_ratio" (with microplasticity) is the end |X| / (sqrt(2/3) sigma_y) with the end's own
+        active fraction, and "pinning_ratio" the largest end |2 G (e - zeta)| / r(gk) of a sliding
+        pinning branch inside its ball: each at most 1, but for the lag of the coefficients frozen
+        at the substep's start, which refinement removes.
         """
         p = self.p
         if not dt > 0:
@@ -979,36 +947,22 @@ class SteelPoint:
             a = p.alpha * q / rhoT
             return gk_n * np.exp(-bchi) / (1 + a * gk_n * h), np.log1p(a * gk_n * h)
 
-        # microplasticity: radial return, Eqs. (35)-(37), at the END-of-step active fraction. f
-        # depends on Phi_k, which the step's own friction and reaction change, so the return is
-        # repeated with f(Phi_k,n+1) until f stops changing: the end state then lies on the yield
-        # surface of the end state (one pass at f(Phi_k,n) left it outside when Phi_k moved a lot)
+        # microplasticity: radial return, Eqs. (35)-(37), with f_n = f(Phi_k,n) held through the
+        # return (Section 8.2). f then follows Phi_k at the end of the substep: a first-order lag,
+        # controlled by refining the substeps
         pbar1 = state["pbar"].copy()
         q_mu0 = np.zeros(P)
-        gk1, log_term = stiffness_index(q_mu0)
-        unconverged = np.zeros(P)
         if p.micro.enabled:
             m = p.micro
             ry = math.sqrt(2 / 3) * m.yield_stress
-            f = p.active_fraction(1 - gk1)  # no friction yet: the reaction alone
-            done = False
-            for _ in range(60):
-                stiff = p.h_acc(f) + m.hardening
-                X = 2 * p.mu0 * e1 - (stiff / f)[:, None] * state["pbar"]
-                nX = _norm(X)
-                dgamma = f / stiff * np.maximum(nX - ry, 0.0)
-                q_mu0 = ry * dgamma
-                gk1, log_term = stiffness_index(q_mu0)
-                f_next = p.active_fraction(1 - gk1)
-                change = np.abs(f_next - f)
-                f = f_next
-                if change.max() <= 1e-14 * m.f_max:
-                    done = True
-                    break
-            if not done:  # not rejected here: the caller refines the substep where this is 1
-                unconverged = (change > 1e-14 * m.f_max).astype(float)
+            stiff = p.h_acc(f_n) + m.hardening
+            X = 2 * p.mu0 * e1 - (stiff / f_n)[:, None] * state["pbar"]
+            nX = _norm(X)
+            dgamma = f_n / stiff * np.maximum(nX - ry, 0.0)
+            q_mu0 = ry * dgamma
             flowing = dgamma > 0
             pbar1[flowing] += (dgamma[flowing] / nX[flowing])[:, None] * X[flowing]
+        gk1, log_term = stiffness_index(q_mu0)
         dsk = (bchi + log_term) / p.alpha
         losses["microplastic"] = rhoT / p.alpha * log_term
         q_chi = p.reaction_power * dt
@@ -1049,15 +1003,16 @@ class SteelPoint:
 
         # stiffness-release energy at the midpoint state, Eq. (62)
         f_1 = p.active_fraction(1 - gk1) if p.micro.enabled else np.ones(P)
-        mid = (0.5 * (en_m + e1_m), 0.5 * (state["xi"] + xi1), 0.5 * (state["zeta"] + zeta1),
-               0.5 * (state["pbar"] + pbar1))
-        losses["release"] = np.maximum(gk_n * self._free_energy(*mid, f_n) - gk1 * self._free_energy(*mid, f_1), 0)
+        if np.any(gk1 != gk_n):  # with no change of gk nothing is released
+            mid = (0.5 * (en_m + e1_m), 0.5 * (state["xi"] + xi1), 0.5 * (state["zeta"] + zeta1),
+                   0.5 * (state["pbar"] + pbar1))
+            losses["release"] = np.maximum(gk_n * self._free_energy(*mid, f_n)
+                                           - gk1 * self._free_energy(*mid, f_1), 0)
 
         stored = gk1 * self._free_energy(e1_m, xi1, zeta1, pbar1, f_1)
-        if p.micro.enabled:  # end-of-step yield check: |X| / (sqrt(2/3) sigma_y) <= 1 is admissible
+        if p.micro.enabled:  # |X| / (sqrt(2/3) sigma_y) with the end fraction f_n+1: above 1 only by the lag of f
             X1 = 2 * p.mu0 * e1 - ((p.h_acc(f_1) + p.micro.hardening) / f_1)[:, None] * pbar1
             losses["yield_ratio"] = _norm(X1) / (math.sqrt(2 / 3) * p.micro.yield_stress)
-            losses["unconverged"] = unconverged
         if p.pinning:  # end check of Eq. (60) with the end threshold r(gk1), inside the ball
             ratio = np.zeros(P)
             for l, b in enumerate(p.pinning):
@@ -1184,11 +1139,79 @@ def _ramp_first(x):
     return np.where(small, series, xl + np.expm1(-xl))
 
 
-def _candidate(e, zeta_n, t, lam):
-    b = e - zeta_n * (1 + lam)[:, None]
+def _candidate(e, zeta_n, t):
+    """The pinning minimiser without the bound: zeta_n, or on the way to e until the drive is at r."""
+    b = e - zeta_n
     nb = _norm(b)
-    shrink = np.where(nb > t, 1 - t / np.maximum(nb, 1e-300), 0.0)
-    return zeta_n + (shrink / (1 + lam))[:, None] * b
+    return zeta_n + np.where(nb > t, 1 - t / np.maximum(nb, 1e-300), 0.0)[:, None] * b
+
+
+def _on_the_ball(e, zn, t, Z):
+    """The pinning minimiser where the bound |z| = Z is active. It lies in the plane of e and zeta_n,
+    at an angle a from zeta_n toward e (itself at the angle w): z = Z (cos a, sin a) with
+    h(a) = |e| sin(a - w) + t |zeta_n| sin(a) / D(a) = 0, D = |z - zeta_n|. The drive is far above the
+    threshold there, so a is close to w and Newton from w takes a few iterations; a point where it
+    does not settle is solved by bisection on the multiplier of the bound. Already on the ball,
+    zeta_n stays where it is while the drive along the surface, |e| sin w, is below the threshold."""
+    rho, size = _norm(zn), _norm(e)
+    rho = np.where(rho >= Z * (1 - 1e-12), Z, rho)
+    u = np.where((rho > 1e-9 * Z)[:, None], zn / np.maximum(rho, 1e-300)[:, None], e / size[:, None])
+    along = np.einsum("pi,pi->p", e, u)
+    v = e - along[:, None] * u
+    across = _norm(v)
+    v = np.where((across > 0)[:, None], v / np.maximum(across, 1e-300)[:, None], 0.0)
+    w = np.arctan2(across, along)
+    stays = (rho == Z) & (across <= t) & (along >= Z)
+    a = np.where(stays, 0.0, w)
+    change = np.full(len(a), np.inf)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for _ in range(12):
+            sin, cos = np.sin(a), np.cos(a)
+            D = np.sqrt((Z - rho) ** 2 + 4 * Z * rho * np.sin(0.5 * a) ** 2)
+            h = size * np.sin(a - w) + t * rho * sin / D
+            slope = size * np.cos(a - w) + t * rho * (cos / D - Z * rho * sin ** 2 / D ** 3)
+            change = np.where(stays, 0.0, h / slope)
+            a = a - change
+            if np.all(np.abs(change) <= 1e-15 * w + 1e-16):
+                break
+        # the multiplier of the bound must not be negative: the drive less the friction points outward
+        D = np.sqrt((Z - rho) ** 2 + 4 * Z * rho * np.sin(0.5 * a) ** 2)
+        outward = size * np.cos(a - w) - Z - t * (Z - rho * np.cos(a)) / D
+        good = stays | ((np.abs(change) <= 1e-13) & (a >= 0) & (a <= w) & (outward >= 0))
+    z = Z * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v)
+    rest = np.flatnonzero(~good)
+    if len(rest):
+        z[rest] = _ball_by_bisection(e[rest], zn[rest], t[rest], Z)
+    return z
+
+
+def _ball_by_bisection(e, zn, t, Z):
+    """The same minimiser from the multiplier lam of the bound: with c = 1 + lam and b = e - c zeta_n,
+    z = [t zeta_n + (|b| - t) e / c] / |b|, and |z(c)| = Z is bisected on scalars."""
+    ee, ez, zz = np.einsum("pi,pi->p", e, e), np.einsum("pi,pi->p", e, zn), np.einsum("pi,pi->p", zn, zn)
+
+    def reach2(c):
+        B = np.sqrt(np.maximum(ee - 2 * c * ez + c * c * zz, 0.0))
+        slide = B > t
+        Bs = np.where(slide, B, 1.0)
+        r2 = (t ** 2 * zz + 2 * t * (Bs - t) * ez / c + (Bs - t) ** 2 * ee / c ** 2) / Bs ** 2
+        return np.where(slide, r2, zz)
+
+    lo, hi = np.ones(len(e)), np.maximum(2.0, 1.0 + 2.0 * np.sqrt(ee) / Z)
+    for _ in range(200):
+        still = reach2(hi) > Z * Z
+        if not still.any():
+            break
+        hi = np.where(still, 2 * hi, hi)
+    for _ in range(64):
+        mid = 0.5 * (lo + hi)
+        out = reach2(mid) > Z * Z
+        lo, hi = np.where(out, mid, lo), np.where(out, hi, mid)
+    B = np.sqrt(np.maximum(ee - 2 * hi * ez + hi * hi * zz, 0.0))
+    slide = B > t
+    Bs = np.where(slide, B, 1.0)
+    z = np.where(slide[:, None], (t[:, None] * zn + ((Bs - t) / hi)[:, None] * e) / Bs[:, None], zn)
+    return z * np.minimum(1.0, Z / np.maximum(_norm(z), 1e-300))[:, None]  # rounding: stay in the ball
 
 
 # ==================================================================================================
@@ -1826,6 +1849,7 @@ class LoadSet:
 # After each step the program records the energy balance of Eq. (18), with the losses the
 # material reports, and the physical momentum.
 
+SUBSTEP_TOLERANCE, MAX_SUBSTEPS = 1e-2, 64  # defaults of the substep check, JMPS Section 8.4
 ROUNDING_ACCEPT = 16  # a residual within this many eps of its terms' size is at machine precision
 
 
@@ -1892,7 +1916,8 @@ class Run:
         self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
         self.substeps = np.ones(model.gauss_count, dtype=int)  # material substeps at each point
         self.substep_check = {}  # the last step's substep acceptance, for the history
-        self.unresolved = 0.0  # largest disagreement left where the substeps reached their limit
+        self.unresolved, self.unresolved_points = 0.0, 0  # disagreement left at the substep limit, and where
+        self._largest = {}  # the largest change of each quantity at a point in one step so far
         self.work = 0.0
         self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
         self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
@@ -1990,9 +2015,8 @@ class Run:
 
     def _solve(self, newton, y0, eps_n, dt):
         """The step's equilibrium with the material's substeps held fixed through the iterations,
-        then the substep check of JMPS Section 8.4 at the solution; where it fails, the points
-        take twice the substeps and the step is solved again from where it stood."""
-        self.substeps = np.maximum(1, self.substeps // 2)
+        then the substep check of JMPS Section 8.4 at the solution; where it fails, those points
+        take more substeps and the step is solved again from where it stood."""
         for _ in range(16):
             y, packed = self._coupled(newton, y0, eps_n, dt)
             if not self._refine(packed[0], dt):
@@ -2001,42 +2025,55 @@ class Run:
         raise SolverError("the material substeps did not settle; try a smaller time step")
 
     def _refine(self, trial, dt):
-        """Compare the step integrated with n and 2n substeps at every point: loss, gk and the
-        internal variables must agree within substep_tolerance (the loss against its own size
-        plus 1e-3 of the largest point's, the internal variables against the strain path walked
-        plus 1e-3 of the longest), and the microplastic return must have converged. True when
-        some point was given more substeps."""
-        mat = self.pb.material
+        """The acceptance of JMPS Section 8.4: the step is integrated again with twice the substeps at
+        every point, and the two must agree within substep_tolerance in each mechanism's loss, the
+        stored energy, the three entropies (s_c and s_k carry Phi_c and Phi_k) and every internal
+        variable. Each difference is measured against the point's own change over the step plus a
+        hundredth of the largest change of that quantity any point has had in a step so far, so
+        that a point where almost nothing happens cannot demand substeps. The work defect of Eq.
+        (64) is recorded, not used: it cannot by itself show that the path was followed.
+        True when some point was given more substeps."""
         n = self.substeps
-        _, state1, loss1 = trial[3], trial[3], trial[4]
-        _, state2, loss2, _ = mat.integrate(self.state, self._path, dt, 2 * n)
-        tol = self.s.get("substep_tolerance", 1e-3)
-        q1, q2 = (sum(L[k] for k in LOSSES) for L in (loss1, loss2))
-        worst = np.abs(q2 - q1) / (q2 + 1e-3 * q2.max() + 1e-300)
-        change = np.abs(state2["gk"] - self.state["gk"])
-        worst = np.maximum(worst, np.abs(state2["gk"] - state1["gk"]) / (change + 1e-3 * change.max() + 1e-15))
-        travel = loss2["travel"]
-        scale = travel + 1e-3 * travel.max() + 1e-300
-        for key in ("xi", "zeta", "pbar"):
-            if state2[key].size:
-                diff = np.linalg.norm((state2[key] - state1[key]).reshape(len(n), -1, 6), axis=2).max(axis=1)
-                worst = np.maximum(worst, diff / scale)
+        tol = self.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
+        limit = self.s.get("max_substeps", MAX_SUBSTEPS)
+        state1, loss1, stored1 = trial[3], trial[4], trial[5]
+        _, state2, loss2, stored2 = self.pb.material.integrate(self.state, self._path, dt, 2 * n)
+        seen = dict(self._largest)
+
+        def against(key, change, floor=0.0):
+            seen[key] = max(seen.get(key, 0.0), float(change.max(initial=0.0)))
+            return change + 1e-2 * seen[key] + floor + 1e-300
+
+        worst = np.zeros(len(n))
+        total = sum(loss2[k] for k in LOSSES)
+        whole = against("loss", total)
+        for k in LOSSES:
+            if loss2[k].any() or loss1[k].any():
+                worst = np.maximum(worst, np.abs(loss2[k] - loss1[k]) / against(k, loss2[k], 1e-2 * whole))
+        worst = np.maximum(worst, np.abs(stored2 - stored1) / (whole + 1e-3 * np.abs(stored2)))
+        base = {"sphys": self.state["sphys"], "sc": self.state["sc"], "sk": self.state["sk"]}
+        for k, extra in (("sphys", self._fourier[0]), ("sc", self._fourier[1]), ("sk", 0.0)):  # less the Fourier part
+            change = state2[k] - base[k]
+            worst = np.maximum(worst, np.abs(change - (state1[k] - base[k] - extra)) / against(k, np.abs(change)))
+        travel = against("travel", loss2["travel"])
+        for k in ("xi", "zeta", "pbar"):
+            if state2[k].size:
+                apart = np.linalg.norm((state2[k] - state1[k]).reshape(len(n), -1, 6), axis=2).max(axis=1)
+                worst = np.maximum(worst, apart / travel)
         bad = worst > tol
-        unconverged = loss1.get("unconverged", np.zeros(len(n))) > 0
-        bad |= unconverged
-        limit = self.s.get("max_substeps", 64)
         more = bad & (n < limit)
-        stuck = bad & ~more
-        if np.any(stuck & unconverged):
-            raise SolverError("the microplastic return did not converge at the finest substep; try a smaller "
-                              "time step")
-        if np.any(stuck):
-            self.unresolved = max(self.unresolved, float(worst[stuck].max()))
-        self.substeps = np.where(more, 2 * n, n)
-        self.substep_check = {"substeps_max": int(self.substeps.max()),
-                              "substeps_refined": int((self.substeps > 1).sum()),
-                              "substep_disagreement": float(worst[~more].max() / tol) if np.any(~more) else 0.0}
-        return bool(np.any(more))
+        self.substep_check = {"substeps_max": int(n.max()), "substeps_refined": int((n > 1).sum()),
+                              "substep_disagreement": float(worst.max())}
+        if np.any(more):  # the error falls at least in proportion to 1/n: go straight to what that asks for
+            factor = 2 ** np.ceil(np.log2(np.clip(worst / tol, 2, 8)))
+            self.substeps = np.where(more, np.minimum(limit, n * factor), n).astype(int)
+            return True
+        self._largest = seen
+        if np.any(bad):
+            self.unresolved = max(self.unresolved, float(worst[bad].max()))
+            self.unresolved_points = max(self.unresolved_points, int(bad.sum()))
+        self.substeps = np.where(worst < 0.2 * tol, np.maximum(1, n // 2), n)  # for the next step
+        return False
 
     # ------------------------------------------------------------------ linear algebra
 
@@ -2069,8 +2106,10 @@ class Run:
                                 rate if v is not None else None, self.uq, self.uq_trial,
                                 th.alpha_T if th else 0.0, th.T0 if th else 0.0, still)
         stress, state, losses, stored = mat.integrate(self.state, self._path, dt, self.substeps)
+        self._fourier = (0.0, 0.0)  # Fourier entropy of the step in the physical record and in s_c
         if self.thermal is not None:  # the Fourier entropy of the trial temperatures, spec Eq. (11)
             ds = self.thermal.conduction_entropy(self.u, self.u_trial, dt)
+            self._fourier = (ds, ds)
             state = {**state, "sc": state["sc"] + ds, "sphys": state["sphys"] + ds,
                      "gc": state["gc"] * np.exp(-mat.p.alpha * ds)}
         return eps, rate, stress, state, losses, stored, model.internal_force(stress)
@@ -2698,17 +2737,20 @@ def summary(config, problem, run):
               f"{last['material_work_defect']:.3e} J"]
     refined = [r["substeps_max"] for r in h if "substeps_max" in r]
     if refined:
-        tol = run.s.get("substep_tolerance", 1e-3)
-        line = (f"  material substeps: up to {max(refined)} in a step at a point; at every point the loss, gk and "
-                f"internal variables agree with twice the substeps within {tol:.0e}")
+        tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
+        line = (f"  material substeps: up to {max(refined)} in a step at a point; at every point each mechanism's "
+                f"loss, the stored energy, the three entropies and the internal variables agree with twice the "
+                f"substeps within {tol:.0e}")
         if run.unresolved:
-            line += (f", except where the limit of {run.s.get('max_substeps', 64)} was reached (largest "
-                     f"disagreement {run.unresolved:.2e}: use a smaller time step)")
+            line += (f" - WARNING: except at up to {run.unresolved_points} points, where the limit of "
+                     f"{run.s.get('max_substeps', MAX_SUBSTEPS)} substeps was reached with a disagreement of up to "
+                     f"{run.unresolved:.2e}; use a smaller time step")
         lines.append(line)
     checks = [r["yield_check"] for r in h if "yield_check" in r]
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
-                  "(at most 1: every point admissible)"]
+                  "with f at the end of the step (the return holds f at its value at the start of a substep, JMPS "
+                  "Section 8.2: above 1 by that lag, which shrinks with the substeps)"]
     checks = [r["pinning_check"] for r in h if "pinning_check" in r]
     if checks:
         lines += [f"  pinning: largest end-of-step |2 G (e - zeta)| / r(gk) of a branch inside its ball "

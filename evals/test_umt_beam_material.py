@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from umt_beam import (Microplastic, Pinning, Relaxation, SteelParameters, SteelPoint,
+from umt_beam import (LOSSES, Microplastic, Pinning, Relaxation, SteelParameters, SteelPoint, StrainPath,
                       benchmark_parameters, deviator, mandel_strain)
 
 OFF = Microplastic(enabled=False)
@@ -17,13 +17,13 @@ def shear(gamma, count=1):
     return eps
 
 
-def run(point, path, dt, mean_rate=False):
+def run(point, path, dt):
     """Drive one point along engineering strains path (n, 6); return stresses, energies, states."""
     state = point.initial_state(1)
     stresses, totals, stored = [], {}, []
     for a, b in zip(path[:-1], path[1:]):
         rate = (b - a) / dt
-        s, state, losses, psi = point.update(state, a[None], b[None], rate[None], dt, mean_rate)
+        s, state, losses, psi = point.update(state, a[None], b[None], rate[None], dt)
         stresses.append(s[0])
         stored.append(psi[0])
         for k, v in losses.items():
@@ -232,23 +232,58 @@ def test_very_slow_relaxation_keeps_its_heat():
     assert math.isclose(state["xi"][0, 0, 5], v * dt ** 2 / (2 * tau), rel_tol=1e-6)
 
 
-def test_microplastic_return_is_admissible_when_phi_k_moves_a_lot_in_one_step():
-    """A strong structural reaction moves Phi_k, hence the active fraction f, within the step: the
-    return at the start-of-step f left the driving force at 2.15 times the yield threshold here
-    (1.89 in the review's own case)."""
+def test_substeps_bring_the_microplastic_return_to_the_end_of_step_yield_surface():
+    """A strong structural reaction moves Phi_k, hence the active fraction f, within the step. The
+    return holds f at its value at the start of a substep (JMPS Section 8.2), so it leaves the
+    driving force above the yield threshold by that lag, which shrinks with the substeps."""
     p = SteelParameters(micro=Microplastic(True, 155e6, 1e9, 0.10, 0.20, "seeded"), reaction_power=3.4e9)
     point = SteelPoint(p)
-    dt = 0.1
-    eps = shear(3e-3)
-    s, state, losses, _ = point.update(point.initial_state(1), shear(0), eps, eps / dt, dt)
-    assert state["gk"][0] < 0.5  # Phi_k above one half after a single step
-    f1 = p.active_fraction(1 - state["gk"])[0]
-    e = deviator(mandel_strain(eps))
-    X = 2 * p.mu0 * e - (p.h_acc(f1) + 1e9) / f1 * state["pbar"]
-    assert math.isclose(np.linalg.norm(X), math.sqrt(2 / 3) * 155e6, rel_tol=1e-9)
-    assert math.isclose(losses["yield_ratio"][0], 1.0, rel_tol=1e-9)
-    # the friction and the reaction both reach the stiffness history, Eq. (63)
-    assert losses["microplastic"][0] > 0
+    path = StrainPath(shear(0), shear(3e-3), 0.1)
+    excess = []
+    for n in (1, 64, 128, 256):
+        _, state, losses, _ = point.integrate(point.initial_state(1), path, 0.1, np.array([n]))
+        f1 = p.active_fraction(1 - state["gk"])[0]
+        X = 2 * p.mu0 * deviator(mandel_strain(shear(3e-3))) - (p.h_acc(f1) + 1e9) / f1 * state["pbar"]
+        excess.append(np.linalg.norm(X) / (math.sqrt(2 / 3) * 155e6) - 1)
+    assert excess[0] > 0.8  # one substep: far above
+    assert 0 < excess[3] < 0.01
+    assert 1.8 < excess[1] / excess[2] < 2.2 and 1.8 < excess[2] / excess[3] < 2.2  # first order
+
+
+def test_the_manuscripts_substep_table_is_reproduced():
+    """JMPS Table 4, the microplastic branch alone: the summed absolute work defect and the loss,
+    J/m^3, for a ramp to (1.10e-3, -3.3e-4, -3.3e-4), to every printed digit."""
+    point = SteelPoint(SteelParameters(micro=Microplastic(True, 155e6, 1e9, 0.1, 0.2)))
+    path = StrainPath(np.zeros((1, 6)), np.array([[1.10e-3, -3.3e-4, -3.3e-4, 0, 0, 0]]), 1.0)
+    for n, defect, loss in ((1, 839.991656, 1679.847072), (8, 14.589515, 1680.142929), (32, 0.977471, 1680.158908),
+                            (128, 0.036808, 1680.161923), (256, 0.014336, 1680.162374)):
+        _, _, losses, _ = point.integrate(point.initial_state(1), path, 1.0, np.array([n]))
+        assert abs(losses["defect_abs"][0] - defect) < 1e-6
+        assert abs(sum(losses[k][0] for k in LOSSES) - loss) < 1e-6
+
+
+def test_the_release_force_is_the_derivative_of_the_stored_energy():
+    """JMPS Eq. (24): Yk = Psi0 - gk (d Psi0 / d f) f'(Phi_k) is -d(gk Psi0)/d Phi_k at fixed strain
+    and microscopic variables, through f as well, and the release energy a step reports tends to
+    the integral of Yk over Phi_k."""
+    p = SteelParameters(micro=Microplastic(True, 155e6, 1e9, 0.1, 0.2), reaction_power=1e7)
+    point = SteelPoint(p)
+    eps, dt = shear(3e-3), 0.1
+    path = StrainPath(shear(0), eps, dt)
+    _, state, _, _ = point.integrate(point.initial_state(1), path, dt, np.array([64]))
+    e, z = mandel_strain(eps), (state["xi"], state["zeta"], state["pbar"])
+    psi0 = lambda f: point._free_energy(e, *z, f)[0]
+    stored = lambda phi: (1 - phi) * psi0(p.active_fraction(np.array([phi])))
+    phi, h = float(1 - state["gk"][0]), 1e-5
+    f, hf = p.active_fraction(np.array([phi])), 1e-5
+    slope = float(p.active_fraction(np.array([phi + h]))[0] - p.active_fraction(np.array([phi - h]))[0]) / (2 * h)
+    force = psi0(f) - (1 - phi) * (psi0(f + hf) - psi0(f - hf)) / (2 * hf) * slope
+    assert math.isclose(force, -(stored(phi + h) - stored(phi - h)) / (2 * h), rel_tol=1e-6)
+    assert force > psi0(f)  # the accommodation stiffness falls as f grows: more energy is released
+    # held there, only the reaction moves Phi_k: the release against Yk at the middle of the change
+    _, after, losses, _ = point.update(state, eps, eps, 0 * eps, 1e-4)
+    change = float(state["gk"][0] - after["gk"][0])
+    assert change > 0 and math.isclose(losses["release"][0], force * change, rel_tol=0.02)
 
 
 def test_a_rate_reversal_within_a_step_still_heats():
@@ -259,14 +294,12 @@ def test_a_rate_reversal_within_a_step_still_heats():
     state = point.initial_state(1)
     state["rate"] = deviator(mandel_strain(shear(1e-3)))
     eps = shear(2e-4)
-    _, new, losses, _ = point.update(state, eps, eps, shear(-1e-3), 0.1, True, "linear")
+    _, new, losses, _ = point.update(state, eps, eps, shear(-1e-3), 0.1, "linear")
     assert math.isclose(losses["lattice"][0], 100 / 3, rel_tol=1e-12)  # 33.3333 J/m^3
-    assert math.isclose(losses["viscous_excess"][0], 100 / 3, rel_tol=1e-12)  # all of it beyond the work
     assert math.isclose(new["sc"][0] - state["sc"][0], 1.4245014245e-5, rel_tol=1e-9)  # J/(kg K)
     # a constant rate path (a static step) heats as its own work
     _, _, losses, _ = point.update(state, eps, eps, shear(-1e-3), 0.1)
     assert math.isclose(losses["lattice"][0], 1e9 * 0.1 * 1e-6, rel_tol=1e-12)
-    assert losses["viscous_excess"][0] == 0
 
 
 def test_a_temperature_at_each_point_matches_runs_at_each_uniform_temperature():
@@ -283,3 +316,50 @@ def test_a_temperature_at_each_point_matches_runs_at_each_uniform_temperature():
         assert np.isclose(state["sc"][i], state1["sc"][0], rtol=1e-13)
         assert np.isclose(losses["relaxation"][i], losses1["relaxation"][0], rtol=1e-13)
     assert losses["relaxation"][1] != losses["relaxation"][0]
+
+
+def test_a_reversing_nonproportional_path_converges_under_substeps():
+    """Axial stretch out and back with shear a quarter period behind, microplastic flow moving
+    Phi_k, pinning and relaxation together: every loss, the stored energy, the three entropies,
+    both indices and the internal variables settle as the substeps double."""
+    p = benchmark_parameters()
+    p.micro = Microplastic(True, 155e6, 1e9, 0.10, 0.20, "seeded")
+    p.reaction_power = 2e7
+    point = SteelPoint(p)
+    corners = [np.array([[1.5e-3 * math.sin(a), -4.5e-4 * math.sin(a), -4.5e-4 * math.sin(a), 0, 0, 2e-3 * (1 - math.cos(a))]])
+               for a in np.linspace(0, 2 * math.pi, 13)]
+
+    def walk(n):
+        state, totals = point.initial_state(1), {}
+        for a, b in zip(corners[:-1], corners[1:]):
+            _, state, losses, stored = point.integrate(state, StrainPath(a, b, 0.01), 0.01, np.array([n]))
+            for k in LOSSES:
+                totals[k] = totals.get(k, 0.0) + losses[k][0]
+        return np.array([*(totals[k] for k in LOSSES if totals[k]), stored[0], state["sphys"][0], state["sc"][0],
+                         state["sk"][0], 1 - state["gc"][0], 1 - state["gk"][0], *(np.linalg.norm(state[k]) for k in ("xi", "zeta", "pbar"))])
+
+    exact = walk(1024)
+    errors = [np.abs(walk(n) / exact - 1).max() for n in (8, 32, 128)]
+    assert errors[0] > 2.5 * errors[1] and errors[1] > 2.5 * errors[2] and errors[2] < 5e-3, errors
+
+
+def test_the_saturated_pinning_update_is_the_constrained_minimum():
+    """Eq. (60) on the ball |z| = Z: no point of the ball near the returned one, and not the
+    bisection on the bound's multiplier either, gives a smaller G|e - z|^2 + r|z - zeta_n|."""
+    from umt_beam import _ball_by_bisection
+    rng = np.random.default_rng(3)
+    P, Z, G, r = 4000, 2e-5, 1.4e9, 2000.0
+    zn = rng.normal(size=(P, 6))
+    zn *= (Z * np.minimum(1, rng.uniform(0, 1.3, P)) / np.linalg.norm(zn, axis=1))[:, None]
+    e = rng.normal(size=(P, 6))
+    e *= (10 ** rng.uniform(-4.5, -2, P) / np.linalg.norm(e, axis=1))[:, None]
+    z = SteelPoint(SteelParameters())._pinning(e, zn, G, r, Z)
+    cost = lambda x: G * ((e - x) ** 2).sum(axis=1) + r * np.linalg.norm(x - zn, axis=1)
+    over = np.linalg.norm(z, axis=1) > Z * (1 - 1e-9)
+    assert over.mean() > 0.9 and np.linalg.norm(z, axis=1).max() <= Z * (1 + 1e-12)
+    other = _ball_by_bisection(e[over], zn[over], np.full(over.sum(), r / (2 * G)), Z)
+    assert np.abs(z[over] - other).max() < 1e-9 * Z
+    for _ in range(5):
+        near = z + 1e-3 * Z * rng.normal(size=z.shape)
+        near *= np.minimum(1, Z / np.linalg.norm(near, axis=1))[:, None]
+        assert np.all(cost(z) <= cost(near) * (1 + 1e-12))
