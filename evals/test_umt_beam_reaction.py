@@ -108,3 +108,21 @@ def test_a_reaction_rules_out_the_vibration_attribution():
     pb = Problem(mesh, p, [{"x": 0.0, "type": "fixed"}], [], {"surfaces": "insulated", "fourier_to_phi_c": "vibration"})
     run = solve(pb, {"type": "dynamic", "dt": 1e-4, "steps": 2})
     assert run.attribution == "unresolved" and "independent heat source" in run.attribution_why
+
+
+def test_the_results_say_what_is_not_implemented_and_what_phi_c_leaves_out():
+    """Beside Phi_c stands how the Fourier entropy was treated; every summary names the vacancy
+    mechanisms as absent, and a prescribed reaction power as prescribed."""
+    mesh = extrude(section.rectangle(0.02, 0.02, 0.02), stations(0.1, 2))
+    load = [{"kind": "point", "x": 0.1, "force": [0, -200.0, 0], "time": {"type": "constant"}}]
+    for option, power, beside in (("unresolved", 1e5, "whose origin is unresolved"),
+                                  ("vibration", 0.0, "DECLARED vibration-generated")):
+        p = SteelParameters(micro=OFF, thermal=Thermal(True), reaction_power=power)
+        pb = Problem(mesh, p, [{"x": 0.0, "type": "fixed"}], load, {"surfaces": "insulated", "fourier_to_phi_c": option})
+        analysis = {"type": "dynamic", "dt": 1e-4, "steps": 4}
+        text = section.summary({"geometry": {"length": 0.1}, "analysis": analysis}, pb, solve(pb, analysis))
+        (line,) = [x for x in text.split("\n") if x.startswith("  Phi_c: largest")]
+        assert beside in line
+        assert "Not implemented in this beam solver" in text and "vacancy reaction and vacancy diffusion" in text
+        assert ("PRESCRIBED" in text) is (power > 0)
+        assert ("LIMITATION" in text) is (option == "vibration")
