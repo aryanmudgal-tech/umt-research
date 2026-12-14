@@ -1,0 +1,133 @@
+# Equation-to-code traceability of `umt_beam.py`
+
+Compared with the two documents of 14 December 2026's review packet:
+
+| Document | File | SHA-256 |
+|---|---|---|
+| JMPS manuscript, 10 December 2026 | `JMPS_TFE_Eq27_Revision.tex` | `4a701f869e1f40a474b97bf30f4ce9ce69f63143ba5fe124fc2755f19633c3a7` |
+| UMT FE Final Specification, 4 December 2026 | `UMT_FE_Final_Specification.tex` | `b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916` |
+
+**Status of each equation**
+
+- **Implemented**: the program solves or evaluates the equation as printed.
+- **Reduced surrogate**: the program has a simplified law in place of the resolved physics, with coefficients the user enters. The manuscript says the same of these.
+- **Externally supplied**: the value is an input; the program does not compute it.
+- **Not implemented**: absent. The program prints the absent mechanisms with every result.
+- **Context**: a definition, a cited result or an identity that gives the program nothing to compute.
+
+Functions are in `umt_beam.py`; tests are in `evals/test_umt_beam_*.py`. Every equation number of both documents appears once, and a test checks that every function and test named here exists. "Implemented" refers to the equations. It does not say that the parameters describe a real A36 steel.
+
+## A. JMPS manuscript
+
+### Sections 1-3: the UMT laws and the entropy balance
+
+| Eq. | Content | Status | Code | Test |
+|---|---|---|---|---|
+| 1 | Entropy production of Lu and Hanagud | Context | | |
+| 2 | Second law, (1 - Φc) F dt = m dv | Implemented for loads declared as a reference impulse; a physical load is applied as it is | `LoadSet.vector`, `LoadSet.at` | `test_reference_impulse_is_transmitted_through_gc` |
+| 3 | Third law, recoverable force of a spring | Implemented in its continuum form, Eq. 20 | `SteelPoint.update` | `test_elastic_stress_and_tangent` |
+| 4 | Φa = 1 - exp(-Ms sa / R) | Implemented | `SteelPoint.initial_state`, `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+| 5 | Local entropy balance | Implemented, checked for the whole body | `Run._record` | `test_the_first_law_and_the_entropy_balance_close_over_oscillatory_bending` |
+| 6 | Local first law with p_chem and p_em | Implemented for the whole body with p_chem = G χ̇; p_em is not implemented | `Run._record` | `test_reaction_load_flow_and_heat_close_one_ledger` |
+| 7 | Dissipation inequality | Implemented: each source is nonnegative by its own law | `SteelPoint.update`, `ThermalField.conduction_entropy` | `test_a_rate_reversal_within_a_step_still_heats` |
+| 8 | Σphys, all sources | Implemented | `SteelPoint.update`, `Run._trial` | `test_the_first_law_and_the_entropy_balance_close_over_oscillatory_bending` |
+| 9 | Σphys written out branch by branch | Implemented | `SteelPoint.update` | `test_a_reversing_nonproportional_path_converges_under_substeps` |
+| 10 | Histories sc, sk and the rates of Φc, Φk | Implemented; I_vib is declared by the user (see Eq. 41) | `SteelPoint.update`, `Run._attribute` | `test_microplastic_return_lands_on_the_yield_surface_and_drives_both_indices` |
+| 11 | Impulse P = ∫(1 - Φc) p dV | Implemented as an audit of every dynamic step | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
+| 12-13 | Partial and total derivative of P | Implemented as an audit of every dynamic step | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
+
+### Section 4: potential, accommodation, storage and release
+
+| Eq. | Content | Status | Code | Test |
+|---|---|---|---|---|
+| 14 | Deviatoric and volumetric mechanical strain, K0, μ0 | Implemented | `Run._mech`, `deviator`, `SteelParameters.mu0` | `test_elastic_stress_and_tangent`, `test_a_bar_pulled_fast_cools_by_the_kelvin_amount` |
+| 15 | Modulus partition, μb > 0 | Implemented | `SteelParameters.mu_b`, `SteelParameters.validate` | `test_inadmissible_parameters_are_refused` |
+| 16 | Active fraction f(Φk), fixed or seeded | Implemented; the seeded form is the manuscript's hypothesis | `SteelParameters.active_fraction` | `test_seeded_activation_releases_stored_energy` |
+| 17 | Accommodation b, H_acc, σμ | Reduced surrogate (Kröner-Eshelby type) | `SteelParameters.eshelby`, `SteelParameters.h_acc` | `test_microplastic_return_lands_on_the_yield_surface_and_drives_both_indices` |
+| 18 | p̄ = f p | Implemented | `SteelPoint.update` | `test_microplastic_return_lands_on_the_yield_surface_and_drives_both_indices` |
+| 19 | Stored energy Ψ0 | Implemented | `SteelPoint._free_energy` | `test_the_release_force_is_the_derivative_of_the_stored_energy` |
+| 20 | Recoverable stress; gk on every branch, gc on none | Implemented | `SteelPoint.update` | `test_impulse_index_changes_no_stress` |
+| 21 | Driving stress X_inc and its bound | Implemented | `SteelPoint.update` | `test_substeps_bring_the_microplastic_return_to_the_end_of_step_yield_surface` |
+| 22 | Positivity bound | Implemented; inadmissible input is refused | `SteelParameters.validate` | `test_inadmissible_parameters_are_refused` |
+| 23-24 | ∂Ψ0/∂f and the release force Yk | Implemented | `SteelPoint.update` | `test_the_release_force_is_the_derivative_of_the_stored_energy` |
+| 25 | Microplastic dissipation | Implemented | `SteelPoint.update` | `test_the_manuscripts_substep_table_is_reproduced` |
+| 26 | Rate of Φk from Dμ + Dχ; release excluded | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+
+### Section 5: the four principal families
+
+| Eq. | Content | Status | Code | Test |
+|---|---|---|---|---|
+| 27 | Snoek kinetics, τj(T) with no gk | Reduced surrogate (one time per species), as printed. An input that asks for a gk exponent is refused | `SteelParameters.relaxation_times` | `test_relaxation_time_follows_arrhenius_and_not_the_stiffness`, `test_an_input_with_a_relaxation_exponent_is_refused_unless_it_is_zero` |
+| 28 | Snoek dissipation | Implemented for that branch | `SteelPoint.update` | `test_relaxation_hold_dissipates_the_branch_energy` |
+| 29 | Debye loss per cycle | Context (analytical); used as a test | | `test_debye_loss_per_cycle` |
+| 30-31 | Line-resolved dislocation segments | Not implemented | | |
+| 32 | Dislocation drag, one time | Reduced surrogate: a relaxation branch, coefficients externally supplied | `SteelPoint.update` | `test_relaxation_hold_dissipates_the_branch_energy` |
+| 33-34 | Breakaway and repinning | Reduced surrogate, with the optional r = r0 gk^q | `SteelPoint._pinning` | `test_pinning_slides_at_its_threshold_and_saturates`, `test_pinning_loop_area_equals_its_loss` |
+| 35-37 | Microplastic return with f_n held | Implemented | `SteelPoint.update` | `test_the_manuscripts_substep_table_is_reproduced` |
+| 38 | Magnetic wall hysteresis | Reduced surrogate: a pinning branch, coefficients externally supplied | `SteelPoint._pinning` | `test_the_saturated_pinning_update_is_the_constrained_minimum` |
+| 39 | Joule loss of the current field | Not implemented (no Maxwell equations) | | |
+| 40 | Eddy-current viscosity | Reduced surrogate; η externally supplied | `SteelPoint.update` | `test_a_rate_reversal_within_a_step_still_heats` |
+| 41 | Fourier flux and entropy production | Implemented on the solved temperature field. Its share in Φc is not computed: "unresolved" unless the user declares it vibration-generated | `ThermalField.step`, `ThermalField.conduction_entropy`, `Run._attribute` | `test_the_fourier_entropy_of_free_diffusion_converges_at_second_order`, `test_an_initial_gradient_with_vibration_on_top_stays_unresolved` |
+| 42 | Zener's reduced thermoelastic loss | Context (analytical); used as a test of the resolved field | | `test_bending_loses_zeners_thermoelastic_damping` |
+
+### Section 6: conditional mechanisms
+
+| Eq. | Content | Status | Code | Test |
+|---|---|---|---|---|
+| 43 | Snoek-Köster relaxation | Reduced surrogate: a relaxation branch with τ(T). The dependence of τSK on Φk is not implemented | `SteelParameters.relaxation_times` | `test_debye_loss_per_cycle` |
+| 44 | Dislocation kinks | Reduced surrogate: a relaxation branch | `SteelParameters.relaxation_times` | `test_relaxation_time_follows_arrhenius_and_not_the_stiffness` |
+| 45 | Grain-boundary accommodation | Reduced surrogate: a relaxation branch | `SteelPoint.update` | `test_debye_loss_per_cycle` |
+| 46 | Intercrystalline thermoelastic relaxation | Reduced surrogate: a relaxation branch. The program does not check that it is not counted twice with the solved field | `SteelPoint.update` | `test_debye_loss_per_cycle` |
+| 47 | Phonon and electron viscosity | Reduced surrogate; η externally supplied | `SteelPoint.update` | `test_kelvin_shear_rates_from_the_spec_table` |
+| 48-51 | Vacancy configurational and vibrational entropy, free energy, chemical potential | Not implemented: there is no vacancy concentration | | |
+| 52 | Vacancy creation kinetics and reservoir power | Not implemented | | |
+| 53 | Vacancy diffusion | Not implemented | | |
+| 54 | Coupled heat and vacancy flux | Not implemented (nor in the manuscript's own code) | | |
+| 55 | Structural reaction: affinity, kinetics, dissipation | Implemented. G, H and L are externally supplied constants | `Reaction.step`, `Reaction.stored` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
+| 56 | Its closed form and heat Q_r, with χ ≤ 1 | Implemented | `Reaction.step` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
+| 57 | Allocation of Qo, Qμ, Qχ, Qrelease | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+
+A separate input, the prescribed reaction power Dχ (W/m³), is **externally supplied**. It has no chemical state behind it, and the results say "PRESCRIBED" whenever it is used.
+
+### Sections 7-10
+
+| Eq. | Content | Status | Code | Test |
+|---|---|---|---|---|
+| 58 | The six terms of Lee and Basaran (2022) | Context | | |
+| 59 | Exact relaxation along a linear strain path | Implemented | `SteelPoint.update` | `test_very_slow_relaxation_keeps_its_heat` |
+| 60 | Pinning minimisation | Implemented | `SteelPoint._pinning` | `test_the_saturated_pinning_update_is_the_constrained_minimum` |
+| 61 | Exponential update of Φk | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+| 62 | Release energy at the midpoint | Implemented | `SteelPoint.update` | `test_seeded_activation_releases_stored_energy` |
+| 63 | Frozen-source substep | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+| 64 | Work defect | Implemented and reported. **Difference from Section 8.4:** substeps are accepted when successive refinements agree; the defect itself is not an acceptance test | `SteelPoint.integrate`, `Run._refine` | `test_the_manuscripts_substep_table_is_reproduced` |
+| 65-66 | Circular-rod screening and calibration | Not implemented: calibration of parameters is outside the beam solver | | |
+
+The conversions of Section 8.5 and the experiments of Sections 10 and 11 are not in the program.
+
+## B. UMT FE Final Specification
+
+| Eq. | Content | Status | Code | Test |
+|---|---|---|---|---|
+| 1-2 | m0 = gc π0 = ρ0 v and its rate | Implemented: the unknown is the physical velocity, and π0 = ρ0 v / gc is formed for the audit | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
+| 3 | Transmitted impulse of a reference channel | Implemented | `LoadSet.at` | `test_reference_impulse_is_transmitted_through_gc`, `test_reference_traction_carries_the_local_gc_inside_the_face_integral` |
+| 4-5 | Momentum balance and boundary conditions | Implemented in the weak form, Eq. 6. The supports hold displacements at zero; a moving support is not implemented | `support_dofs` | `test_physical_loads_give_the_same_motion_whatever_phi_c` |
+| 6 | Virtual work | Implemented | `Model.internal_force`, `LoadSet.vector` | `test_patch_test_reproduces_a_uniform_strain` |
+| 7 | σrev = ∂Ψ/∂ε and σtot | Implemented | `SteelPoint.update` | `test_elastic_stress_and_tangent` |
+| 8 | Lattice viscosity | Reduced surrogate; η externally supplied | `SteelPoint.update` | `test_kelvin_shear_rates_from_the_spec_table` |
+| 9 | Relaxation branch | Reduced surrogate | `SteelPoint.update` | `test_relaxation_hold_dissipates_the_branch_energy` |
+| 10 | Exponential update of both indices | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+| 11 | Sources of sc, sk and Σphys | Implemented; Σq,vib is declared by the user, as for JMPS Eq. 41 | `SteelPoint.update`, `Run._trial` | `test_conduction_without_vibration_produces_entropy_but_never_phi_c` |
+| 12 | ṁ0 with the source of Φc put in | Context: Eq. 2 with Eqs. 10-11. No separate damping force is added | | `test_physical_loads_give_the_same_motion_whatever_phi_c` |
+| 13 | Element force vectors | Implemented (hex20, 27 points) | `Model.internal_force`, `Model.section_force`, `Model.body_force` | `test_patch_test_reproduces_a_uniform_strain` |
+| 14 | ḣ + fint = fext | Implemented in the equivalent form of Eq. 15 | `Run.dynamic` | `test_impulse_audit_of_spec_eq_16` |
+| 15 | Consistent mass; M d̈ + fint = fext | Implemented | `Model.mass`, `Run.dynamic` | `test_mass_matrix_carries_the_physical_mass` |
+| 16 | Discrete impulse identity | Implemented as an audit | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
+| 17-18 | Mechanical work identity and energy balance | Implemented | `Run._record` | `test_energy_balance_of_a_released_cantilever` |
+| 19 | Change of observer | Implemented by the form of the equations, and tested | `Run.dynamic` | `test_a_moving_observer_sees_the_same_material` |
+| 20-21 | Two-node element and its fixed-strain example | Context: the program uses 20-node solids. The branch hold is tested at a point | | `test_relaxation_hold_dissipates_the_branch_energy` |
+| 22 | Impulse example: 30, 71/3 and 21 N s | Implemented; the printed numbers are reproduced | `LoadSet.at` | `test_the_specifications_impulse_example` |
+| 23 | Newmark update | Implemented | `Run.dynamic` | `test_endpoint_rate_keeps_second_order_accuracy` |
+| 24 | Residual and Newton correction | Implemented | `Run._newton` | `test_a_tiny_step_is_solved_to_its_force_tolerance` |
+| 25 | Effective tangent | Implemented as a numerical derivative, reused between iterations. The derivative of a reference load is left out of the tangent; its value is in the residual, so only the iteration count is affected | `SteelPoint.tangent`, `Model.stiffness` | `test_finite_difference_tangent_matches_the_relaxation_closed_form`, `test_reference_load_uses_the_converged_state_not_the_last_committed_one` |
+| 26 | Unsymmetric part of the tangent | Implemented: the factorisation keeps an unsymmetric matrix. The printed 4.52e-5 and ΔΦk = 1.20924e-5 are reproduced | `SteelPoint.tangent`, `Run._factor` | `test_the_specifications_unsymmetric_tangent` |
+| 27 | Heat equation | Implemented with constant ρ0 c, insulated or convecting surfaces, and the source at the step's mean T. **Not implemented:** a supplied heat ρ0 r, a prescribed surface temperature, a heat capacity that varies with the state | `ThermalField.step`, `Run._heat` | `test_the_heat_held_is_the_heat_generated_less_the_heat_given_off`, `test_the_first_law_and_the_entropy_balance_close_over_oscillatory_bending` |
