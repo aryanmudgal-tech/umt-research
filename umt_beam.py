@@ -2820,8 +2820,8 @@ class NotAccepted(SolverError):
 
 
 def vibration_frequency(run):
-    """The frequency of the monitored displacement, Hz, from its crossings of its mean: the component
-    that moves most. None with less than one full period."""
+    """The frequency of the monitored displacement, Hz, from the times it crosses the middle of its
+    range, half a period apart: the component that moves most. None with fewer than two crossings."""
     if run.monitor is None or len(run.history) < 4:
         return None
     t = np.array([r["time"] for r in run.history])
@@ -2829,7 +2829,7 @@ def vibration_frequency(run):
     u = u[:, np.argmax(np.ptp(u, axis=0))]
     u = u - 0.5 * (u.max() + u.min())
     k = np.flatnonzero(u[:-1] * u[1:] < 0)
-    if len(k) < 3:
+    if len(k) < 2:
         return None
     zeros = t[k] - u[k] * (t[k + 1] - t[k]) / (u[k + 1] - u[k])
     return float((len(zeros) - 1) / (2 * (zeros[-1] - zeros[0])))

@@ -4,6 +4,7 @@ strict run studies, and that it fails when a check does."""
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,13 @@ def test_a_preparation_that_was_not_checked_or_did_not_converge_cannot_be_accept
         (check,) = [x for x in run.acceptance["checks"] if x["check"].startswith("preparation")]
         assert check["passed"] is passed
         assert run.acceptance["status"] == ("NOT ACCEPTED" if passed is False else "NOT ASSESSED")
+
+
+def test_the_vibration_frequency_is_read_from_the_monitored_motion():
+    class Run:
+        monitor = 0
+        history = [{"time": t, "ux": 0.0, "uy": 2e-3 * math.cos(2 * math.pi * 50 * t) - 1e-3, "uz": 0.0}
+                   for t in [i * 1e-4 for i in range(251)]]
+    assert umt_beam.vibration_frequency(Run) == pytest.approx(50, rel=1e-4)
+    Run.history = Run.history[:80]  # 8 ms of a 20 ms period: one crossing
+    assert umt_beam.vibration_frequency(Run) is None
