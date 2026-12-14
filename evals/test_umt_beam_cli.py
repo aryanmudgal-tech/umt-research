@@ -208,3 +208,23 @@ def test_the_temperature_field_is_a_switch_in_the_table_and_asks_for_its_surface
     # the rows for its values appear only once it is on
     shown = [line for line in console.lines if "thermal expansion" in line and line.split()[0].isdigit()]
     assert shown and all("1.15e-05" in line for line in shown)
+
+
+def test_the_structural_reaction_is_a_switch_that_asks_for_its_four_values(tmp_path):
+    def row(console):
+        return next(line.split()[0] for line in reversed(console.lines)
+                    if "Structural reaction with its own" in line and line.split()[0].isdigit())
+    console = Console([
+        ("Numbers of the values to change", [row, ""]),
+        ("Structural reaction with its own chemical energy", "y"),
+        ("Driving force G", "2e6"),
+        ("Curvature H", "1e6"),
+        ("Kinetic coefficient L", "3e-7"),
+        ("Initial progress", "0.1"),
+        ("Run the analysis now", "n"),
+    ])
+    assert main(["--output", str(tmp_path)], ask=console.ask, say=console.say) == 0
+    config = json.loads((tmp_path / "inputs.json").read_text())
+    assert config["material"]["reaction"] == {"enabled": True, "driving_force": 2e6, "curvature": 1e6,
+                                              "mobility": 3e-7, "progress0": 0.1}
+    assert parameters(config["material"]).reaction.mobility == 3e-7

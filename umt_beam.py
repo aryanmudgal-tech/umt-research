@@ -644,6 +644,34 @@ class Thermal:
 
 
 @dataclass
+class Reaction:
+    """The structural reaction of manuscript Section 6.8: a progress variable chi from 0 to 1 with the
+    stored chemical energy psi_r = H chi^2 / 2, driven by an external driving force G. The affinity
+    is A = G - H chi, the kinetics chi' = L <A>+, forward only, Eq. (55). The reservoir supplies
+    G chi'; H chi chi' of it is stored and the rest, A chi', is dissipated. The quadratic energy and
+    the constant L are the manuscript's simplified model, and the values here are illustrative,
+    not data for A36. psi_r does not depend on the temperature: no latent heat is represented."""
+    enabled: bool = False
+    driving_force: float = 1e5  # G, J/m^3
+    curvature: float = 1e5  # H, J/m^3
+    mobility: float = 1e-5  # L, m^3/(J s)
+    progress0: float = 0.0  # chi at the start
+
+    def step(self, chi, dt):
+        """(chi after dt, heat Q_r, work of the reservoir), J/m^3, Eq. (56) in a form that also holds
+        for H = 0, stopped at chi = 1."""
+        x = self.mobility * self.curvature * dt
+        share = -math.expm1(-x) / x if x > 0 else 1.0
+        affinity = np.maximum(self.driving_force - self.curvature * chi, 0.0)
+        after = np.minimum(chi + affinity * self.mobility * dt * share, 1.0)
+        change = after - chi
+        return after, change * (self.driving_force - 0.5 * self.curvature * (chi + after)), self.driving_force * change
+
+    def stored(self, chi):
+        return 0.5 * self.curvature * chi ** 2
+
+
+@dataclass
 class SteelParameters:
     E0: float = 200e9
     nu: float = 0.30
@@ -656,7 +684,8 @@ class SteelParameters:
     micro: Microplastic = field(default_factory=Microplastic)
     eta_lattice: float = 0.0  # Pa s, Eq. (47)
     eta_eddy: float = 0.0  # Pa s, Eq. (40)
-    reaction_power: float = 0.0  # D_chi, W/m^3, structural reaction power
+    reaction_power: float = 0.0  # D_chi, W/m^3, prescribed: a source from outside with no state behind it
+    reaction: Reaction = field(default_factory=Reaction)
     thermal: Thermal = field(default_factory=Thermal)
     phi_c0: float = 0.0  # initial impulse index
     phi_k0: float = 0.0  # initial stiffness index
@@ -726,6 +755,10 @@ class SteelParameters:
             if not (b.strength > 0 and b.threshold >= 0 and b.saturation > 0):
                 problems.append(f"pinning branch {b.name}: strength and saturation must be positive, "
                                 "the threshold not negative")
+        r = self.reaction
+        if r.enabled and not (r.curvature >= 0 and r.mobility >= 0 and 0 <= r.progress0 <= 1):
+            problems.append("structural reaction: the curvature H and the mobility L cannot be negative, and the "
+                            "initial progress lies between 0 and 1")
         th = self.thermal
         if th.enabled and not (th.specific_heat > 0 and th.conductivity >= 0 and th.expansion >= 0):
             problems.append("temperature field: the specific heat must be positive, the conductivity and the "
@@ -829,6 +862,7 @@ class SteelPoint:
             "sc": np.full(count, -math.log(gc) / p.alpha),
             "sk": np.full(count, -math.log(gk) / p.alpha),
             "sphys": np.zeros(count),
+            "chi": np.full(count, p.reaction.progress0 if p.reaction.enabled else 0.0),  # reaction progress
         }
 
     # ------------------------------------------------------------------ pieces of the update
@@ -939,8 +973,18 @@ class SteelPoint:
             zeta1[:, l] = self._pinning(e1, state["zeta"][:, l], b.strength, r, b.saturation)
             losses["pinning"] += gk_n * r * _norm(zeta1[:, l] - state["zeta"][:, l])
 
+        # structural reaction, Eqs. (55)-(56), and a prescribed power: the heat Q_chi and the work of
+        # the external reservoir, which is that heat plus the chemical energy stored
+        chi1, q_chi = state["chi"], np.full(P, p.reaction_power * dt)
+        losses["chemical_work"] = q_chi
+        if p.reaction.enabled:
+            chi1, q_r, work_r = p.reaction.step(state["chi"], dt)
+            losses["chemical_work"] = q_chi + work_r
+            q_chi = q_chi + q_r
+        losses["reaction"] = q_chi
+
         # stiffness index from the frozen-source substep, Eq. (63), for a microplastic heat q (P,)
-        bchi = p.alpha * p.reaction_power * dt / rhoT
+        bchi = p.alpha * q_chi / rhoT
         h = np.where(bchi > 0, -np.expm1(-bchi) / np.where(bchi > 0, bchi, 1.0), 1.0)
 
         def stiffness_index(q):
@@ -965,7 +1009,6 @@ class SteelPoint:
         gk1, log_term = stiffness_index(q_mu0)
         dsk = (bchi + log_term) / p.alpha
         losses["microplastic"] = rhoT / p.alpha * log_term
-        q_chi = p.reaction_power * dt
 
         # viscous branches with the supplied rate, Eqs. (40) and (47). Their heat is the positive
         # power 2 gk eta |e'|^2 integrated along the step's declared rate path; a rate that reverses
@@ -1028,7 +1071,7 @@ class SteelPoint:
         losses["defect"] = losses["work"] - (stored - stored_n) - sum(losses[k] for k in LOSSES)
         dsphys = (q_o + losses["microplastic"] + q_chi + losses["release"]) / rhoT
         new = {
-            "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1,
+            "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1, "chi": chi1,
             "gc": gc1, "gk": gk1,
             "sc": state["sc"] + dsc,  # J/(kg K)
             "sk": state["sk"] + dsk,
@@ -1485,7 +1528,7 @@ class Model:
 #   int w rho0 c T' dV0 + int grad w . k_h grad T dV0
 #     = int w [H_irr + T (d_T sigma_rev) : eps' + T Psi_TZ . Z'] dV0 - int w q_n dA0.
 # H_irr is every mechanical loss of the step (relaxation, pinning, microplastic, lattice, eddy
-# and stiffness release; the structural reaction power is externally driven and heats nothing
+# and stiffness release, and the heat Q_chi of the structural reaction (manuscript Eq. 57)
 # here). With the thermal strain alpha_T (T - T0) I of manuscript Eq. (14) the reversible
 # source is -3 alpha_T gk K0 T0 tr eps' + 3 T0 K0 alpha_T theta Phi_k', linearised about T0 as
 # the spec says. rho0 c is the fixed-strain heat capacity, entered as the total, so no
@@ -2004,7 +2047,8 @@ class Run:
         self.caloric = 0.0  # int 9 alpha_T^2 gk K0 T dT dV: the constant-stress part of the heat content
         self.state_entropy = 0.0  # change of the body's entropy
         self.entropy_out = 0.0  # entropy given to the surroundings with the heat, int int h (T - T0) / T dA dt
-        self.entropy_reaction = 0.0  # entropy of the reaction power, which heats nothing here
+        self.reaction_heat = self.chemical_work = 0.0  # Q_chi, and what the external reservoir supplied
+        self._chemical0 = None  # the chemical energy stored when the record starts
         self._coupling0 = self._sphys0 = None
         self.exchange = 0.0  # mechanical energy turned into heat through the thermal strain
         self.conduction = 0.0  # int int k_h |grad T|^2 / T dV dt: the conduction loss
@@ -2048,7 +2092,7 @@ class Run:
         theta = 0.5 * (self._mech(eps_n, self.uq)[:, :3].sum(axis=1) + self._mech(eps, self.uq_trial)[:, :3].sum(axis=1))
         reversible = 3 * th.alpha_T * K0 * (th.T0 + 0.5 * (self.uq + self.uq_trial)) * (
             -0.5 * (gk0 + gk1) * (eps[:, :3].sum(axis=1) - eps_n[:, :3].sum(axis=1)) + theta * (gk0 - gk1))
-        return sum(losses[k] for k in LOSSES) + reversible
+        return sum(losses[k] for k in LOSSES) + losses["reaction"] + reversible
 
     def _coupled(self, solve, d0, eps_n, dt):
         """The step's displacement from solve(d0) -> (d, packed). With the temperature field on, the
@@ -2272,6 +2316,8 @@ class Run:
                                     self._mech(eps, self.uq_trial) - self._mech(self.eps, self.uq))
         self.beyond += model.volume_integral(losses["work"] - step_work)
         self.material_defect += model.volume_integral(losses["defect_abs"])
+        self.reaction_heat += model.volume_integral(losses["reaction"])
+        self.chemical_work += model.volume_integral(losses["chemical_work"])
         if "yield_ratio" in losses:
             self.yield_check = float(losses["yield_ratio"].max())
         if "pinning_ratio" in losses:
@@ -2292,7 +2338,6 @@ class Run:
                 p.rho0 * p.thermal.specific_heat * np.log1p(du / (th.T0 + self.uq)) + swell
                 + 3 * th.alpha_T * p.K0 * (state["gk"] * theta1 - self.state["gk"] * theta0))
             self.entropy_out += th.entropy_to_surroundings(self.u, self.u_trial, dt)
-            self.entropy_reaction += model.volume_integral(p.reaction_power * dt / T_mid)
             self.heat["generated"] += model.volume_integral(self._heat_now)
             self.heat["surroundings"] += th.to_surroundings(self.u, self.u_trial, dt)
             ds = th.conduction_entropy(self.u, self.u_trial, dt)
@@ -2341,6 +2386,18 @@ class Run:
             "J_ref_x": self.J_ref[0], "J_ref_y": self.J_ref[1], "J_ref_z": self.J_ref[2],
             "J_tr_x": self.J_tr[0], "J_tr_y": self.J_tr[1], "J_tr_z": self.J_tr[2],
         }
+        chemical = 0.0
+        if self._reacts():
+            p = self.pb.params
+            psi = model.volume_integral(p.reaction.stored(self.state["chi"])) if p.reaction.enabled else 0.0
+            if self._chemical0 is None:
+                self._chemical0 = psi
+            chemical = psi - self._chemical0
+            row.update({"chemical_work": self.chemical_work, "chemical_stored": chemical,
+                        "reaction_heat": self.reaction_heat,
+                        "chemical_defect": self.chemical_work - chemical - self.reaction_heat,
+                        "reaction_progress_mean": model.volume_mean(self.state["chi"]),
+                        "reaction_progress_max": float(self.state["chi"].max())})
         if self.thermal is not None:
             heat = self.thermal.stored(self.u, self.u_base)
             T0 = self.thermal.T0
@@ -2356,13 +2413,14 @@ class Run:
             if self._coupling0 is None:
                 self._coupling0, self._sphys0 = coupling, row["entropy_generated"]
             # internal energy U = stored + T (3 alpha_T gk K0 theta) + heat content; the first law of the
-            # whole body is kinetic + U + heat to the surroundings = work, with no loss term left
+            # whole body is kinetic + U + chemical energy + heat to the surroundings = mechanical work +
+            # chemical work, with no loss term left
             recoverable = coupling - self._coupling0 + self.caloric
-            produced = row["entropy_generated"] - self._sphys0 - self.entropy_reaction
+            produced = row["entropy_generated"] - self._sphys0
             upper = self.state["gc"] * np.exp(-p.alpha * self.su)
             row.update({"coupling_energy": recoverable,
                         "first_law_defect": kinetic + stored - self.baseline + recoverable + heat
-                        + self.heat["surroundings"] - self.work,
+                        + self.heat["surroundings"] + chemical - self.work - self.chemical_work,
                         "entropy_state": self.state_entropy, "entropy_to_surroundings": self.entropy_out,
                         "entropy_defect": self.state_entropy - produced + self.entropy_out,
                         "fourier_unresolved": model.volume_integral(p.rho0 * self.su),
@@ -2389,6 +2447,9 @@ class Run:
             **({"temperature": self.thermal.T0 + model.element_average(self.uq)} if self.thermal else {}),
         }
 
+    def _reacts(self):
+        return self.pb.params.reaction.enabled or self.pb.params.reaction_power > 0
+
     def _attribute(self):
         """Where the Fourier entropy of the dynamic steps goes, decided once at their start."""
         if self.thermal is None or self.pb.thermal.get("fourier_to_phi_c", "unresolved") != "vibration":
@@ -2396,8 +2457,8 @@ class Run:
         if float(np.ptp(self.u)) > 1e-9 * self.thermal.T0:
             self.attribution_why = ("'vibration' was asked for, but the dynamic steps start from a non-uniform "
                                     "temperature, whose gradient the vibration did not make")
-        elif self.pb.params.reaction_power != 0:
-            self.attribution_why = "'vibration' was asked for, but the reaction power is an independent source"
+        elif self._reacts():
+            self.attribution_why = "'vibration' was asked for, but the structural reaction is an independent heat source"
         else:
             self.attribution = "vibration"
             self.attribution_why = ("declared by the user; the dynamic steps start at a uniform temperature with no "
@@ -2844,7 +2905,11 @@ def summary(config, problem, run):
         f", sigma_y {_fmt(m.yield_stress, 'Pa')}, H {_fmt(m.hardening, 'Pa')}, f_max {m.f_max}, a0 {m.seed}, "
         f"{m.activation} activation" if m.enabled else ""))
     lines += [f"  lattice viscosity {_fmt(p.eta_lattice, 'Pa s')}, eddy viscosity {_fmt(p.eta_eddy, 'Pa s')}, "
-              f"reaction power {_fmt(p.reaction_power, 'W/m^3')}",
+              f"prescribed reaction power {_fmt(p.reaction_power, 'W/m^3')}",
+              "  structural reaction: " + (f"on, G {_fmt(p.reaction.driving_force, 'J/m^3')}, "
+                                          f"H {_fmt(p.reaction.curvature, 'J/m^3')}, "
+                                          f"L {_fmt(p.reaction.mobility, 'm^3/(J s)')}, initial progress "
+                                          f"{p.reaction.progress0:g}" if p.reaction.enabled else "off"),
               f"  initial Phi_c {p.phi_c0}, initial Phi_k {p.phi_k0}"]
     th = p.thermal
     lines += [f"  temperature field: {'on' if th.enabled else 'off'}" + (
@@ -2973,11 +3038,22 @@ def summary(config, problem, run):
     if checks:
         lines += [f"  pinning: largest end-of-step |2 G (e - zeta)| / r(gk) of a branch inside its ball "
                   f"{max(checks):.6f} (at most 1: admissible with the end-of-step threshold)"]
+    if "chemical_work" in last:
+        lines += ["", "Structural reaction, manuscript Eqs. (55)-(57): its heat drives Phi_k and the physical entropy",
+                  f"  supplied by the external reservoir {_fmt(last['chemical_work'], 'J')} = stored as chemical energy "
+                  f"{_fmt(last['chemical_stored'], 'J')} + dissipated {_fmt(last['reaction_heat'], 'J')} (imbalance "
+                  f"{last['chemical_defect']:.1e} J)" + (f"; progress: mean {last['reaction_progress_mean']:.4f}, largest "
+                                                         f"{last['reaction_progress_max']:.4f}" if p.reaction.enabled else "")]
+        if p.reaction_power > 0:
+            lines.append(f"  {_fmt(p.reaction_power, 'W/m^3')} of it is PRESCRIBED: the reservoir's power is taken as "
+                         "dissipated in full, with no chemical state behind it; it is a supplied source, not a "
+                         "computed reaction")
     if "heat_generated" in last:
         generated, worst_heat = last["heat_generated"], max(abs(r["heat_defect"]) for r in h)
         lines += ["", "Heat balance, spec Eq. (27)",
-                  f"  heat generated {_fmt(generated, 'J')} (the losses {_fmt(last['lost'], 'J')} and the "
-                  f"thermoelastic source {_fmt(generated - last['lost'], 'J')}), given to the surroundings "
+                  f"  heat generated {_fmt(generated, 'J')} (the losses {_fmt(last['lost'], 'J')}, the reaction "
+                  f"{_fmt(run.reaction_heat, 'J')} and the thermoelastic source "
+                  f"{_fmt(generated - last['lost'] - run.reaction_heat, 'J')}), given to the surroundings "
                   f"{_fmt(last['heat_to_surroundings'], 'J')}, held by the beam {_fmt(last['heat_stored'], 'J')}",
                   f"  largest imbalance over the run {worst_heat:.3e} J",
                   f"  int int k |grad T|^2 / T dV dt {_fmt(last['conduction_loss'], 'J')}: what conduction "
@@ -2991,7 +3067,10 @@ def summary(config, problem, run):
                             if len(net) > 1 else ""))
         worst_law = max(abs(r["first_law_defect"]) for r in h)
         lines += ["", "First law of the whole body, mechanical and thermal together",
-                  f"  external work {_fmt(last['work'], 'J')} = change of kinetic plus stored energy "
+                  f"  external work {_fmt(last['work'], 'J')}"
+                  + (f" + chemical work {_fmt(last['chemical_work'], 'J')} = chemical energy "
+                     f"{_fmt(last['chemical_stored'], 'J')} +" if "chemical_work" in last else " =")
+                  + f" change of kinetic plus stored energy "
                   f"{_fmt(last['kinetic'] + last['stored'] - run.baseline, 'J')} + thermoelastic coupling energy "
                   f"{_fmt(last['coupling_energy'], 'J')} + heat held by the beam {_fmt(last['heat_stored'], 'J')} + "
                   f"heat to the surroundings {_fmt(last['heat_to_surroundings'], 'J')}",
@@ -3522,9 +3601,16 @@ MICRO_FIELDS = [
 TAIL_FIELDS = [
     ("eta_lattice", "Lattice viscosity eta_lat (Eq. 47)", "Pa s", "nonnegative"),
     ("eta_eddy", "Eddy-current viscosity eta_eddy (Eq. 40)", "Pa s", "nonnegative"),
-    ("reaction_power", "Structural reaction power D_chi", "W/m^3", "nonnegative"),
+    ("reaction_power", "Structural reaction power D_chi, prescribed", "W/m^3", "nonnegative"),
 ]
 ACTIVATION = [("seeded", "seeded: f = f_max [a0 + (1 - a0) Phi_k]"), ("fixed", "fixed: f = f_max a0")]
+REACTION_SWITCH = "Structural reaction with its own chemical energy (manuscript Eqs. 55-56)"
+REACTION_FIELDS = [
+    ("driving_force", "Driving force G", "J/m^3", "nonnegative"),
+    ("curvature", "Curvature H of the chemical energy", "J/m^3", "nonnegative"),
+    ("mobility", "Kinetic coefficient L", "m^3/(J s)", "nonnegative"),
+    ("progress0", "Initial progress chi", "", "index"),
+]
 THERMAL_SWITCH = "Temperature field, thermoelastic damping (Sec. 10)"
 THERMAL_FIELDS = [
     ("specific_heat", "specific heat c at fixed strain", "J/(kg K)", "positive"),
@@ -3579,6 +3665,11 @@ def _ask_thermal(q, m):
         m["thermal"][key] = _ask_value(q, "    " + question, m["thermal"][key], unit, kind)
 
 
+def _ask_reaction(q, m):
+    for key, question, unit, kind in REACTION_FIELDS:
+        m["reaction"][key] = _ask_value(q, "    " + question, m["reaction"][key], unit, kind)
+
+
 def _ask_micro(q, m):
     micro = m["micro"]
     for key, question, unit, kind in MICRO_FIELDS:
@@ -3601,6 +3692,9 @@ def ask_each(q, m):
         _ask_micro(q, m)
     for key, question, unit, kind in TAIL_FIELDS:
         m[key] = _ask_value(q, question, m[key], unit, kind)
+    m["reaction"]["enabled"] = q.yes(REACTION_SWITCH + "?", m["reaction"]["enabled"])
+    if m["reaction"]["enabled"]:
+        _ask_reaction(q, m)
     m["thermal"]["enabled"] = q.yes(THERMAL_SWITCH + "?", m["thermal"]["enabled"])
     if m["thermal"]["enabled"]:
         _ask_thermal(q, m)
@@ -3635,6 +3729,10 @@ def material_rows(m):
         rows.append(("  activation of new sites", m["micro"]["activation"], ("activation",)))
     rows += [(question, _pretty(m[key], unit), ("value", (key,), question, unit, kind))
              for key, question, unit, kind in TAIL_FIELDS]
+    rows.append((REACTION_SWITCH, "on" if m["reaction"]["enabled"] else "off", ("reaction",)))
+    if m["reaction"]["enabled"]:
+        rows += [(f"  {question}", _pretty(m["reaction"][key], unit), ("value", ("reaction", key), question, unit, kind))
+                 for key, question, unit, kind in REACTION_FIELDS]
     rows.append((THERMAL_SWITCH, "on" if m["thermal"]["enabled"] else "off", ("thermal",)))
     if m["thermal"]["enabled"]:
         rows += [(f"  {question}", _pretty(m["thermal"][key], unit), ("value", ("thermal", key), question, unit, kind))
@@ -3658,6 +3756,10 @@ def _change(q, m, how):
         m["micro"]["enabled"] = q.yes("Microplasticity?", m["micro"]["enabled"])
         if m["micro"]["enabled"]:
             _ask_micro(q, m)
+    elif how[0] == "reaction":
+        m["reaction"]["enabled"] = q.yes(REACTION_SWITCH + "?", m["reaction"]["enabled"])
+        if m["reaction"]["enabled"]:
+            _ask_reaction(q, m)
     elif how[0] == "thermal":
         m["thermal"]["enabled"] = q.yes(THERMAL_SWITCH + "?", m["thermal"]["enabled"])
         if m["thermal"]["enabled"]:
@@ -3684,7 +3786,7 @@ def edit_table(q, m):
             q.say(f"  enter numbers from 1 to {len(rows)}, separated by spaces")
             continue
         # values first: a count or switch changed afterwards cannot leave a picked row pointing nowhere
-        for p in sorted(picks, key=lambda p: rows[p - 1][2][0] in ("count", "switch", "thermal")):
+        for p in sorted(picks, key=lambda p: rows[p - 1][2][0] in ("count", "switch", "reaction", "thermal")):
             _change(q, m, rows[p - 1][2])
 
 
@@ -3729,7 +3831,7 @@ def parameters(m):
         pinning=[Pinning(**b) for b in m["pinning"]],
         micro=Microplastic(**micro) if micro.get("enabled") else Microplastic(enabled=False),
         eta_lattice=m["eta_lattice"], eta_eddy=m["eta_eddy"], reaction_power=m["reaction_power"],
-        thermal=Thermal(**m.get("thermal", {})),
+        thermal=Thermal(**m.get("thermal", {})), reaction=Reaction(**m.get("reaction", {})),
     ).validate()
 
 
