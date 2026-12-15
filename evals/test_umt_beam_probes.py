@@ -8,27 +8,49 @@ import numpy as np
 import pytest
 
 import umt_beam as section
-from umt_beam import Model, Probe, benchmark_material, extrude, main, outcomes, run_config, stations
+from umt_beam import Probe, benchmark_material, main, outcomes, run_config
 
 
-def mesh_and_model():
-    mesh = extrude(section.rectangle(0.02, 0.03, 0.01), stations(0.2, 4))
-    return mesh, Model(mesh, 7800.0)
-
-
-def test_a_point_reads_any_quadratic_field_exactly_and_a_gauss_point_as_it_is():
-    mesh, model = mesh_and_model()
+def test_a_point_is_a_material_point_of_its_own():
+    """A point placed on a Gauss point follows the same strain and the same law: the same state, to
+    the substep tolerance. A point outside the body is refused."""
+    c = config(None, probes=())
+    problem = section.build(c)
+    model = problem.model
     gauss = model.points.reshape(-1, 3)
-    for point in ([0.031, 0.0042, -0.0071], [0.15, -0.0149, 0.0099], [0.2, 0.015, 0.01]):
-        probe = Probe(model, mesh, point)
-        assert np.allclose(probe.value(gauss), point, rtol=0, atol=1e-15)
-        x, y, z = point
-        assert math.isclose(probe.value(gauss[:, 0] * gauss[:, 1] + gauss[:, 2] ** 2), x * y + z ** 2, abs_tol=1e-15)
-    probe = Probe(model, mesh, gauss[200])
-    values = np.random.default_rng(0).normal(size=(len(gauss), 6))
-    assert np.allclose(probe.value(values), values[200], rtol=0, atol=1e-12)
+    run = section.solve(problem, c["analysis"])
+    k = int(np.argmax(1 - run.state["gk"]))  # the point of most microplastic flow
+    assert 1 - run.state["gk"][k] > 1e-6
+    traced = section.solve(problem, c["analysis"], probes=[gauss[k]])
+    last = traced.history[-1]
+    for name, key in (("phi_k", "gk"), ("phi_c", "gc")):
+        assert math.isclose(last[f"probe1_{name}"], 1 - traced.state[key][k], rel_tol=2e-2)
+    assert math.isclose(last["probe1_von_mises"], section.von_mises(traced.stress)[k], rel_tol=2e-2)
     with pytest.raises(ValueError, match="not inside the body"):
-        Probe(model, mesh, [0.1, 0.02, 0.0])
+        Probe(model, problem.mesh, [0.1, 0.02, 0.0], problem.material)
+
+
+def test_a_localized_field_keeps_every_point_bounded_and_on_its_entropy_map():
+    """The review's case: Gauss points with 0.99 <= g_k <= 1 gave, through the 27-point polynomial,
+    g_k = 1.0043 at a point. The weights of that polynomial are negative near the faces, so any field
+    that jumps between Gauss points overshoots. A material point cannot: its g_k is its own."""
+    g = np.polynomial.legendre.leggauss(3)[0]
+    face = [np.prod([(0.98 - b) / (a - b) for b in g if b != a]) for a in g]
+    assert min(face) < 0  # the polynomial's weight on the far Gauss point, near a face
+    points = [(0.004, 0.0099, 0.0099), (0.004, -0.0099, 0.0), (0.012, 0.009, -0.006), (0.05, 0.005, 0.0049),
+              (0.0005, 0.0099, -0.0099)]
+    c = config(None, probes=points)
+    c["loads"][0]["force"] = [0, -3200.0, 0]
+    _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
+    alpha = run.pb.params.alpha
+    assert run.history[-1]["probe1_phi_k"] > 1e-6  # flow at the clamped edge, nothing far from it
+    assert run.history[-1]["probe4_phi_k"] < run.history[-1]["probe1_phi_k"]
+    for row in run.history:
+        for i in range(1, len(points) + 1):
+            for phi, s in (("phi_c", "s_c"), ("phi_k", "s_k")):
+                assert 0 <= row[f"probe{i}_{phi}"] < 1
+                assert math.isclose(row[f"probe{i}_{phi}"], -math.expm1(-alpha * row[f"probe{i}_{s}"]),
+                                    rel_tol=1e-9, abs_tol=1e-13)  # g is stored near 1: 1 - g to rounding
 
 
 def config(folder, along=4, probes=((0.13, 0.007, 0.003),)):
@@ -48,7 +70,7 @@ def test_a_run_traces_its_points_at_every_step_and_studies_them(tmp_path):
     last = run.history[-1]
     assert last["probe1_stress_xx"] > 0 and last["probe1_von_mises"] > 0 and last["probe1_phi_c"] > 0
     assert math.isclose(1 - last["probe1_phi_c"], math.exp(-run.pb.params.alpha * last["probe1_s_c"]), rel_tol=1e-6)
-    assert "interior points traced" in text and "point 1 at (0.13, 0.007, 0.003) m" in text
+    assert "interior material points traced" in text and "point 1 at (0.13, 0.007, 0.003) m" in text
     assert "probe1_phi_k" in (tmp_path / "history.csv").read_text().splitlines()[0]
     whole, local = outcomes(run)
     assert {"probe 1 largest von Mises stress", "probe 1 Phi_c", "probe 1 Phi_k"} <= set(whole)

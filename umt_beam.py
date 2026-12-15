@@ -1995,13 +1995,14 @@ def von_mises(s):
 
 
 class Probe:
-    """A material point named by its position, fixed in space whatever the mesh: the stress and the
-    indices there are read from the triquadratic polynomial through the 27 Gauss points of the element
-    that holds it (exact for a field that is quadratic in the element). Unlike the largest value at a
-    Gauss point, which near a clamped edge grows with every refinement, a point away from the supports
-    has one value for the mesh to converge to."""
+    """A material point named by its position, fixed in space whatever the mesh. The material law of
+    the Gauss points is integrated at the point itself, along the strain the displacement field gives
+    there (and the temperature, when solved), with the same substep check; it feeds nothing back to
+    the equilibrium. Its state is a material point's own, so 0 <= Phi_c, Phi_k < 1 and g = exp(-alpha s)
+    hold exactly however localized the field. A polynomial through the Gauss points' states would hold
+    neither: it can overshoot its bounds, and s and g interpolated apart break their map."""
 
-    def __init__(self, model, mesh, point):
+    def __init__(self, model, mesh, point, material):
         self.point = np.asarray(point, float)
         X = mesh.nodes[mesh.elements]  # (e, 20, 3)
         size = float(np.ptp(mesh.nodes, axis=0).max())
@@ -2012,27 +2013,89 @@ class Probe:
             for _ in range(30):
                 N, dN = hex20(xi)
                 miss = self.point - N[0] @ X[e]
-                xi = xi + np.linalg.solve((dN[0].T @ X[e]).T, miss)
+                xi = xi + np.linalg.solve(X[e].T @ dN[0], miss)
                 if np.linalg.norm(miss) < 1e-12 * size:
                     break
             if np.all(np.abs(xi) <= 1 + 1e-9):
-                g = gauss_1d(3)[0]
-                lagrange = [np.array([np.prod([(t - b) / (a - b) for b in g if b != a]) for a in g]) for t in xi]
-                self.element, self.natural = int(e), xi
-                self.weights = np.einsum("k,j,i->kji", lagrange[2], lagrange[1], lagrange[0]).ravel()
+                N, dN = hex20(xi)
+                self.element, self.natural, self.nodes = int(e), xi, mesh.elements[e]
+                self.N = N[0]
+                self.G = dN[0] @ np.linalg.inv(X[e].T @ dN[0])  # dN/dX (20, 3)
+                self.B = strain_matrix(self.G[None])[0]  # (6, 60)
+                self.dofs = (3 * self.nodes[:, None] + np.arange(3)).reshape(-1)
+                self.material = material
+                self.state = material.initial_state(1)
+                self.eps, self.stress = np.zeros((1, 6)), np.zeros((1, 6))
+                self.substeps, self.unresolved = 1, 0.0
                 return
         raise ValueError(f"the point {tuple(float(v) for v in self.point)} is not inside the body")
 
-    def value(self, values):
-        """The Gauss-point quantity values (e*q,) or (e*q, k) at the point."""
-        q = len(self.weights)
-        return self.weights @ values[q * self.element:q * (self.element + 1)]
+    def temperature_rise(self, u):
+        return None if u is None else self.N[None] @ u[self.nodes]
 
-    def read(self, stress, state, rho0):
-        sigma = self.value(stress)
+    def start(self, rise, alpha_T):
+        """A body that starts undeformed at a temperature, under its thermal stress."""
+        if rise is not None:
+            eps = np.zeros((1, 6))
+            eps[:, :3] -= alpha_T * self.temperature_rise(rise)[:, None]
+            self.stress = np.einsum("pab,pb->pa", self.material.elastic_tangent(self.state["gk"]), eps)
+
+    def advance(self, run, d1, v1, dt):
+        """The point over the step the run is committing, from its committed d, v and temperature to
+        d1, v1 and the trial temperature: n substeps against 2n, as at the Gauss points (Run._refine),
+        doubled until each loss, the stored energy and the three entropies agree."""
+        th, path = run.thermal, run._path
+        eps1 = self.eps + (self.B @ (d1 - run.d)[self.dofs])[None]
+        dynamic = path.rate1 is not None  # the end rates, as the Gauss points take them from v
+        rate0, rate1 = ((self.B @ run.v[self.dofs])[None], (self.B @ v1[self.dofs])[None]) if dynamic else (None, None)
+        u0, u1 = self.temperature_rise(run.u), self.temperature_rise(run.u_trial)
+        here = StrainPath(self.eps, eps1, dt, rate0, rate1, u0, u1,
+                          th.alpha_T if th else 0.0, th.T0 if th else 0.0, path.still)
+        tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
+        limit = run.s.get("max_substeps", MAX_SUBSTEPS)
+        n = max(1, self.substeps // 2)
+        coarse = self.material.integrate(self.state, here, dt, np.array([n]))
+        while True:
+            fine = self.material.integrate(self.state, here, dt, np.array([2 * n]))
+            worst = 0.0
+            for k in ("sc", "sk", "sphys"):
+                change = abs(fine[1][k][0] - self.state[k][0])
+                worst = max(worst, abs(fine[1][k][0] - coarse[1][k][0]) / (change + 1e-2 * run._largest.get(k, 0.0) + 1e-300))
+            for k in LOSSES:
+                if fine[2][k][0] or coarse[2][k][0]:
+                    worst = max(worst, abs(fine[2][k][0] - coarse[2][k][0])
+                                / (fine[2][k][0] + 1e-2 * run._largest.get(k, 0.0) + 1e-300))
+            if worst <= tol or 2 * n >= limit:
+                break
+            n, coarse = 2 * n, fine
+        if worst > tol:
+            self.unresolved = max(self.unresolved, worst)
+        self.substeps = 2 * n
+        stress, state = fine[0], fine[1]
+        if th is not None:  # the Fourier entropy at the point, as conduction_entropy at a Gauss point
+            ds = np.array([self._fourier(th, run.u, run.u_trial, dt)])
+            dc = ds if run.attribution == "vibration" else np.zeros(1)
+            state = {**state, "sc": state["sc"] + dc, "sphys": state["sphys"] + ds,
+                     "gc": state["gc"] * np.exp(-self.material.p.alpha * dc)}
+        self.state, self.eps, self.stress = state, eps1, stress
+
+    def _fourier(self, th, un, u1, dt):
+        if th.k == 0:
+            return 0.0
+        a = 0.5 - 0.5 / math.sqrt(3.0)
+
+        def rate(u):
+            ue = u[self.nodes]
+            g = self.G.T @ ue
+            return th.k * float(g @ g) / (th.T0 + float(self.N @ ue)) ** 2
+
+        return 0.5 * dt * (rate((1 - a) * un + a * u1) + rate(a * un + (1 - a) * u1)) / th.rho0
+
+    def read(self):
+        sigma, st = self.stress[0], self.state
         return {"von_mises": float(von_mises(sigma[None])[0]), "stress_xx": float(sigma[0]),
-                "phi_c": float(1 - self.value(state["gc"])), "phi_k": float(1 - self.value(state["gk"])),
-                "s_c": float(self.value(state["sc"])), "s_k": float(self.value(state["sk"]))}
+                "phi_c": float(1 - st["gc"][0]), "phi_k": float(1 - st["gk"][0]),
+                "s_c": float(st["sc"][0]), "s_k": float(st["sk"][0])}
 
 
 
@@ -2097,7 +2160,6 @@ class Run:
         self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
         self.baseline = None  # kinetic plus stored energy when the record starts
         self.monitor = problem.mesh.nearest_node(monitor) if monitor is not None else None
-        self.probes = [Probe(model, problem.mesh, point) for point in (probes or [])]  # interior points traced
         self.lu, self.lu_key = None, None
         self.newton_iterations = 0
         self._largest_force = 0.0  # the largest force scale of a step so far
@@ -2119,6 +2181,10 @@ class Run:
             if problem.thermal.get("fourier_to_phi_c", "unresolved") not in ("unresolved", "vibration"):
                 raise ValueError("fourier_to_phi_c is 'unresolved' or 'vibration'")
         self.su = np.zeros(model.gauss_count)  # Fourier entropy of unresolved origin, J/(kg K)
+        self.probes = [Probe(model, problem.mesh, point, problem.material) for point in (probes or [])]
+        for probe in self.probes:  # interior material points traced
+            probe.start(problem.thermal.get("initial_rise") if self.thermal else None,
+                        self.thermal.alpha_T if self.thermal else 0.0)
         self.attribution = "unresolved"  # where the Fourier entropy of the current steps goes
         self.attribution_why = "no origin was declared for the temperature gradients"
         self.u_trial, self.uq_trial = self.u, self.uq
@@ -2400,6 +2466,8 @@ class Run:
     def _commit(self, t, d, v, a, trial, fext, ref, trans, dt):
         eps, rate, stress, state, losses, stored, fint = trial
         model = self.pb.model
+        for probe in self.probes:  # before the run's own d, v and temperature move on
+            probe.advance(self, d, v, dt)
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
@@ -2524,7 +2592,7 @@ class Run:
             total = r.reshape(-1, 3).sum(axis=0)
             row.update({f"support{i + 1}_Fx": total[0], f"support{i + 1}_Fy": total[1], f"support{i + 1}_Fz": total[2]})
         for i, probe in enumerate(self.probes, 1):
-            row.update({f"probe{i}_{k}": v for k, v in probe.read(self.stress, self.state, self.pb.params.rho0).items()})
+            row.update({f"probe{i}_{k}": v for k, v in probe.read().items()})
         if self.monitor is not None:
             u = self.d[3 * self.monitor:3 * self.monitor + 3]
             row.update({"ux": u[0], "uy": u[1], "uz": u[2]})
@@ -2672,14 +2740,15 @@ class Run:
             return
         if not tol > 0:
             raise ValueError("the preparation tolerance must be positive, or None for no check")
-        coarse = Run(self.pb, self.s)
+        points = [probe.point for probe in self.probes]  # traced through every trial preparation
+        coarse = Run(self.pb, self.s, probes=points)
         coarse.monitor = self.monitor
         coarse._prepare_once({**pre, "steps": n})
         iterations, factorizations = coarse.newton_iterations, coarse.factorizations
         checks = []
         while True:
             n *= 2
-            fine = Run(self.pb, self.s)
+            fine = Run(self.pb, self.s, probes=points)
             fine.monitor = self.monitor
             fine._prepare_once({**pre, "steps": n})
             iterations, factorizations = iterations + fine.newton_iterations, factorizations + fine.factorizations
@@ -2688,7 +2757,7 @@ class Run:
             coarse = fine
             if max(apart.values()) <= tol or 2 * n > pre["max_steps"]:
                 break
-        own = {"progress": self.progress, "probes": self.probes, "newton_iterations": iterations,
+        own = {"progress": self.progress, "newton_iterations": iterations,
                "factorizations": factorizations}
         self.__dict__.update({**fine.__dict__, **own})
         self.preparation["check"] = {"tolerance": tol, "converged": max(apart.values()) <= tol, "doublings": checks}
@@ -3239,8 +3308,9 @@ def summary(config, problem, run):
         if run.peak is not None:
             lines.append(f"  largest monitor displacement {run.peak['size']:.4e} m at t = {run.peak['time']:.6g} s")
     if getattr(run, "probes", None):
-        lines.append("  interior points traced (each read from the triquadratic polynomial through the 27 Gauss "
-                     "points of the element that holds it: the same material point in every mesh):")
+        lines.append("  interior material points traced (the material law integrated at each point along the strain "
+                     "the displacement field gives there: the same material point in every mesh, its indices "
+                     "bounded and Phi = 1 - exp(-alpha s) exactly):")
         for i, probe in enumerate(run.probes, 1):
             x, y, z = probe.point
             lines.append(f"    point {i} at ({x:.4g}, {y:.4g}, {z:.4g}) m: von Mises {last[f'probe{i}_von_mises']:.4e} Pa "
