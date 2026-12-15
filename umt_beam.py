@@ -99,6 +99,9 @@ NOT_IMPLEMENTED = (  # of the manuscript's mechanisms; printed with every result
     "scattering: only their reduced branches and viscosities (Eqs. 32-34, 40, 47), with the values entered",
     "latent heat or a transformation temperature of the structural reaction: its chemical energy (Eq. 55) does "
     "not depend on T, its rate on neither T nor the stress",
+    "recovery, healing and reverse transformation: the structural reaction runs forward only, irreversibly, with "
+    "G, H and L entered by the user, and its heat raises s_k, so g_k never rises and Phi_k never falls; a reverse "
+    "process would need its own law, external work, state entropy and energy ledger, which are not derived here",
 )
 
 
@@ -683,7 +686,9 @@ class Reaction:
     is A = G - H chi, the kinetics chi' = L <A>+, forward only, Eq. (55). The reservoir supplies
     G chi'; H chi chi' of it is stored and the rest, A chi', is dissipated. The quadratic energy and
     the constant L are the manuscript's simplified model, and the values here are illustrative,
-    not data for A36. psi_r does not depend on the temperature: no latent heat is represented."""
+    not data for A36. psi_r does not depend on the temperature: no latent heat is represented.
+    Forward only and irreversible: its heat raises s_k (Eq. 57), so g_k can only fall. It is not a
+    model of recovery, healing or a reverse transformation, and an exothermic reaction is not healing."""
     enabled: bool = False
     driving_force: float = 1e5  # G, J/m^3
     curvature: float = 1e5  # H, J/m^3
@@ -3272,7 +3277,9 @@ def summary(config, problem, run):
                   f"  supplied by the external reservoir {_fmt(last['chemical_work'], 'J')} = stored as chemical energy "
                   f"{_fmt(last['chemical_stored'], 'J')} + dissipated {_fmt(last['reaction_heat'], 'J')} (imbalance "
                   f"{last['chemical_defect']:.1e} J)" + (f"; progress: mean {last['reaction_progress_mean']:.4f}, largest "
-                                                         f"{last['reaction_progress_max']:.4f}" if p.reaction.enabled else "")]
+                                                         f"{last['reaction_progress_max']:.4f}" if p.reaction.enabled else ""),
+                  "  forward and irreversible only, with G, H and L as entered: its heat raises s_k, so Phi_k can only "
+                  "grow; recovery of stiffness, healing and reverse transformation are not modelled"]
         if p.reaction_power > 0:
             lines.append(f"  {_fmt(p.reaction_power, 'W/m^3')} of it is PRESCRIBED: the reservoir's power is taken as "
                          "dissipated in full, with no chemical state behind it; it is a supplied source, not a "

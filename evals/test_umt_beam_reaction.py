@@ -134,7 +134,8 @@ def test_a_reaction_rules_out_the_vibration_attribution():
 
 def test_the_results_say_what_is_not_implemented_and_what_phi_c_leaves_out():
     """Beside Phi_c stands how the Fourier entropy was treated; every summary names the vacancy
-    mechanisms as absent, and a prescribed reaction power as prescribed."""
+    mechanisms, recovery and healing as absent, a prescribed reaction power as prescribed, and a
+    reaction as forward only."""
     mesh = extrude(section.rectangle(0.02, 0.02, 0.02), stations(0.1, 2))
     load = [{"kind": "point", "x": 0.1, "force": [0, -200.0, 0], "time": {"type": "constant"}}]
     for option, power, beside in (("unresolved", 1e5, "whose origin is unresolved"),
@@ -146,5 +147,7 @@ def test_the_results_say_what_is_not_implemented_and_what_phi_c_leaves_out():
         (line,) = [x for x in text.split("\n") if x.startswith("  Phi_c: largest")]
         assert beside in line
         assert "Not implemented in this beam solver" in text and "vacancy reaction and vacancy diffusion" in text
+        assert "recovery, healing and reverse transformation: the structural reaction runs forward only" in text
         assert ("PRESCRIBED" in text) is (power > 0)
+        assert ("forward and irreversible only" in text) is (power > 0)
         assert ("LIMITATION" in text) is (option == "vibration")
