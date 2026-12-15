@@ -58,6 +58,16 @@ def test_a_run_traces_its_points_at_every_step_and_studies_them(tmp_path):
     assert abs(stress[2] - stress[1]) < 0.5 * abs(stress[1] - stress[0]) < 0.03 * stress[0]
 
 
+def test_a_released_beam_whose_preparation_is_checked_keeps_its_points(tmp_path):
+    c = config(tmp_path)
+    c["loads"][0]["time"] = {"type": "constant"}
+    c["analysis"] = {"type": "dynamic", "dt": 1e-4, "steps": 3, "initial": "release",
+                     "preload": {"ramp": 1.0, "hold": 0.0, "steps": 4, "tolerance": 1e-2}}
+    _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
+    assert run.preparation["check"] and len(run.probes) == 1
+    assert all("probe1_von_mises" in r for r in run.history) and run.history[0]["probe1_stress_xx"] > 0
+
+
 def test_the_points_are_asked_for_among_the_advanced_settings(tmp_path):
     answers = {"Change any of these": "y", "Interior points whose stress": "2", "Point 1 x": "0.5",
                "Point 1 y": "0.01", "Point 1 z": "0", "Point 2 x": "1.0", "Point 2 y": "-0.005", "Point 2 z": "0.005",

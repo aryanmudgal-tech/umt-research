@@ -2688,7 +2688,7 @@ class Run:
             coarse = fine
             if max(apart.values()) <= tol or 2 * n > pre["max_steps"]:
                 break
-        own = {"progress": self.progress, "newton_iterations": iterations,
+        own = {"progress": self.progress, "probes": self.probes, "newton_iterations": iterations,
                "factorizations": factorizations}
         self.__dict__.update({**fine.__dict__, **own})
         self.preparation["check"] = {"tolerance": tol, "converged": max(apart.values()) <= tol, "doublings": checks}
