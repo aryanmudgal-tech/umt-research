@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -68,14 +69,39 @@ def test_a_strict_run_that_is_not_converged_fails_but_leaves_its_results_marked(
 
 def test_a_preparation_that_was_not_checked_or_did_not_converge_cannot_be_accepted(tmp_path):
     c = config(tmp_path)
-    c["material"]["eta_lattice"] = 1e11
     c["loads"][0]["time"] = {"type": "constant"}
-    for preload, passed in (({"tolerance": None}, None), ({"tolerance": 1e-9, "max_steps": 20}, False)):
+    # elastic when unchecked, so nothing else fails; viscous when checked, so the preparation matters
+    for preload, eta, passed in (({"tolerance": None}, 0.0, None), ({"tolerance": 1e-9, "max_steps": 20}, 1e11, False)):
+        c["material"]["eta_lattice"] = eta
         c["analysis"] = {"type": "dynamic", "dt": 1e-4, "steps": 2, "initial": "release", "preload": preload}
         _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
         (check,) = [x for x in run.acceptance["checks"] if x["check"].startswith("preparation")]
         assert check["passed"] is passed
         assert run.acceptance["status"] == ("NOT ACCEPTED" if passed is False else "NOT ASSESSED")
+
+
+def test_a_large_chemical_ledger_cannot_hide_a_mechanical_error():
+    """The numbers of the reacting benchmark: 211 J of chemical work against 0.019 J of mechanical loss.
+    An imbalance of 1 mJ is nothing to the whole body's first law and 5 % of the damping: the
+    mechanical energy and the work defect of Eq. (64) are each tested against the mechanical loss,
+    and every energy check gives its imbalance in joules too."""
+    row = {"time": 1.0, "kinetic": 0.0, "stored": 0.05, "work": 0.07, "lost": 0.019, "energy_defect": 1e-3,
+           "path_work_beyond_steps": 0.0, "material_work_defect": 1e-4, "chemical_work": 211.0,
+           "chemical_defect": 0.0, "first_law_defect": 1e-3, "heat_stored": 211.0, "entropy_generated": 1.0,
+           "entropy_defect": 0.0}
+    run = SimpleNamespace(history=[row], s={"type": "static"}, unresolved=0.0, preparation=None, applied_impulse=None,
+                          thermal=object(), _sphys0=0.0)
+    checks = {c["check"].split(",")[0].split(":")[0]: c for c in umt_beam.assess({}, run)["checks"]}
+    law, mechanical = checks["first law of the whole body"], checks["mechanical energy"]
+    assert law["passed"] and math.isclose(law["value"], 1e-3 / 211.0) and law["absolute"] == 1e-3
+    assert not mechanical["passed"] and math.isclose(mechanical["value"], 1e-3 / 0.019)
+    assert mechanical["absolute"] == 1e-3 and "over the mechanical loss" in mechanical["check"]
+    defect = checks["material work defect"]
+    assert defect["passed"] and math.isclose(defect["value"], 1e-4 / 0.019)
+    row["material_work_defect"] = 1e-3
+    assert umt_beam.assess({}, run)["status"] == "NOT ACCEPTED"
+    lines = umt_beam.acceptance_lines(umt_beam.assess({}, run))
+    assert any(line.startswith("  [FAIL] mechanical energy") and "1.000e-03 J" in line for line in lines)
 
 
 def test_the_vibration_frequency_is_read_from_the_monitored_motion():

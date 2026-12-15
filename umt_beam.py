@@ -2180,7 +2180,10 @@ class Run:
         variable. Each difference is measured against the point's own change over the step plus a
         hundredth of the largest change of that quantity any point has had in a step so far, so
         that a point where almost nothing happens cannot demand substeps. The work defect of Eq.
-        (64) is recorded, not used: it cannot by itself show that the path was followed.
+        (64) is not a test of the step: summed over the run it is tested against the mechanical loss
+        (assess). Within a step it is the error of the trapezoid work of the end stresses, which the
+        equilibrium itself uses: substeps would move it into the path work beyond the steps, the loss
+        unchanged; the time step reduces it.
         True when some point was given more substeps."""
         n = self.substeps
         tol = self.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
@@ -2926,9 +2929,10 @@ def assess(config, run, studies=None):
     tol = config.get("acceptance", {}).get("tolerance", ACCEPTANCE_TOLERANCE)
     checks = []
 
-    def check(name, value, tolerance, passed=None):
+    def check(name, value, tolerance, passed=None, absolute=None):
         checks.append({"check": name, "value": value, "tolerance": tolerance,
-                       "passed": bool(value <= tolerance) if passed is None else passed})
+                       "passed": bool(value <= tolerance) if passed is None else passed,
+                       **({} if absolute is None else {"absolute": absolute})})
 
     solved = [r for r in h if "newton_residual" in r]
     off = [r["newton_residual"] for r in solved if not r["newton_at_rounding"]]
@@ -2943,15 +2947,27 @@ def assess(config, run, studies=None):
     if run.applied_impulse:
         check("applied impulse: worst error of a load, in one step or over the run",
               max(max(r["relative"], r["interval"]) for r in run.applied_impulse), 1e-2)
-    if "chemical_defect" in h[-1]:
+    # the mechanical energy on its own scale, the mechanical loss: a chemical or thermal energy far larger
+    # than the damping must not hide an error in it (with no loss, the mechanical energy in play)
+    last = h[-1]
+    mechanical = max(abs(last["work"]), max(r["kinetic"] + r["stored"] for r in h), 1e-300)
+    lost = last["lost"]
+    scale, over = (lost, "the mechanical loss") if lost > 1e-12 * mechanical else (mechanical, "the mechanical energy")
+    check(f"material work defect, JMPS Eq. (64): absolute substep defects summed over the run, over {over}",
+          last["material_work_defect"] / scale, tol, absolute=last["material_work_defect"])
+    worst = max(abs(r["energy_defect"]) for r in h)
+    check(f"mechanical energy, spec Eq. (18): largest imbalance of the work, the kinetic and stored energy and "
+          f"the losses, over {over}", worst / scale, tol, absolute=worst)
+    if "chemical_defect" in last:
         check("chemical energy: imbalance over the work supplied",
-              abs(h[-1]["chemical_defect"]) / max(abs(h[-1]["chemical_work"]), 1e-300), 1e-9)
+              abs(last["chemical_defect"]) / max(abs(last["chemical_work"]), 1e-300), 1e-9,
+              absolute=abs(last["chemical_defect"]))
     if run.thermal is not None:
-        last = h[-1]
         play = max(abs(last["work"]), abs(last.get("chemical_work", 0.0)), abs(last["heat_stored"]),
                    max(r["kinetic"] + r["stored"] for r in h), 1e-300)
-        check("first law of the whole body: largest imbalance less the path work, over the energy in play",
-              max(abs(r["first_law_defect"] - r["path_work_beyond_steps"]) for r in h) / play, 1e-3)
+        worst = max(abs(r["first_law_defect"] - r["path_work_beyond_steps"]) for r in h)
+        check("first law of the whole body, mechanical, thermal and chemical: largest imbalance less the path "
+              "work, over the energy in play", worst / play, 1e-3, absolute=worst)
         produced = last["entropy_generated"] - run._sphys0
         if produced > 0:
             check("entropy balance: imbalance over the entropy produced", abs(last["entropy_defect"]) / produced, 1e-2)
@@ -2976,6 +2992,8 @@ def acceptance_lines(result):
     for c in result["checks"]:
         mark = {True: "pass", False: "FAIL", None: "not assessed"}[c["passed"]]
         value = "" if c["value"] is None else f" {c['value']:.2e} (tolerance {c['tolerance']:.0e})"
+        if "absolute" in c:
+            value += f", {c['absolute']:.3e} J"
         lines.append(f"  [{mark}] {c['check']}{value}")
     if result["studies"]:
         lines.append("  largest values at a single Gauss point, reported but not tested (the stress at the edge of a "
@@ -3226,7 +3244,9 @@ def summary(config, problem, run):
               f"inside the steps beyond the steps' endpoint (trapezoid) work, which shrinks with the time step, "
               f"and {last['energy_defect'] - beyond:.3e} J remains (the integrator's own)",
               f"  material work defects, JMPS Eq. (64), summed in absolute value over every substep "
-              f"{last['material_work_defect']:.3e} J"]
+              f"{last['material_work_defect']:.3e} J" + (f" ({last['material_work_defect'] / last['lost']:.2e} of the "
+                                                         "energy dissipated; tested in the numerical status)"
+                                                         if last["lost"] > 0 else "")]
     refined = [r["substeps_max"] for r in h if "substeps_max" in r]
     if refined:
         tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)

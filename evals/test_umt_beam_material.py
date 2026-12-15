@@ -135,6 +135,29 @@ def test_pinning_slides_at_its_threshold_and_saturates():
     assert np.allclose(branch[sliding[1:]] * math.sqrt(2), r, rtol=1e-6)
 
 
+def test_a_reversal_inside_a_step_is_missed_by_the_trapezoid_work_not_by_the_loss():
+    """JMPS Eq. (64) at a strain reversal: the trapezoid of the end stresses, which the equilibrium also
+    uses, misses the whole of a sliding branch's work in the step, so the defect is the step's loss.
+    Substeps take the material's defect to nothing and leave the loss as it was: the error was in the
+    work, and only a shorter time step puts the reversal where the equilibrium sees it."""
+    p = SteelParameters(micro=Microplastic(enabled=False), relaxation=[], pinning=[Pinning("walls", 1.4e9, 2e3, 1.0)])
+    point = SteelPoint(p)
+
+    def shear(g):
+        e = np.zeros((1, 6))
+        e[0, 5] = g
+        return e
+
+    _, slid, _, _ = point.integrate(point.initial_state(1), StrainPath(shear(0), shear(2e-5), 1e-4), 1e-4, np.ones(1))
+    back = StrainPath(shear(2e-5), shear(0), 1e-4)
+    losses = {n: point.integrate(slid, back, 1e-4, np.array([n]))[2] for n in (1, 2, 8, 32, 128)}
+    assert math.isclose(losses[1]["defect_abs"][0], losses[1]["pinning"][0], rel_tol=1e-9)
+    for n in (2, 8, 32, 128):
+        assert math.isclose(losses[n]["pinning"][0], losses[1]["pinning"][0], rel_tol=1e-12)
+    ratios = [losses[n]["defect_abs"][0] / losses[n]["pinning"][0] for n in (1, 2, 8, 32, 128)]
+    assert all(b < a for a, b in zip(ratios, ratios[1:])) and ratios[-1] < 1e-4
+
+
 def test_pinning_loop_area_equals_its_loss():
     p = SteelParameters(pinning=[Pinning("breakaway", 0.6e9, 4500.0, 4e-5)], micro=OFF)
     point = SteelPoint(p)
