@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 import umt_beam
@@ -112,3 +113,30 @@ def test_the_vibration_frequency_is_read_from_the_monitored_motion():
     assert umt_beam.vibration_frequency(Run) == pytest.approx(50, rel=1e-4)
     Run.history = Run.history[:80]  # 8 ms of a 20 ms period: one crossing
     assert umt_beam.vibration_frequency(Run) is None
+
+
+def test_every_accepted_update_meets_the_work_defect_of_eq_64_at_every_point(monkeypatch):
+    """JMPS Section 8.4: an update is accepted only when, at every point, the absolute substep work
+    defects of Eq. (64) are within the tolerance of the update's loss. A released cantilever whose
+    pinning branches reverse inside the steps, at 20 steps a cycle: without the test the defects add up
+    to 1.6 times the loss of the run; with it, to under a percent."""
+    c = config(None, force=-4000.0)
+    c["material"] = benchmark_material()
+    c["material"]["micro"]["enabled"] = False
+    c["analysis"] = {"type": "dynamic", "dt": 5e-4, "steps": 12, "initial": "release", "max_substeps": 256}
+    seen, worst = [0.0], []
+    commit = umt_beam.Run._commit
+
+    def checked(self, t, d, v, a, trial, *rest):
+        losses, stored = trial[4], trial[5]
+        total = sum(losses[k] for k in umt_beam.LOSSES)
+        seen[0] = max(seen[0], float(total.max()))
+        scale = total + 1e-2 * seen[0] + 1e-10 * float(np.abs(stored).max())
+        worst.append(float((losses["defect_abs"] / scale).max()))
+        return commit(self, t, d, v, a, trial, *rest)
+
+    monkeypatch.setattr(umt_beam.Run, "_commit", checked)
+    _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
+    assert run.history[-1]["loss_pinning"] > 0 and run.unresolved == 0
+    assert max(worst) <= 1e-2 and run.substep_check["substeps_max"] > 64
+    assert run.history[-1]["material_work_defect"] < 1e-2 * run.history[-1]["lost"]

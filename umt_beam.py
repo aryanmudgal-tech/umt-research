@@ -2293,11 +2293,13 @@ class Run:
         stored energy, the three entropies (s_c and s_k carry Phi_c and Phi_k) and every internal
         variable. Each difference is measured against the point's own change over the step plus a
         hundredth of the largest change of that quantity any point has had in a step so far, so
-        that a point where almost nothing happens cannot demand substeps. The work defect of Eq.
-        (64) is not a test of the step: summed over the run it is tested against the mechanical loss
-        (assess). Within a step it is the error of the trapezoid work of the end stresses, which the
-        equilibrium itself uses: substeps would move it into the path work beyond the steps, the loss
-        unchanged; the time step reduces it.
+        that a point where almost nothing happens cannot demand substeps. The update accepted must
+        also meet Eq. (64) at every point: the sum of its absolute substep work defects within
+        substep_tolerance of the update's loss (plus a hundredth of the largest loss of a point in
+        a step so far). That is the local test of Section 8.4. It cannot see the error of the
+        trapezoid work of the step's end stresses, which the equilibrium uses and which substeps do
+        not reduce (a strain reversal inside the step); the run-wide checks of assess measure that
+        against the mechanical loss, and only the time step reduces it.
         True when some point was given more substeps."""
         n = self.substeps
         tol = self.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
@@ -2317,6 +2319,8 @@ class Run:
             if loss2[k].any() or loss1[k].any():
                 worst = np.maximum(worst, np.abs(loss2[k] - loss1[k]) / against(k, loss2[k], 1e-2 * whole))
         worst = np.maximum(worst, np.abs(stored2 - stored1) / (whole + 1e-3 * np.abs(stored2)))
+        rounding = 1e-10 * float(np.abs(stored1).max(initial=0.0))  # the defect's digits, from the energies
+        worst = np.maximum(worst, loss1["defect_abs"] / (whole + rounding))  # Eq. (64) at every point
         for k, one in self._entropies.items():  # of the material alone, not the Fourier entropy
             base = self.state[k]
             rounding = 8 * np.finfo(float).eps * np.abs(base)  # a history far larger than its change
@@ -3387,7 +3391,8 @@ def summary(config, problem, run):
         tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
         line = (f"  material substeps: up to {max(refined)} in a step at a point; at every point each mechanism's "
                 f"loss, the stored energy, the three entropies and the internal variables agree with twice the "
-                f"substeps within {tol:.0e}")
+                f"substeps within {tol:.0e}, and the absolute substep work defects of JMPS Eq. (64) are within "
+                f"{tol:.0e} of the update's loss (Section 8.4)")
         if run.unresolved:
             line += (f" - WARNING: except at up to {run.unresolved_points} points, where the limit of "
                      f"{run.s.get('max_substeps', MAX_SUBSTEPS)} substeps was reached with a disagreement of up to "
