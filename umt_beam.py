@@ -727,6 +727,10 @@ class SteelParameters:
     thermal: Thermal = field(default_factory=Thermal)
     phi_c0: float = 0.0  # initial impulse index
     phi_k0: float = 0.0  # initial stiffness index
+    # the macroscopic yield stress of the steel, Pa: the law describes microplasticity and anelasticity
+    # in a body that stays below it (ASTM A36: at least 250 MPa). It changes no result; the summary
+    # reports where the von Mises stress has passed it.
+    macro_yield: float = 250e6
 
     @property
     def K0(self):
@@ -777,7 +781,7 @@ class SteelParameters:
             problems.append("Young's modulus must be positive")
         if not -1 < self.nu < 0.5:
             problems.append("Poisson's ratio must lie between -1 and 0.5")
-        for name in ("rho0", "temperature", "T_ref", "molar_mass"):
+        for name in ("rho0", "temperature", "T_ref", "molar_mass", "macro_yield"):
             if not getattr(self, name) > 0:
                 problems.append(f"{name} must be positive")
         for name in ("eta_lattice", "eta_eddy", "reaction_power"):
@@ -2151,6 +2155,16 @@ class Run:
         self.losses = {k: 0.0 for k in LOSSES}
         self.beyond = 0.0  # work along the resolved path inside the steps beyond their endpoint quadrature
         self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
+        self.peak_stress = np.zeros(model.gauss_count)  # the largest von Mises stress at each point so far
+        self.loss_density = np.zeros(model.gauss_count)  # the energy each point has dissipated, J/m^3
+        # the end zones: within one section size of a support, where a clamp's idealized edge makes the
+        # stress singular (Saint-Venant): the loss beyond them is the body's, independent of that edge
+        span = np.ptp(problem.mesh.nodes, axis=0)
+        x = model.points.reshape(-1, 3)[:, 0]
+        self.end_zone = max(span[1], span[2])
+        self.near_support = np.zeros(model.gauss_count, bool)
+        for sup in problem.supports:
+            self.near_support |= np.abs(x - sup["x"]) <= self.end_zone
         self.substeps = np.ones(model.gauss_count, dtype=int)  # material substeps at each point
         self.substep_check = {}  # the last step's substep acceptance, for the history
         self.unresolved, self.unresolved_points = 0.0, 0  # disagreement left at the substep limit, and where
@@ -2475,6 +2489,8 @@ class Run:
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
+            self.loss_density += losses[k]
+        self.peak_stress = np.maximum(self.peak_stress, von_mises(stress))
         # the step's endpoint (trapezoid) work at each point, which the structure delivers, against the
         # work along the resolved path inside the step, which the material's heat and storage account for
         step_work = 0.5 * np.einsum("pi,pi->p", self.stress + stress,
@@ -2543,6 +2559,8 @@ class Run:
             "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "von_mises_max": float(von_mises(self.stress).max()),
+            "lost_beyond_end_zones": model.volume_integral(np.where(self.near_support, 0.0, self.loss_density)),
+            "volume_above_yield": model.volume_integral((self.peak_stress > self.pb.params.macro_yield) * 1.0),
             **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
             **({"pinning_check": self.pinning_check} if self.pinning_check is not None else {}),
             **(self.audit or {}),
@@ -2860,6 +2878,7 @@ class Run:
             self.peak, self.baseline = None, None
             self.work, self.losses = 0.0, {k: 0.0 for k in LOSSES}
             self.beyond = self.material_defect = 0.0
+            self.loss_density = np.zeros_like(self.loss_density)  # the peak stress keeps the preparation's
             self._reset_heat()
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
             f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"], 1.0, ("gravity",))
@@ -2996,6 +3015,8 @@ def outcomes(run):
              "total loss": last["lost"], **{f"{k} loss": last[f"loss_{k}"] for k in LOSSES},
              "physical entropy": last["entropy_generated"],
              "mean Phi_c": last["phi_c_mean"], "mean Phi_k": last["phi_k_mean"]}
+    if "lost_beyond_end_zones" in last:  # the loss beyond one section size of a support
+        whole["bulk loss"] = last["lost_beyond_end_zones"]
     if run.peak is not None:
         whole["largest displacement"] = run.peak["size"]
     frequency = vibration_frequency(run) if run.s["type"] == "dynamic" else None
@@ -3222,6 +3243,31 @@ def cycle_losses(run):
     return np.diff(np.interp(ends, t, [r["thermoelastic_exchange"] for r in h]))
 
 
+def _domain_lines(run):
+    """Where the stress has passed the macroscopic yield stress, and how much of the loss lies within
+    one section size of a support, where a clamp's idealized edge makes the stress singular."""
+    pb, last = run.pb, run.history[-1]
+    model, Y = pb.model, pb.params.macro_yield
+    over = run.peak_stress > Y
+    volume = model.volume_integral(np.ones(model.gauss_count))
+    lines = [f"  macroscopic yield stress {_fmt(Y / 1e6, 'MPa')}: the largest von Mises stress of the run "
+             f"{_fmt(run.peak_stress.max() / 1e6, 'MPa')}"]
+    if over.any():
+        x = model.points.reshape(-1, 3)[:, 0]
+        far = min((float(np.abs(x[over] - s["x"]).max()) for s in pb.supports), default=float("nan"))
+        lines[-1] += (f" - WARNING: above it in {last['volume_above_yield'] / volume:.2%} of the volume, up to "
+                      f"{far:.4g} m from a support; the law describes a body below its macroscopic yield, so "
+                      f"there these results are outside its domain")
+    else:
+        lines[-1] += ", below it everywhere"
+    if pb.supports and last["lost"] > 0:
+        near = last["lost"] - last["lost_beyond_end_zones"]
+        lines.append(f"  loss within one section size ({run.end_zone:.4g} m) of a support, where an idealized "
+                     f"clamp's edge makes the stress singular: {near:.4e} J ({near / last['lost']:.1%} of the "
+                     f"total); beyond it {last['lost_beyond_end_zones']:.4e} J")
+    return lines
+
+
 def summary(config, problem, run):
     pb, h = problem, run.history
     last = h[-1]
@@ -3325,7 +3371,9 @@ def summary(config, problem, run):
         lines.append(f"  support {i + 1} ({s['type']} at x = {s['x']} m): reaction "
                      f"({last[f'support{i + 1}_Fx']:.4e}, {last[f'support{i + 1}_Fy']:.4e}, "
                      f"{last[f'support{i + 1}_Fz']:.4e}) N")
-    lines += [f"  largest von Mises stress {_fmt(last['von_mises_max'] / 1e6, 'MPa')} (at a Gauss point)",
+    lines += [f"  largest von Mises stress {_fmt(last['von_mises_max'] / 1e6, 'MPa')} (at a Gauss point)"]
+    lines += _domain_lines(run)
+    lines += [
               f"  Phi_c: largest {last['phi_c_max']:.4e}, volume mean {last['phi_c_mean']:.4e}"
               + ("" if not last.get("fourier_entropy") else
                  " - includes all the Fourier entropy, DECLARED vibration-generated by the input"
@@ -3979,6 +4027,8 @@ TAIL_FIELDS = [
     ("eta_lattice", "Lattice viscosity eta_lat (Eq. 47)", "Pa s", "nonnegative"),
     ("eta_eddy", "Eddy-current viscosity eta_eddy (Eq. 40)", "Pa s", "nonnegative"),
     ("reaction_power", "Structural reaction power D_chi, prescribed", "W/m^3", "nonnegative"),
+    ("macro_yield", "Macroscopic yield stress of the steel (the law describes the body below it; "
+                    "A36: at least 250 MPa)", "Pa", "positive"),
 ]
 ACTIVATION = [("seeded", "seeded: f = f_max [a0 + (1 - a0) Phi_k]"), ("fixed", "fixed: f = f_max a0")]
 REACTION_SWITCH = "Structural reaction with its own chemical energy (manuscript Eqs. 55-56)"
@@ -4068,7 +4118,7 @@ def ask_each(q, m):
     if m["micro"]["enabled"]:
         _ask_micro(q, m)
     for key, question, unit, kind in TAIL_FIELDS:
-        m[key] = _ask_value(q, question, m[key], unit, kind)
+        m[key] = _ask_value(q, question, m.get(key, getattr(SteelParameters, key)), unit, kind)
     m["reaction"]["enabled"] = q.yes(REACTION_SWITCH + "?", m["reaction"]["enabled"])
     if m["reaction"]["enabled"]:
         _ask_reaction(q, m)
@@ -4104,7 +4154,7 @@ def material_rows(m):
             rows.append((f"  {question}", _pretty(m["micro"][key], unit),
                          ("value", ("micro", key), question, unit, kind)))
         rows.append(("  activation of new sites", m["micro"]["activation"], ("activation",)))
-    rows += [(question, _pretty(m[key], unit), ("value", (key,), question, unit, kind))
+    rows += [(question, _pretty(m.get(key, getattr(SteelParameters, key)), unit), ("value", (key,), question, unit, kind))
              for key, question, unit, kind in TAIL_FIELDS]
     rows.append((REACTION_SWITCH, "on" if m["reaction"]["enabled"] else "off", ("reaction",)))
     if m["reaction"]["enabled"]:
@@ -4208,7 +4258,7 @@ def parameters(m):
         pinning=[Pinning(**b) for b in m["pinning"]],
         micro=Microplastic(**micro) if micro.get("enabled") else Microplastic(enabled=False),
         eta_lattice=m["eta_lattice"], eta_eddy=m["eta_eddy"], reaction_power=m["reaction_power"],
-        thermal=Thermal(**m.get("thermal", {})), reaction=Reaction(**m.get("reaction", {})),
+        macro_yield=m.get("macro_yield", SteelParameters.macro_yield), thermal=Thermal(**m.get("thermal", {})), reaction=Reaction(**m.get("reaction", {})),
     ).validate()
 
 

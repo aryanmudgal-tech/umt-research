@@ -1,5 +1,6 @@
 """Interior points of the beam program: the stress and the indices at a material point named by its
-position, the same point in every mesh, read from the 27 Gauss points of the element that holds it."""
+position, the same point in every mesh, integrated there as a material point of its own. And where in
+the body the stress passes the macroscopic yield stress, and how much of the loss lies by a support."""
 
 import json
 import math
@@ -101,3 +102,23 @@ def test_the_points_are_asked_for_among_the_advanced_settings(tmp_path):
     assert main(["--output", str(tmp_path)], ask=ask, say=lambda *a: None) == 0
     saved = json.loads((tmp_path / "inputs.json").read_text())
     assert saved["output"]["probes"] == [[0.5, 0.01, 0.0], [1.0, -0.005, 0.005]]
+
+
+def test_the_summary_says_where_the_stress_passes_the_macroscopic_yield_and_where_the_loss_lies():
+    """A cantilever loaded to 2500 N: about 375 MPa nominal at the clamp. With A36's 250 MPa the
+    summary warns, and says how far from the support; with 1 GPa it does not. The loss beyond one
+    section size of the clamp is reported, and tested as an outcome."""
+    c = config(None, probes=())
+    _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
+    text = section.summary(c, run.pb, run)
+    assert "macroscopic yield stress 250 MPa" in text and "WARNING: above it in" in text
+    last = run.history[-1]
+    assert 0 < last["volume_above_yield"] and last["lost"] > last["lost_beyond_end_zones"] > 0
+    assert "loss within one section size (0.02 m) of a support" in text
+    assert outcomes(run)[0]["bulk loss"] == last["lost_beyond_end_zones"]
+    c["material"]["macro_yield"] = 1e9
+    _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
+    assert "below it everywhere" in section.summary(c, run.pb, run)
+    c["material"]["macro_yield"] = -1.0
+    with pytest.raises(ValueError, match="macro_yield must be positive"):
+        run_config(c, say=lambda *a: None, write=False)
