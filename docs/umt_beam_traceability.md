@@ -83,9 +83,9 @@ Functions are in `umt_beam.py`; tests are in `evals/test_umt_beam_*.py`. Every e
 | 52 | Vacancy creation kinetics and reservoir power | Not implemented | | |
 | 53 | Vacancy diffusion | Not implemented | | |
 | 54 | Coupled heat and vacancy flux | Not implemented (nor in the manuscript's own code) | | |
-| 55 | Structural reaction: affinity, kinetics, dissipation | Implemented. G, H and L are externally supplied constants | `Reaction.step`, `Reaction.stored` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
+| 55 | Structural reaction: affinity, kinetics, dissipation | Implemented, forward and irreversible only. G, H and L are externally supplied constants. Recovery, healing and reverse transformation are not implemented | `Reaction.step`, `Reaction.stored` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
 | 56 | Its closed form and heat Q_r, with χ ≤ 1 | Implemented | `Reaction.step` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
-| 57 | Allocation of Qo, Qμ, Qχ, Qrelease | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+| 57 | Allocation of Qo, Qμ, Qχ, Qrelease | Implemented, at T_mid of each substep | `SteelPoint.update`, `SteelPoint.integrate` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat`, `test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle` |
 
 A separate input, the prescribed reaction power Dχ (W/m³), is **externally supplied**. It has no chemical state behind it, and the results say "PRESCRIBED" whenever it is used.
 
@@ -98,8 +98,8 @@ A separate input, the prescribed reaction power Dχ (W/m³), is **externally sup
 | 60 | Pinning minimisation | Implemented | `SteelPoint._pinning` | `test_the_saturated_pinning_update_is_the_constrained_minimum` |
 | 61 | Exponential update of Φk | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
 | 62 | Release energy at the midpoint | Implemented | `SteelPoint.update` | `test_seeded_activation_releases_stored_energy` |
-| 63 | Frozen-source substep | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
-| 64 | Work defect | Implemented and reported. **Difference from Section 8.4:** substeps are accepted when successive refinements agree; the defect itself is not an acceptance test | `SteelPoint.integrate`, `Run._refine` | `test_the_manuscripts_substep_table_is_reproduced` |
+| 63 | Frozen-source substep | Implemented, at T_mid of each substep | `SteelPoint.update`, `SteelPoint.integrate` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat`, `test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle` |
+| 64 | Work defect | Implemented, and its absolute substep values summed over the run are an acceptance check against the mechanical loss. **Difference from Section 8.4:** it is not a test of each update; substeps are accepted when successive refinements agree. At a reversal inside a step the defect is the step's whole sliding loss, and substeps remove it without changing the loss | `SteelPoint.integrate`, `Run._refine`, `assess` | `test_the_manuscripts_substep_table_is_reproduced`, `test_a_reversal_inside_a_step_is_missed_by_the_trapezoid_work_not_by_the_loss`, `test_a_large_chemical_ledger_cannot_hide_a_mechanical_error` |
 | 65-66 | Circular-rod screening and calibration | Not implemented: calibration of parameters is outside the beam solver | | |
 
 The conversions of Section 8.5 and the experiments of Sections 10 and 11 are not in the program.
@@ -122,7 +122,7 @@ The conversions of Section 8.5 and the experiments of Sections 10 and 11 are not
 | 14 | ḣ + fint = fext | Implemented in the equivalent form of Eq. 15 | `Run.dynamic` | `test_impulse_audit_of_spec_eq_16` |
 | 15 | Consistent mass; M d̈ + fint = fext | Implemented | `Model.mass`, `Run.dynamic` | `test_mass_matrix_carries_the_physical_mass` |
 | 16 | Discrete impulse identity | Implemented as an audit | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
-| 17-18 | Mechanical work identity and energy balance | Implemented | `Run._record` | `test_energy_balance_of_a_released_cantilever` |
+| 17-18 | Mechanical work identity and energy balance | Implemented; the largest imbalance is an acceptance check against the mechanical loss, apart from the first law of the whole body | `Run._record`, `assess` | `test_energy_balance_of_a_released_cantilever`, `test_a_large_chemical_ledger_cannot_hide_a_mechanical_error` |
 | 19 | Change of observer | Implemented by the form of the equations, and tested | `Run.dynamic` | `test_a_moving_observer_sees_the_same_material` |
 | 20-21 | Two-node element and its fixed-strain example | Context: the program uses 20-node solids. The branch hold is tested at a point | | `test_relaxation_hold_dissipates_the_branch_energy` |
 | 22 | Impulse example: 30, 71/3 and 21 N s | Implemented; the printed numbers are reproduced | `LoadSet.at` | `test_the_specifications_impulse_example` |
