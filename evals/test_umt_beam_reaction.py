@@ -54,7 +54,7 @@ def test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat():
 
 
 def test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle():
-    """JMPS Eqs. (52) and (63) at T_mid. A prescribed power with the temperature rising linearly from
+    """JMPS Eqs. (57) and (63) at T_mid. A prescribed power with the temperature rising linearly from
     298 K to 398 K over 1 s (an interval far larger than any step of a vibration): the entropy is
     the midpoint sum of Q / (rho0 T_mid), second order in the substeps, against the exact integral
     Q / (rho0 dT) ln(398 / 298). At each substep's end temperature it was first order, 13 % low in one."""

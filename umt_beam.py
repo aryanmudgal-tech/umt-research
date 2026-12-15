@@ -959,7 +959,7 @@ class SteelPoint:
         through the substep, for the viscous heat: "constant" (rate1 throughout, as in a static
         step's backward rate) or "linear" (from the committed rate to rate1, as within a Newmark
         step). temperature: the temperature at each point (P,) at the middle of the substep, T_mid of
-        Eqs. (52) and (63), when the temperature field is
+        Eqs. (57) and (63), when the temperature field is
         solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off); None
         uses the uniform T.
         Returns (stress paired with engineering strain (P, 6), new state, per-point energies in
@@ -1127,7 +1127,7 @@ class SteelPoint:
     def integrate(self, state, path, dt, substeps):
         """Advance every point over a step along path (a StrainPath) in substeps (P,) uniform
         substeps each, JMPS Section 8.4: every substep is one update along the chord of the path
-        between its ends, at the temperature of its middle (T_mid of Eqs. 52 and 63). Returns
+        between its ends, at the temperature of its middle (T_mid of Eqs. 57 and 63). Returns
         update's four results, with every energy summed over the substeps, "defect_abs" the sum of
         the absolute substep defects of Eq. (64), "travel" the length of the deviatoric strain path
         walked, and the admissibility ratios the largest over the substeps."""
