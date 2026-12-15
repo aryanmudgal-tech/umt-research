@@ -2,7 +2,7 @@
 
     .venv/bin/python benchmarks/umt_beam/run_benchmarks.py
 
-writes results.txt beside this file (about twenty minutes on an idle machine with four fast cores; give
+writes results.txt beside this file (about forty minutes on an idle machine with eight cores; give
 another number of processes as an argument). Each finished run is kept in runs/ under the SHA-256 of
 umt_beam.py, so a run that was interrupted picks up where it stopped, and never with another version's
 numbers. Every beam case is an
@@ -153,7 +153,7 @@ def main():
         print(text, flush=True)
 
     jobs = {}
-    for steps in (20, 40, 80, 160, 320, 640):
+    for steps in (20, 40, 80, 160, 320, 640, 1280, 2560):
         jobs["ring", steps] = ("ring_down", {"analysis.dt": 0.01 / steps, "analysis.steps": steps})
     for n in (8, 32):
         jobs["along", n] = ("ring_down", {"geometry.elements_along": n})
@@ -168,6 +168,10 @@ def main():
                                                  "analysis.dt": 0.01 / steps, "analysis.steps": steps})
     for k, (along, size, steps) in zip(COMBINED, PLASTIC_LEVELS[::2]):
         jobs["plastic_combined", k] = ("ring_down_microplastic", {
+            "geometry.elements_along": along, "geometry.section.element_size": size,
+            "analysis.dt": 0.01 / steps, "analysis.steps": steps})
+    for k, (along, size, steps) in enumerate(PLASTIC_LEVELS, 1):  # 600 N: below the macroscopic yield
+        jobs["below", k] = ("ring_down_below_yield", {
             "geometry.elements_along": along, "geometry.section.element_size": size,
             "analysis.dt": 0.01 / steps, "analysis.steps": steps})
     for steps in (10, 20, 40, 80):
@@ -187,8 +191,8 @@ def main():
     files = {k: keep / ("_".join(map(str, k)) + ".json") for k in jobs}
     started = time.time()
     with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 5) as pool:
-        first = [("plastic_combined", 3), ("plastic", 5120), ("across", 0.005), ("along", 32), ("plastic", 2560),
-                 ("ring", 640)]  # the long ones
+        first = [("ring", 2560), ("plastic_combined", 3), ("below", 3), ("plastic", 5120), ("ring", 1280),
+                 ("across", 0.005), ("along", 32), ("plastic", 2560), ("ring", 640)]  # the long ones
         order = [k for k in first + [k for k in jobs if k not in first] if not files[k].exists()]
         futures = {pool.submit(beam, jobs[k]): k for k in order}
         for done in as_completed(futures):
@@ -202,11 +206,11 @@ def main():
     for name, digest in u.MANUSCRIPTS.items():
         out(f"compared with {name}, SHA-256 {digest}")
     names = BEAM + ["vibration frequency", "largest kinetic energy", "largest stored energy", "largest displacement",
-                    "largest von Mises stress"] + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max",
+                    "largest von Mises stress", "volume_above_yield", "lost_beyond_end_zones"] + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max",
                                                    "material_work_defect", "work defect / loss", "mechanical imbalance / loss"]
     probes = [f"probe{i}_{k}" for i in (1, 2) for k in ("stress_xx", "von_mises", "phi_c", "phi_k", "s_c", "s_k")]
     probes += [f"probe {i} largest von Mises stress" for i in (1, 2)]
-    steps = (20, 40, 80, 160, 320, 640)
+    steps = (20, 40, 80, 160, 320, 640, 1280, 2560)
     rows = [result["ring", s] for s in steps]
     table(out, "1. Ring-down, 100 N release, 10 ms after it: time steps (16 x 2 x 2 elements)", names, rows,
           [str(s) for s in steps])
@@ -230,6 +234,12 @@ def main():
     table(out, "12. The same with the time step, the length and the section refined together: " + ", ".join(
           f"{a} x {round(0.02 / s)} x {round(0.02 / s)} elements and {n} steps" for a, s, n in PLASTIC_LEVELS),
           names + probes, levels, [f"level {k}" for k in range(1, len(levels) + 1)])
+    out(f"   largest substeps {[r['substeps'] for r in levels]}, disagreement left {[r['unresolved'] for r in levels]}, "
+        f"seconds {[round(r['seconds']) for r in levels]}")
+    levels = [result["below", k] for k in (1, 2, 3)]
+    table(out, "14. Ring-down at 600 N, below the macroscopic yield stress (nominal 180 MPa at the clamp): the "
+          "levels of Table 12; probe 1 at (0.03, 0.0095, 0.003) m, by the surface 3 cm from the clamp, probe 2 at "
+          "(0.21, 0.004, 0.003) m", names + probes, levels, [f"level {k}" for k in (1, 2, 3)])
     out(f"   largest substeps {[r['substeps'] for r in levels]}, disagreement left {[r['unresolved'] for r in levels]}, "
         f"seconds {[round(r['seconds']) for r in levels]}")
     rows = [result["tol", t] for t in (1e-1, 1e-2, 1e-3)]
