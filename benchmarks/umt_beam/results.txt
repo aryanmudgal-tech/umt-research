@@ -1,5 +1,5 @@
 Benchmarks of umt_beam.py (benchmarks/umt_beam/run_benchmarks.py). SI units throughout.
-umt_beam.py 6.0, SHA-256 bd09d0564bfa62e39499d4d7bf0700ab1660711ca58971db207e03794a2e933d
+umt_beam.py 6.1, SHA-256 dd0bcd458a0cdd272db2b9070b5c8812323e57384321902ffccdaae33a9cbe34
 compared with JMPS_TFE_Eq27_Revision.tex (10 December 2026), SHA-256 4a701f869e1f40a474b97bf30f4ce9ce69f63143ba5fe124fc2755f19633c3a7
 compared with UMT_FE_Final_Specification.tex (4 December 2026), SHA-256 b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916
 
@@ -23,7 +23,10 @@ s_c max                     9.1404664e-07  9.8325446e-07  1.1472672e-06  1.24046
 |xi| max                    1.1729269e-04  1.1741967e-04  1.1737095e-04  1.1736904e-04  1.1738074e-04  1.1738061e-04      1.1e-06   90.78
 |zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05  4.0000000e-05  4.0000000e-05  4.0000000e-05      1.7e-16    1.00
 energy defect max           4.9153470e-05  2.8150201e-05  1.9946560e-05  1.4389555e-05  9.4747990e-06  5.1677346e-06      8.3e-01    1.14
-   largest substeps [16, 32, 32, 16, 32, 32], disagreement left at the substep limit [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], seconds [24, 58, 95, 157, 296, 557]
+material_work_defect        9.4455820e-05  4.3729802e-05  1.8443916e-05  8.8221745e-06  4.2857567e-06  2.1868970e-06      9.6e-01    2.16
+work defect / loss          8.4207566e-01  3.4277552e-01  1.2825596e-01  5.6210684e-02  2.6356384e-02  1.3207983e-02      1.0e+00    2.27
+mechanical imbalance / loss  4.3820424e-01  2.2065501e-01  1.3870510e-01  9.1683376e-02  5.8267760e-02  3.1211049e-02      8.7e-01    1.24
+   largest substeps [16, 32, 32, 16, 32, 32], disagreement left at the substep limit [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], seconds [14, 27, 50, 88, 183, 271]
 
 2a. The same at 320 steps: elements along the length
                                         8             16             32  last change   ratio
@@ -45,6 +48,9 @@ s_c max                     1.2278579e-06  1.2292172e-06  1.2390643e-06      7.9
 |xi| max                    1.0919239e-04  1.1738074e-04  1.2009533e-04      2.3e-02    3.02
 |zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05      1.7e-16    0.00
 energy defect max           9.3285914e-06  9.4747990e-06  9.2644875e-06      2.3e-02    0.70
+material_work_defect        4.0879987e-06  4.2857567e-06  4.1876711e-06      2.3e-02    2.02
+work defect / loss          2.4672928e-02  2.6356384e-02  2.5811379e-02      2.1e-02    3.09
+mechanical imbalance / loss  5.6302283e-02  5.8267760e-02  5.7103146e-02      2.0e-02    1.69
 
 2b. The same at 320 steps: elements across the section
                                     1 x 1          2 x 2          4 x 4  last change   ratio
@@ -66,8 +72,11 @@ s_c max                     1.1344669e-06  1.2292172e-06  1.2927421e-06      4.9
 |xi| max                    1.0027319e-04  1.1738074e-04  1.2350537e-04      5.0e-02    2.79
 |zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05      0.0e+00
 energy defect max           8.2380706e-06  9.4747990e-06  9.7381594e-06      2.7e-02    4.70
+material_work_defect        4.1205547e-06  4.2857567e-06  4.8833152e-06      1.2e-01    0.28
+work defect / loss          3.0076338e-02  2.6356384e-02  3.0048636e-02      1.2e-01    1.01
+mechanical imbalance / loss  6.0130497e-02  5.8267760e-02  5.9922080e-02      2.8e-02    1.13
 
-3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2)
+3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2); probe 1 at (0.03, 0.007, 0.003) m, in the microplastic zone 3 cm from the clamp, probe 2 at (0.21, 0.004, 0.003) m, past mid-span
                                       160            320            640           1280           2560           5120  last change   ratio
 uy                         -6.5821569e-03 -6.5329350e-03 -6.5496423e-03 -6.5472087e-03 -6.5494161e-03 -6.5496420e-03      3.4e-05    9.77
 kinetic                     1.4339169e-01  1.3208412e-01  1.3354866e-01  1.2988741e-01  1.2985312e-01  1.3001777e-01      1.3e-03    0.21
@@ -93,6 +102,22 @@ s_k max                     5.9699289e-03  6.0357230e-03  6.0860961e-03  6.12376
 |zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05  4.0000000e-05  4.0000000e-05  4.0000000e-05      3.4e-16    0.00
 |pbar| max                  2.2212662e-05  2.0889775e-05  2.2146599e-05  2.2502283e-05  2.2601551e-05  2.2516303e-05      3.8e-03    1.16
 energy defect max           5.1277685e-04  3.3201518e-04  2.1325413e-04  1.0824442e-04  3.4512510e-05  9.0168501e-06      2.8e+00    2.89
+material_work_defect        7.5458976e-04  3.3704705e-04  1.6042947e-04  5.9354907e-05  2.0188369e-05  6.3227710e-06      2.2e+00    2.82
+work defect / loss          7.0705765e-03  3.0701759e-03  1.4505748e-03  5.3316941e-04  1.8224212e-04  5.7047632e-05      2.2e+00    2.80
+mechanical imbalance / loss  4.8047670e-03  3.0243403e-03  1.9282061e-03  9.7233093e-04  3.1154735e-04  8.1355145e-05      2.8e+00    2.87
+probe1_stress_xx            1.9440963e+08  1.8973345e+08  1.9361102e+08  1.9617841e+08  1.9629760e+08  1.9566735e+08      3.2e-03    0.19
+probe1_von_mises            2.0973704e+08  2.0450844e+08  2.0852314e+08  2.1139093e+08  2.1149309e+08  2.1106004e+08      2.1e-03    0.24
+probe1_phi_c                1.6227420e-05  1.6775747e-05  1.6781635e-05  1.6938683e-05  1.6891284e-05  1.6815052e-05      4.5e-03    0.62
+probe1_phi_k                1.6099635e-05  1.6648079e-05  1.6654041e-05  1.6811037e-05  1.6763672e-05  1.6687492e-05      4.6e-03    0.62
+probe1_s_c                  2.4158463e-03  2.4974782e-03  2.4983549e-03  2.5217354e-03  2.5146790e-03  2.5033300e-03      4.5e-03    0.62
+probe1_s_k                  2.3968223e-03  2.4784715e-03  2.4793594e-03  2.5027321e-03  2.4956808e-03  2.4843395e-03      4.6e-03    0.62
+probe2_stress_xx            2.7172975e+07  2.3485811e+07  2.4146620e+07  2.5936997e+07  2.6262579e+07  2.5298491e+07      3.8e-02    0.34
+probe2_von_mises            2.8369659e+07  2.5384072e+07  2.5538068e+07  2.7208779e+07  2.7392399e+07  2.6627206e+07      2.9e-02    0.24
+probe2_phi_c                1.7768115e-08  1.9167072e-08  2.0651067e-08  2.1064839e-08  2.0674446e-08  2.0993338e-08      1.5e-02    1.22
+probe2_phi_k                1.1102230e-16  1.1102230e-16  1.1102230e-16  1.1102230e-16  1.1102230e-16  1.1102230e-16      0.0e+00
+probe2_s_c                  2.6451625e-06  2.8534272e-06  3.0743513e-06  3.1359500e-06  3.0778316e-06  3.1253059e-06      1.5e-02    1.22
+probe 1 largest von Mises stress  2.1494828e+08  2.2122986e+08  2.2020499e+08  2.1941187e+08  2.1921715e+08  2.1891281e+08      1.4e-03    0.64
+probe 2 largest von Mises stress  5.3088442e+07  5.2944519e+07  5.3779558e+07  5.3340020e+07  5.3338239e+07  5.3433939e+07      1.8e-03    0.02
    largest substeps [32, 32, 32, 32, 32, 16], disagreement left [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 3b. The same at 320 steps: 8 elements along the length, then 16
@@ -121,6 +146,22 @@ s_k max                     6.0357230e-03  7.7802422e-03      2.2e-01
 |zeta| max                  4.0000000e-05  4.0000000e-05      0.0e+00
 |pbar| max                  2.0889775e-05  2.5826938e-05      1.9e-01
 energy defect max           3.3201518e-04  3.9532135e-04      1.6e-01
+material_work_defect        3.3704705e-04  4.0361306e-04      1.6e-01
+work defect / loss          3.0701759e-03  3.4823249e-03      1.2e-01
+mechanical imbalance / loss  3.0243403e-03  3.4107850e-03      1.1e-01
+probe1_stress_xx            1.8973345e+08  1.9576702e+08      3.1e-02
+probe1_von_mises            2.0450844e+08  1.9702875e+08      3.8e-02
+probe1_phi_c                1.6775747e-05  1.5995721e-05      4.9e-02
+probe1_phi_k                1.6648079e-05  1.5868868e-05      4.9e-02
+probe1_s_c                  2.4974782e-03  2.3813523e-03      4.9e-02
+probe1_s_k                  2.4784715e-03  2.3624670e-03      4.9e-02
+probe2_stress_xx            2.3485811e+07  3.0055955e+07      2.2e-01
+probe2_von_mises            2.5384072e+07  3.0335446e+07      1.6e-01
+probe2_phi_c                1.9167072e-08  1.7662642e-08      8.5e-02
+probe2_phi_k                1.1102230e-16  0.0000000e+00
+probe2_s_c                  2.8534272e-06  2.6294605e-06      8.5e-02
+probe 1 largest von Mises stress  2.2122986e+08  2.1458314e+08      3.1e-02
+probe 2 largest von Mises stress  5.2944519e+07  5.3387461e+07      8.3e-03
 
 3c. The same at 320 steps: 2 x 2 elements across the section, then 4 x 4
                                     2 x 2          4 x 4  last change   ratio
@@ -148,6 +189,66 @@ s_k max                     6.0357230e-03  7.2344985e-03      1.7e-01
 |zeta| max                  4.0000000e-05  4.0000000e-05      0.0e+00
 |pbar| max                  2.0889775e-05  2.4359487e-05      1.4e-01
 energy defect max           3.3201518e-04  3.5454376e-04      6.4e-02
+material_work_defect        3.3704705e-04  3.7111274e-04      9.2e-02
+work defect / loss          3.0701759e-03  3.1849006e-03      3.6e-02
+mechanical imbalance / loss  3.0243403e-03  3.0427051e-03      6.0e-03
+probe1_stress_xx            1.8973345e+08  1.8410968e+08      3.1e-02
+probe1_von_mises            2.0450844e+08  2.0682853e+08      1.1e-02
+probe1_phi_c                1.6775747e-05  2.3065739e-05      2.7e-01
+probe1_phi_k                1.6648079e-05  2.2932146e-05      2.7e-01
+probe1_s_c                  2.4974782e-03  3.4338653e-03      2.7e-01
+probe1_s_k                  2.4784715e-03  3.4139767e-03      2.7e-01
+probe2_stress_xx            2.3485811e+07  2.3946224e+07      1.9e-02
+probe2_von_mises            2.5384072e+07  2.5633026e+07      9.7e-03
+probe2_phi_c                1.9167072e-08  1.9849325e-08      3.4e-02
+probe2_phi_k                1.1102230e-16  0.0000000e+00
+probe2_s_c                  2.8534272e-06  2.9549950e-06      3.4e-02
+probe 1 largest von Mises stress  2.2122986e+08  2.2537156e+08      1.8e-02
+probe 2 largest von Mises stress  5.2944519e+07  5.3491694e+07      1.0e-02
+
+12. The same with the time step, the length and the section refined together: 4 x 1 x 1 elements and 160 steps, 8 x 2 x 2 elements and 320 steps, 16 x 4 x 4 elements and 640 steps
+                                  level 1        level 2        level 3  last change   ratio
+uy                         -6.2882221e-03 -6.5329350e-03 -6.6741609e-03      2.1e-02    1.73
+kinetic                     4.0441190e-01  1.3208412e-01  1.1989055e-01      1.0e-01   22.33
+stored                      2.6055858e+00  2.9557378e+00  2.9829936e+00      9.1e-03   12.85
+loss_relaxation             7.0296354e-04  7.8261033e-04  8.0740128e-04      3.1e-02    3.21
+loss_pinning                7.5181434e-04  8.3523495e-04  1.0160277e-03      1.8e-01    0.46
+loss_microplastic           7.4709868e-02  1.0813977e-01  1.2218414e-01      1.1e-01    2.38
+loss_release                1.5634412e-05  2.3407085e-05  2.5727330e-05      9.0e-02    3.35
+lost                        7.6180280e-02  1.0978102e-01  1.2403330e-01      1.1e-01    2.36
+entropy_generated           2.7876826e-04  4.2220018e-04  4.7176419e-04      1.1e-01    2.89
+phi_c_max                   1.3521944e-05  4.0736044e-05  5.8991778e-05      3.1e-01    1.49
+phi_c_mean                  1.5001249e-06  2.2719213e-06  2.5386435e-06      1.1e-01    2.89
+phi_k_max                   1.3405998e-05  4.0542403e-05  5.8722618e-05      3.1e-01    1.49
+phi_k_mean                  1.4589461e-06  2.2264919e-06  2.4891198e-06      1.1e-01    2.92
+vibration frequency         1.0441155e+02  1.0039631e+02  9.9615945e+01      7.8e-03    5.15
+largest kinetic energy      3.0461415e+00  3.1142439e+00  3.1380331e+00      7.6e-03    2.86
+largest stored energy       3.0858761e+00  3.1972709e+00  3.2266034e+00      9.1e-03    3.80
+largest displacement        6.8757193e-03  7.1290236e-03  7.1948304e-03      9.1e-03    3.85
+largest von Mises stress    1.9631972e+08  2.7317352e+08  3.2683505e+08      1.6e-01    1.43
+s_c max                     2.0130430e-03  6.0645518e-03  8.7824422e-03      3.1e-01    1.49
+s_k max                     1.9957818e-03  6.0357230e-03  8.7423697e-03      3.1e-01    1.49
+|xi| max                    7.4349997e-04  9.8164600e-04  1.1125283e-03      1.2e-01    1.82
+|zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05      0.0e+00
+|pbar| max                  8.8477227e-06  2.0889775e-05  2.7549817e-05      2.4e-01    1.81
+energy defect max           3.0741021e-04  3.3201518e-04  3.1401722e-04      5.7e-02    1.37
+material_work_defect        5.6165827e-04  3.3704705e-04  2.0214551e-04      6.7e-01    1.67
+work defect / loss          7.3727515e-03  3.0701759e-03  1.6297681e-03      8.8e-01    2.99
+mechanical imbalance / loss  4.0352990e-03  3.0243403e-03  2.5317170e-03      1.9e-01    2.05
+probe1_stress_xx            1.6500713e+08  1.8973345e+08  1.9334160e+08      1.9e-02    6.85
+probe1_von_mises            1.3653480e+08  2.0450844e+08  1.9030244e+08      7.5e-02    4.78
+probe1_phi_c                8.3211227e-06  1.6775747e-05  1.8247963e-05      8.1e-02    5.74
+probe1_phi_k                8.2335346e-06  1.6648079e-05  1.8123734e-05      8.1e-02    5.70
+probe1_s_c                  1.2387836e-03  2.4974782e-03  2.7166229e-03      8.1e-02    5.74
+probe1_s_k                  1.2257441e-03  2.4784715e-03  2.6981284e-03      8.1e-02    5.70
+probe2_stress_xx            3.3252279e+07  2.3485811e+07  2.7913045e+07      1.6e-01    2.21
+probe2_von_mises            3.8255879e+07  2.5384072e+07  2.8216110e+07      1.0e-01    4.55
+probe2_phi_c                1.8870792e-08  1.9167072e-08  1.8842590e-08      1.7e-02    0.91
+probe2_phi_k                0.0000000e+00  1.1102230e-16  0.0000000e+00
+probe2_s_c                  2.8093195e-06  2.8534272e-06  2.8051212e-06      1.7e-02    0.91
+probe 1 largest von Mises stress  1.6865492e+08  2.2122986e+08  2.1235626e+08      4.2e-02    5.92
+probe 2 largest von Mises stress  4.7228588e+07  5.2944519e+07  5.4513459e+07      2.9e-02    3.64
+   largest substeps [32, 32, 32], disagreement left [0.0, 0.0, 0.0], seconds [46, 143, 1022]
 
 4. The same at 160 steps: tolerance of the substep check (default 1e-2)
                                      1e-1           1e-2           1e-3  last change   ratio
@@ -175,6 +276,9 @@ s_k max                     5.9699838e-03  5.9699289e-03  5.9698964e-03      5.4
 |zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05      1.7e-16    0.00
 |pbar| max                  2.2212821e-05  2.2212662e-05  2.2212534e-05      5.7e-06    1.25
 energy defect max           5.1471757e-04  5.1277685e-04  5.1230400e-04      9.2e-04    4.10
+material_work_defect        1.2288359e-03  7.5458976e-04  2.0485436e-04      2.7e+00    0.86
+work defect / loss          1.1514644e-02  7.0705765e-03  1.9194437e-03      2.7e+00    0.86
+mechanical imbalance / loss  4.8230930e-03  4.8047670e-03  4.8001845e-03      9.5e-04    4.00
    largest substeps [2, 32, 512], disagreement left [0.0, 0.0, 0.0]
 
 9. Ring-down, 100 N, 10 ms: time step, length and section refined together (4 x 1 x 1 elements and 80 steps, 8 x 2 x 2 and 160, 16 x 4 x 4 and 320)
@@ -197,37 +301,46 @@ s_c max                     9.7140804e-07  1.1829758e-06  1.2927421e-06      8.5
 |xi| max                    8.3072816e-05  1.0918944e-04  1.2350537e-04      1.2e-01    1.82
 |zeta| max                  4.0000000e-05  4.0000000e-05  4.0000000e-05      1.7e-16    0.00
 energy defect max           2.1240480e-05  1.4698526e-05  9.7381594e-06      5.1e-01    1.32
+material_work_defect        1.3514123e-05  7.9443076e-06  4.8833152e-06      6.3e-01    1.82
+work defect / loss          9.8782590e-02  5.0412385e-02  3.0048636e-02      6.8e-01    2.38
+mechanical imbalance / loss  1.5525903e-01  9.3272793e-02  5.9922080e-02      5.6e-01    1.86
 
 10. Structural reaction with load, microplastic flow, relaxation, pinning and convection, one cycle: steps
                                        10             20             40             80  last change   ratio
-work                        1.4481856e-02  2.1726876e-02  2.2110665e-02  2.2206941e-02      4.3e-03    3.99
+work                        1.4481935e-02  2.1726958e-02  2.2110777e-02  2.2207021e-02      4.3e-03    3.99
 chemical_work               2.1099517e+02  2.1099517e+02  2.1099517e+02  2.1099517e+02      6.7e-16    0.00
 chemical_stored             3.4780439e+01  3.4780439e+01  3.4780439e+01  3.4780439e+01      4.1e-16    1.00
 reaction_heat               1.7621473e+02  1.7621473e+02  1.7621473e+02  1.7621473e+02      1.6e-16    3.00
 heat + chemical store       2.1099517e+02  2.1099517e+02  2.1099517e+02  2.1099517e+02      0.0e+00
 chemical_defect             0.0000000e+00 -5.6843419e-14  2.8421709e-14 -1.1368684e-13      1.2e+00    0.60
 reaction_progress_mean      6.5935991e-01  6.5935991e-01  6.5935991e-01  6.5935991e-01      3.4e-16    0.50
-lost                        1.3276338e-02  1.9083548e-02  1.9208888e-02  1.9244550e-02      1.9e-03    3.51
-stored                      4.7343289e-04  6.2575263e-04  6.3133309e-04  6.3280117e-04      2.3e-03    3.80
-coupling_energy             2.9478400e+00  2.9479072e+00  2.9478998e+00  2.9478977e+00      6.9e-07    3.65
-heat_stored                 1.7054508e+02  1.7054840e+02  1.7054795e+02  1.7054784e+02      6.3e-07    4.17
-heat_to_surroundings        2.7372119e+00  2.7398094e+00  2.7404353e+00  2.7405919e+00      5.7e-05    4.00
-first law max               1.3968052e-03  2.8133268e-04  1.1868164e-04  3.6107817e-05      2.3e+00    1.97
-entropy produced            5.9076794e-01  5.9079354e-01  5.9080291e-01  5.9080904e-01      1.0e-05    1.53
-entropy_state               5.8162375e-01  5.8163507e-01  5.8163354e-01  5.8163317e-01      6.3e-07    4.16
-entropy_to_surroundings     9.1718337e-03  9.1804414e-03  9.1825143e-03  9.1830329e-03      5.6e-05    4.00
-entropy_defect              2.7644597e-05  2.1969911e-05  1.3143988e-05  7.1605937e-06      8.4e-01    1.48
-fourier_entropy             6.6544781e-06  6.9847035e-06  7.0697428e-06  7.0911514e-06      3.0e-03    3.97
-phi_k_max                   6.3415349e-03  6.3433610e-03  6.3434268e-03  6.3434849e-03      9.2e-06    1.13
-phi_k_mean                  6.3389110e-03  6.3391658e-03  6.3392609e-03  6.3393251e-03      1.0e-05    1.48
-phi_c_max                   2.9363547e-06  4.9181022e-06  4.9294180e-06  4.9330207e-06      7.3e-04    3.14
-T_mean                      2.9858151e+02  2.9858152e+02  2.9858152e+02  2.9858152e+02      1.2e-09    4.17
+lost                        1.3273553e-02  1.9083630e-02  1.9208991e-02  1.9244622e-02      1.9e-03    3.52
+energy defect max           1.3908213e-03  2.8053465e-04  1.1869607e-04  3.6111432e-05      2.3e+00    1.96
+mechanical imbalance / loss  1.0478139e-01  1.4700277e-02  6.1791933e-03  1.8764428e-03      2.3e+00    1.98
+material_work_defect        1.9930956e-04  2.3118835e-04  1.6046562e-04  9.0487108e-05      7.7e-01    1.01
+work defect / loss          1.5015540e-02  1.2114485e-02  8.3536726e-03  4.7019427e-03      7.8e-01    1.03
+stored                      4.7343799e-04  6.2575604e-04  6.3134250e-04  6.3280890e-04      2.3e-03    3.81
+coupling_energy             2.9478396e+00  2.9479069e+00  2.9478996e+00  2.9478977e+00      6.6e-07    3.73
+heat_stored                 1.7054508e+02  1.7054840e+02  1.7054795e+02  1.7054784e+02      6.3e-07    4.16
+heat_to_surroundings        2.7372118e+00  2.7398094e+00  2.7404353e+00  2.7405919e+00      5.7e-05    4.00
+first law max               1.3939455e-03  2.8133558e-04  1.1868165e-04  3.6107829e-05      2.3e+00    1.97
+entropy produced            5.9079631e-01  5.9081564e-01  5.9081608e-01  5.9081621e-01      2.2e-07    3.34
+entropy_state               5.8162374e-01  5.8163507e-01  5.8163354e-01  5.8163317e-01      6.3e-07    4.16
+entropy_to_surroundings     9.1718335e-03  9.1804414e-03  9.1825143e-03  9.1830329e-03      5.6e-05    4.00
+entropy_defect             -7.3105957e-07 -1.2584280e-07 -2.3297732e-08 -4.8984975e-09      3.8e+00    5.57
+fourier_entropy             6.6544782e-06  6.9847034e-06  7.0697428e-06  7.0911514e-06      3.0e-03    3.97
+phi_k_max                   6.3416184e-03  6.3435541e-03  6.3435577e-03  6.3435594e-03      2.7e-07    2.07
+phi_k_mean                  6.3392146e-03  6.3394021e-03  6.3394017e-03  6.3394018e-03      5.8e-09   11.11
+phi_c_max                   2.9364131e-06  4.9183418e-06  4.9295711e-06  4.9331053e-06      7.2e-04    3.18
+T_mean                      2.9858151e+02  2.9858152e+02  2.9858152e+02  2.9858152e+02      1.2e-09    4.16
 
 11. The strict acceptance of ring_down.json (python umt_beam.py --input ring_down.json --strict)
    Numerical status: NOT ACCEPTED - a numerical check FAILED: do not quote these results
      [pass] equilibrium: largest residual over the force scale (steps stopped at rounding aside) 9.97e-09 (tolerance 1e-08)
      [pass] material substeps: largest disagreement left at the substep limit 0.00e+00 (tolerance 0e+00)
      [pass] preparation: change of the released state when its steps are doubled 6.33e-05 (tolerance 1e-02)
+     [FAIL] material work defect, JMPS Eq. (64): absolute substep defects summed over the run, over the mechanical loss 2.64e-02 (tolerance 1e-02), 4.286e-06 J
+     [FAIL] mechanical energy, spec Eq. (18): largest imbalance of the work, the kinetic and stored energy and the losses, over the mechanical loss 5.83e-02 (tolerance 1e-02), 9.475e-06 J
      [FAIL] half the time step: largest change of an outcome (pinning loss) 1.91e-02 (tolerance 1e-02)
      [FAIL] twice the elements along the length: largest change of an outcome (relaxation loss) 1.16e-02 (tolerance 1e-02)
      [pass] half the element size across the section: largest change of an outcome (relaxation loss) 2.96e-03 (tolerance 1e-02)
@@ -263,6 +376,11 @@ Phi_k                       7.0009318e-03  7.0083829e-03  7.0108073e-03  7.01145
 |xi|                        1.2953520e-03  1.2953520e-03  1.2953520e-03  1.2953520e-03  1.2953520e-03  1.2953520e-03      1.1e-13    0.11
 |zeta|                      3.8174211e-06  3.8174211e-06  3.8174211e-06  3.8174211e-06  3.8174211e-06  3.8174211e-06      2.2e-16    1.00
 |pbar|                      3.2478776e-05  3.2536134e-05  3.2550611e-05  3.2554239e-05  3.2555146e-05  3.2555373e-05      7.0e-06    4.00
+
+13. Material point, prescribed reaction power, temperature 298 K -> 398 K linearly over 1 s: relative error of the entropy against Q / (rho0 dT) ln(398 / 298), by substeps
+                                        1              4             16             64  last change   ratio
+substep middle, JMPS Eq. (63) -6.9194332e-03 -4.4443801e-04 -2.7827291e-05 -1.7394015e-06      1.5e+01   15.97
+substep end (version 6.0)  -1.3167830e-01 -3.5533284e-02 -9.0500651e-03 -2.2729518e-03      3.0e+00    3.91
 
 7. Thermoelastic bending, convecting surfaces, three cycles: steps per cycle
                                        20             40             80  last change   ratio
