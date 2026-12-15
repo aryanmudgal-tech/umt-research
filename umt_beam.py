@@ -1994,6 +1994,48 @@ def von_mises(s):
                    + 3 * (s[:, 3] ** 2 + s[:, 4] ** 2 + s[:, 5] ** 2))
 
 
+class Probe:
+    """A material point named by its position, fixed in space whatever the mesh: the stress and the
+    indices there are read from the triquadratic polynomial through the 27 Gauss points of the element
+    that holds it (exact for a field that is quadratic in the element). Unlike the largest value at a
+    Gauss point, which near a clamped edge grows with every refinement, a point away from the supports
+    has one value for the mesh to converge to."""
+
+    def __init__(self, model, mesh, point):
+        self.point = np.asarray(point, float)
+        X = mesh.nodes[mesh.elements]  # (e, 20, 3)
+        size = float(np.ptp(mesh.nodes, axis=0).max())
+        near = np.flatnonzero(np.all((X.min(axis=1) - 1e-9 * size <= self.point)
+                                     & (self.point <= X.max(axis=1) + 1e-9 * size), axis=1))
+        for e in near:
+            xi = np.zeros(3)
+            for _ in range(30):
+                N, dN = hex20(xi)
+                miss = self.point - N[0] @ X[e]
+                xi = xi + np.linalg.solve((dN[0].T @ X[e]).T, miss)
+                if np.linalg.norm(miss) < 1e-12 * size:
+                    break
+            if np.all(np.abs(xi) <= 1 + 1e-9):
+                g = gauss_1d(3)[0]
+                lagrange = [np.array([np.prod([(t - b) / (a - b) for b in g if b != a]) for a in g]) for t in xi]
+                self.element, self.natural = int(e), xi
+                self.weights = np.einsum("k,j,i->kji", lagrange[2], lagrange[1], lagrange[0]).ravel()
+                return
+        raise ValueError(f"the point {tuple(float(v) for v in self.point)} is not inside the body")
+
+    def value(self, values):
+        """The Gauss-point quantity values (e*q,) or (e*q, k) at the point."""
+        q = len(self.weights)
+        return self.weights @ values[q * self.element:q * (self.element + 1)]
+
+    def read(self, stress, state, rho0):
+        sigma = self.value(stress)
+        return {"von_mises": float(von_mises(sigma[None])[0]), "stress_xx": float(sigma[0]),
+                "phi_c": float(1 - self.value(state["gc"])), "phi_k": float(1 - self.value(state["gk"])),
+                "s_c": float(self.value(state["sc"])), "s_k": float(self.value(state["sk"]))}
+
+
+
 def support_dofs(mesh, supports):
     """Constrained degrees of freedom and, per support, the dofs whose reactions it carries."""
     groups = []
@@ -2031,7 +2073,7 @@ class Problem:
 class Run:
     """One analysis: the committed fields, the history it records and the Newton loop."""
 
-    def __init__(self, problem, settings, monitor=None, progress=None):
+    def __init__(self, problem, settings, monitor=None, progress=None, probes=None):
         self.pb = problem
         self.s = settings
         model = problem.model
@@ -2055,6 +2097,7 @@ class Run:
         self._last_ref, self._last_trans = np.zeros(3), np.zeros(3)
         self.baseline = None  # kinetic plus stored energy when the record starts
         self.monitor = problem.mesh.nearest_node(monitor) if monitor is not None else None
+        self.probes = [Probe(model, problem.mesh, point) for point in (probes or [])]  # interior points traced
         self.lu, self.lu_key = None, None
         self.newton_iterations = 0
         self._largest_force = 0.0  # the largest force scale of a step so far
@@ -2480,6 +2523,8 @@ class Run:
             r[dofs] = reaction[dofs]
             total = r.reshape(-1, 3).sum(axis=0)
             row.update({f"support{i + 1}_Fx": total[0], f"support{i + 1}_Fy": total[1], f"support{i + 1}_Fz": total[2]})
+        for i, probe in enumerate(self.probes, 1):
+            row.update({f"probe{i}_{k}": v for k, v in probe.read(self.stress, self.state, self.pb.params.rho0).items()})
         if self.monitor is not None:
             u = self.d[3 * self.monitor:3 * self.monitor + 3]
             row.update({"ux": u[0], "uy": u[1], "uz": u[2]})
@@ -2805,15 +2850,16 @@ class Run:
         return self
 
 
-def solve(problem, analysis, monitor=None, progress=None):
+def solve(problem, analysis, monitor=None, progress=None, probes=None):
     """Run the analysis described by a dict: {"type": "static", "duration", "steps"} or
     {"type": "dynamic", "dt", "steps", "beta", "gamma", "initial": "rest" | "release",
     "preload": {"ramp": s, "hold": s, "steps": n, "rates": True, "velocity": "zero" | "continuous",
     "tolerance": 1e-2, "max_steps": 320}}
     (the preload only for a release; rates False is the limiting infinitely slow preparation; its
-    steps are doubled until the released state settles within the tolerance)."""
+    steps are doubled until the released state settles within the tolerance). probes: points (x, y, z)
+    inside the body whose stress, Phi_c and Phi_k are recorded at every step."""
     started = clock.time()
-    run = Run(problem, analysis, monitor, progress)
+    run = Run(problem, analysis, monitor, progress, probes)
     if analysis["type"] == "static":
         run.static(analysis["duration"], analysis["steps"])
     elif analysis["type"] == "dynamic":
@@ -2867,7 +2913,8 @@ def vibration_frequency(run):
 
 
 def outcomes(run):
-    """(whole-body outcomes, largest values at one Gauss point) of a run, for the convergence studies.
+    """(whole-body outcomes and those at the interior points traced, largest values at one Gauss point)
+    of a run, for the convergence studies.
     Energies that swing within a cycle are taken at their largest over the run, not at its last
     instant, where a small change of the frequency alone would move them."""
     h = run.history
@@ -2883,6 +2930,9 @@ def outcomes(run):
         whole["vibration frequency"] = frequency
     if "reaction_heat" in last:
         whole["reaction heat"] = last["reaction_heat"]
+    for i in range(1, len(getattr(run, "probes", [])) + 1):  # a point away from the supports has a limit
+        whole.update({f"probe {i} largest von Mises stress": max(r[f"probe{i}_von_mises"] for r in h),
+                      f"probe {i} Phi_c": last[f"probe{i}_phi_c"], f"probe {i} Phi_k": last[f"probe{i}_phi_k"]})
     if run.thermal is not None:
         whole.update({"Fourier entropy": last["fourier_entropy"],
                       "largest thermoelastic exchange": max(abs(r["thermoelastic_exchange"]) for r in h)})
@@ -2918,7 +2968,8 @@ def convergence_studies(config, run, say=print):
         if "across" in edit:
             c["geometry"]["section"]["element_size"] = 0.5 * c["geometry"]["section"]["element_size"]
         say(f"\nConvergence study: {name}")
-        finer = solve(build(c), c["analysis"], c.get("output", {}).get("monitor"), say)
+        out = c.get("output", {})
+        finer = solve(build(c), c["analysis"], out.get("monitor"), say, out.get("probes"))
         (whole, local), (whole2, local2) = outcomes(run), outcomes(finer)
         return {"whole": changes(whole, whole2), "local": changes(local, local2)}
 
@@ -3187,6 +3238,15 @@ def summary(config, problem, run):
                      f"u = ({last['ux']:.4e}, {last['uy']:.4e}, {last['uz']:.4e}) m")
         if run.peak is not None:
             lines.append(f"  largest monitor displacement {run.peak['size']:.4e} m at t = {run.peak['time']:.6g} s")
+    if getattr(run, "probes", None):
+        lines.append("  interior points traced (each read from the triquadratic polynomial through the 27 Gauss "
+                     "points of the element that holds it: the same material point in every mesh):")
+        for i, probe in enumerate(run.probes, 1):
+            x, y, z = probe.point
+            lines.append(f"    point {i} at ({x:.4g}, {y:.4g}, {z:.4g}) m: von Mises {last[f'probe{i}_von_mises']:.4e} Pa "
+                         f"(largest {max(r[f'probe{i}_von_mises'] for r in h):.4e} Pa), stress_xx "
+                         f"{last[f'probe{i}_stress_xx']:.4e} Pa, Phi_c {last[f'probe{i}_phi_c']:.6e}, "
+                         f"Phi_k {last[f'probe{i}_phi_k']:.6e}")
     for i, s in enumerate(pb.supports):
         lines.append(f"  support {i + 1} ({s['type']} at x = {s['x']} m): reaction "
                      f"({last[f'support{i + 1}_Fx']:.4e}, {last[f'support{i + 1}_Fy']:.4e}, "
@@ -4233,7 +4293,7 @@ def ask_advanced(q, config, support_kind, folder=None):
               "folder": folder or f"umt_beam_results/run-{datetime.datetime.now():%Y%m%d-%H%M%S}"}
     config["output"] = output
     q.say("\n--- Advanced settings ---")
-    q.say(f"  monitor point ({tip:g}, 0, 0) m, results in {output['folder']}, physical loads, "
+    q.say(f"  monitor point ({tip:g}, 0, 0) m, no interior points traced, results in {output['folder']}, physical loads, "
           + ("Newmark beta 0.25 and gamma 0.5, " if a["type"] == "dynamic" else "")
           + "reused tangent, tolerance 1e-8")
     if not q.yes("Change any of these?", False):
@@ -4241,6 +4301,12 @@ def ask_advanced(q, config, support_kind, folder=None):
     output["monitor"] = [q.number("Monitor point x (its displacement is plotted over time)", tip, "m",
                                   low=0, high=length),
                          q.number("Monitor point y", 0.0, "m"), q.number("Monitor point z", 0.0, "m")]
+    count = int(q.number("Interior points whose stress, Phi_c and Phi_k are traced at every step (0 for none; away "
+                         "from the supports they converge with the mesh)", 0, low=0, integer=True))
+    if count:
+        output["probes"] = [[q.number(f"Point {i + 1} x", 0.5 * length, "m", low=0, high=length),
+                             q.number(f"Point {i + 1} y", 0.0, "m"), q.number(f"Point {i + 1} z", 0.0, "m")]
+                            for i in range(count)]
     output["folder"] = q.text("Results folder", output["folder"])
     for i, load in enumerate(config["loads"]):
         if load["kind"] != "gravity":
@@ -4303,7 +4369,8 @@ def run_config(config, say=print, write=True):
     problem = build(config)
     say(f"\nMesh: {len(problem.mesh.elements)} elements, {problem.model.ndof} unknowns, "
         f"{problem.model.gauss_count} Gauss points. Solving...")
-    run = solve(problem, config["analysis"], config.get("output", {}).get("monitor"), say)
+    out = config.get("output", {})
+    run = solve(problem, config["analysis"], out.get("monitor"), say, out.get("probes"))
     strict = config.get("acceptance", {}).get("mode", "exploratory") == "strict"
     run.acceptance = assess(config, run, convergence_studies(config, run, say) if strict else None)
     text, plots = write_all(config["output"]["folder"], config, problem, run) if write else (None, [])
