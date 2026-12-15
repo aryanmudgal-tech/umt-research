@@ -85,7 +85,7 @@ QUAD8_NODES = np.array([
 ], dtype=float)
 
 
-__version__ = "6.1"  # 15 December 2026
+__version__ = "6.2"  # 15 December 2026
 MANUSCRIPTS = {  # the two documents this version was compared with, equation by equation
     "JMPS_TFE_Eq27_Revision.tex (10 December 2026)": "4a701f869e1f40a474b97bf30f4ce9ce69f63143ba5fe124fc2755f19633c3a7",
     "UMT_FE_Final_Specification.tex (4 December 2026)": "b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916",
