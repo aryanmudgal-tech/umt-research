@@ -53,6 +53,28 @@ def test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat():
         assert math.isclose(1 - state["gk"][0], -math.expm1(-p.alpha * ds), rel_tol=1e-9)
 
 
+def test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle():
+    """JMPS Eqs. (52) and (63) at T_mid. A prescribed power with the temperature rising linearly from
+    298 K to 398 K over 1 s (an interval far larger than any step of a vibration): the entropy is
+    the midpoint sum of Q / (rho0 T_mid), second order in the substeps, against the exact integral
+    Q / (rho0 dT) ln(398 / 298). At each substep's end temperature it was first order, 13 % low in one."""
+    power, rise = 1.0e6, 100.0
+    p = SteelParameters(micro=OFF, reaction_power=power)
+    point = SteelPoint(p)
+    path = StrainPath(np.zeros((1, 6)), np.zeros((1, 6)), 1.0, u0=np.zeros(1), u1=np.full(1, rise), T0=298.0)
+    exact = power / (p.rho0 * rise) * math.log((298.0 + rise) / 298.0)
+    errors = []
+    for n in (1, 4, 16, 64):
+        _, state, losses, _ = point.integrate(point.initial_state(1), path, 1.0, np.array([n]))
+        middles = 298.0 + rise * (np.arange(n) + 0.5) / n
+        assert math.isclose(state["sphys"][0], float(np.sum(power / n / (p.rho0 * middles))), rel_tol=1e-12)
+        assert math.isclose(state["sk"][0], state["sphys"][0], rel_tol=1e-12) and state["sc"][0] == 0
+        errors.append(state["sphys"][0] / exact - 1)
+    assert abs(errors[0]) < 7.1e-3 and abs(errors[-1]) < 3e-6
+    for coarse, fine in zip(errors, errors[1:]):
+        assert 15 < coarse / fine < 17  # second order: a quarter of the substep, a sixteenth of the error
+
+
 def test_an_insulated_reacting_beam_is_heated_by_exactly_what_it_dissipates():
     """No load, no expansion: the reservoir's work is the chemical energy stored plus the heat, the heat
     warms the beam by Q / (rho0 c), and the entropy rho0 c ln(T1 / T0) is the entropy produced.

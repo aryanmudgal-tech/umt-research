@@ -860,6 +860,12 @@ class StrainPath:
         self.u0, self.u1, self.alpha, self.T0 = u0, u1, alpha, T0
         self.rate_path = "constant" if rate1 is None else "linear"
 
+    def temperature(self, s, idx=slice(None)):
+        """The temperature at s in [0, 1] (P,), or None when the analysis is isothermal."""
+        if self.u0 is None:
+            return None
+        return self.T0 + self.u0[idx] + s * (self.u1[idx] - self.u0[idx])
+
     def at(self, s, idx=slice(None)):
         """(mechanical strain, engineering strain rate, temperature or None) at s in [0, 1]."""
         p0, p1 = self.eps0[idx], self.eps1[idx]
@@ -947,7 +953,8 @@ class SteelPoint:
         rate the viscous branches use at the end (P, 6); rate_path: how the strain rate runs
         through the substep, for the viscous heat: "constant" (rate1 throughout, as in a static
         step's backward rate) or "linear" (from the committed rate to rate1, as within a Newmark
-        step). temperature: the temperature at each point (P,), when the temperature field is
+        step). temperature: the temperature at each point (P,) at the middle of the substep, T_mid of
+        Eqs. (52) and (63), when the temperature field is
         solved (eps_n and eps1 are then mechanical strains, the thermal strain taken off); None
         uses the uniform T.
         Returns (stress paired with engineering strain (P, 6), new state, per-point energies in
@@ -1115,14 +1122,14 @@ class SteelPoint:
     def integrate(self, state, path, dt, substeps):
         """Advance every point over a step along path (a StrainPath) in substeps (P,) uniform
         substeps each, JMPS Section 8.4: every substep is one update along the chord of the path
-        between its ends. Returns update's four results, with every energy summed over the
-        substeps, "defect_abs" the sum of the absolute substep defects of Eq. (64), "travel" the
-        length of the deviatoric strain path walked, and the admissibility ratios the largest over
-        the substeps."""
+        between its ends, at the temperature of its middle (T_mid of Eqs. 52 and 63). Returns
+        update's four results, with every energy summed over the substeps, "defect_abs" the sum of
+        the absolute substep defects of Eq. (64), "travel" the length of the deviatoric strain path
+        walked, and the admissibility ratios the largest over the substeps."""
         substeps = np.asarray(substeps)
         if np.all(substeps == 1):
-            (eps0, _, _), (eps1, rate1, T1) = path.at(0.0), path.at(1.0)
-            out = self.update(state, eps0, eps1, rate1, dt, path.rate_path, T1)
+            (eps0, _, _), (eps1, rate1, _) = path.at(0.0), path.at(1.0)
+            out = self.update(state, eps0, eps1, rate1, dt, path.rate_path, path.temperature(0.5))
             out[2]["defect_abs"] = np.abs(out[2]["defect"])
             out[2]["travel"] = _norm(deviator(mandel_strain(eps1 - eps0)))
             return out
@@ -1136,8 +1143,9 @@ class SteelPoint:
             total = None
             before = path.at(0.0, idx)[0]
             for k in range(1, int(n) + 1):
-                eps_k, rate_k, T_k = path.at(k / n, idx)
-                s_k, sub, L, psi = self.update(sub, before, eps_k, rate_k, dt / n, path.rate_path, T_k)
+                eps_k, rate_k, _ = path.at(k / n, idx)
+                s_k, sub, L, psi = self.update(sub, before, eps_k, rate_k, dt / n, path.rate_path,
+                                               path.temperature((k - 0.5) / n, idx))
                 L["defect_abs"] = np.abs(L["defect"])
                 L["travel"] = _norm(deviator(mandel_strain(eps_k - before)))
                 if total is None:
@@ -2111,8 +2119,9 @@ class Run:
         return out
 
     def _tangent(self, eps_n, eps, rate, dt, rate_factor):
+        mid = None if self.uq is None else 0.5 * (self.uq + self.uq_trial)  # T_mid, as the update uses
         return self.pb.material.tangent(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
-                                        rate, dt, rate_factor, temperature=self._temperature(self.uq_trial))
+                                        rate, dt, rate_factor, temperature=self._temperature(mid))
 
     def _heat(self, trial, eps_n):
         """The step's heat at every Gauss point, J/m^3 (spec Eq. 27): every mechanical loss plus the
