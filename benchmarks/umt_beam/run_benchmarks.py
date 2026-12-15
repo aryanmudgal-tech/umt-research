@@ -51,12 +51,16 @@ def beam(job):
     if case == "ring_down":
         row["facts"] = {"history": h, "s": run.s, "unresolved": run.unresolved, "preparation": run.preparation,
                         "applied_impulse": run.applied_impulse}
-    row.update({k: v for k, v in {**whole, **local}.items() if k.startswith("largest") or k == "vibration frequency"})
+    row.update({k: v for k, v in {**whole, **local}.items()
+                if k.startswith(("largest", "probe")) or k == "vibration frequency"})
     state = run.state
     row.update({"s_c max": state["sc"].max(), "s_k max": state["sk"].max(),
                 **{f"|{k}| max": np.linalg.norm(state[k], axis=-1).max() for k in ("xi", "zeta", "pbar") if state[k].size},
                 "substeps": max(r.get("substeps_max", 1) for r in h), "unresolved": run.unresolved,
                 "energy defect max": max(abs(r["energy_defect"]) for r in h), "seconds": run.seconds})
+    if row["lost"] > 0:  # the two energy checks of the numerical status, on the scale of the mechanical loss
+        row["work defect / loss"] = row["material_work_defect"] / row["lost"]
+        row["mechanical imbalance / loss"] = row["energy defect max"] / row["lost"]
     if run.preparation:
         row["preparation"] = {k: v for k, v in run.preparation.items()}
     if run.thermal is not None:
@@ -68,6 +72,13 @@ def beam(job):
         row["impulse"] = [{k: v for k, v in r.items() if k != "resultant"} for r in run.applied_impulse]
         row["rows"] = len(h) - 1
     return row
+
+
+# the 900 N ring-down refined in time step, length and section together: (along, element size, steps); the
+# middle level is the input file as it stands. A fourth, 32 x 8 x 8 and 1280 steps (30,051 unknowns), takes
+# some 6 s a step on one core, two hours
+PLASTIC_LEVELS = ((4, 0.02, 160), (8, 0.01, 320), (16, 0.005, 640))
+COMBINED = (1, 3)
 
 
 def table(out, title, names, rows, columns):
@@ -121,6 +132,19 @@ def point_path(substeps):
     return row
 
 
+def midpoint_entropy(substeps, power=1e6, rise=100.0):
+    """The physical entropy of a point heated by a prescribed power while its temperature rises
+    linearly: (the program's, at each substep's middle; the sum at each substep's end, as version 6.0
+    took it; the exact integral)."""
+    p = u.SteelParameters(micro=u.Microplastic(enabled=False), reaction_power=power)
+    point = u.SteelPoint(p)
+    path = u.StrainPath(np.zeros((1, 6)), np.zeros((1, 6)), 1.0, u0=np.zeros(1), u1=np.full(1, rise), T0=298.0)
+    state = point.integrate(point.initial_state(1), path, 1.0, np.array([substeps]))[1]
+    ends = 298.0 + rise * np.arange(1, substeps + 1) / substeps
+    return (state["sphys"][0], float(np.sum(power / substeps / (p.rho0 * ends))),
+            power / (p.rho0 * rise) * math.log((298.0 + rise) / 298.0))
+
+
 def main():
     lines = []
 
@@ -142,6 +166,10 @@ def main():
     for level, (along, size, steps) in enumerate(((4, 0.02, 80), (8, 0.01, 160)), 1):  # level 3 is across 0.005
         jobs["combined", level] = ("ring_down", {"geometry.elements_along": along, "geometry.section.element_size": size,
                                                  "analysis.dt": 0.01 / steps, "analysis.steps": steps})
+    for k, (along, size, steps) in zip(COMBINED, PLASTIC_LEVELS[::2]):
+        jobs["plastic_combined", k] = ("ring_down_microplastic", {
+            "geometry.elements_along": along, "geometry.section.element_size": size,
+            "analysis.dt": 0.01 / steps, "analysis.steps": steps})
     for steps in (10, 20, 40, 80):
         jobs["reaction", steps] = ("structural_reaction", {"analysis.steps": steps})
     for tol in (1e-1, 1e-2, 1e-3):
@@ -159,7 +187,8 @@ def main():
     files = {k: keep / ("_".join(map(str, k)) + ".json") for k in jobs}
     started = time.time()
     with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 5) as pool:
-        first = [("plastic", 5120), ("across", 0.005), ("along", 32), ("plastic", 2560), ("ring", 640)]  # the long ones
+        first = [("plastic_combined", 3), ("plastic", 5120), ("across", 0.005), ("along", 32), ("plastic", 2560),
+                 ("ring", 640)]  # the long ones
         order = [k for k in first + [k for k in jobs if k not in first] if not files[k].exists()]
         futures = {pool.submit(beam, jobs[k]): k for k in order}
         for done in as_completed(futures):
@@ -173,7 +202,10 @@ def main():
     for name, digest in u.MANUSCRIPTS.items():
         out(f"compared with {name}, SHA-256 {digest}")
     names = BEAM + ["vibration frequency", "largest kinetic energy", "largest stored energy", "largest displacement",
-                    "largest von Mises stress"] + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max"]
+                    "largest von Mises stress"] + ["s_c max", "s_k max", "|xi| max", "|zeta| max", "|pbar| max", "energy defect max",
+                                                   "material_work_defect", "work defect / loss", "mechanical imbalance / loss"]
+    probes = [f"probe{i}_{k}" for i in (1, 2) for k in ("stress_xx", "von_mises", "phi_c", "phi_k", "s_c", "s_k")]
+    probes += [f"probe {i} largest von Mises stress" for i in (1, 2)]
     steps = (20, 40, 80, 160, 320, 640)
     rows = [result["ring", s] for s in steps]
     table(out, "1. Ring-down, 100 N release, 10 ms after it: time steps (16 x 2 x 2 elements)", names, rows,
@@ -186,13 +218,20 @@ def main():
           [result["across", 0.02], result["ring", 320], result["across", 0.005]], ["1 x 1", "2 x 2", "4 x 4"])
     steps = (160, 320, 640, 1280, 2560, 5120)
     rows = [result["plastic", s] for s in steps]
-    table(out, "3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2)",
-          names, rows, [str(s) for s in steps])
+    table(out, "3. Ring-down with microplastic flow and evolving Phi_k, 10 ms after release: time steps (8 x 2 x 2); "
+          "probe 1 at (0.03, 0.007, 0.003) m, in the microplastic zone 3 cm from the clamp, probe 2 at (0.21, 0.004, "
+          "0.003) m, past mid-span", names + probes, rows, [str(s) for s in steps])
     out(f"   largest substeps {[r['substeps'] for r in rows]}, disagreement left {[r['unresolved'] for r in rows]}")
-    table(out, "3b. The same at 320 steps: 8 elements along the length, then 16", names,
+    table(out, "3b. The same at 320 steps: 8 elements along the length, then 16", names + probes,
           [result["plastic", 320], result["plastic_along", 16]], ["8", "16"])
-    table(out, "3c. The same at 320 steps: 2 x 2 elements across the section, then 4 x 4", names,
+    table(out, "3c. The same at 320 steps: 2 x 2 elements across the section, then 4 x 4", names + probes,
           [result["plastic", 320], result["plastic_across", 0.005]], ["2 x 2", "4 x 4"])
+    levels = [result["plastic_combined", 1], result["plastic", 320], result["plastic_combined", 3]]
+    table(out, "12. The same with the time step, the length and the section refined together: " + ", ".join(
+          f"{a} x {round(0.02 / s)} x {round(0.02 / s)} elements and {n} steps" for a, s, n in PLASTIC_LEVELS),
+          names + probes, levels, [f"level {k}" for k in range(1, len(levels) + 1)])
+    out(f"   largest substeps {[r['substeps'] for r in levels]}, disagreement left {[r['unresolved'] for r in levels]}, "
+        f"seconds {[round(r['seconds']) for r in levels]}")
     rows = [result["tol", t] for t in (1e-1, 1e-2, 1e-3)]
     table(out, "4. The same at 160 steps: tolerance of the substep check (default 1e-2)", names, rows,
           ["1e-1", "1e-2", "1e-3"])
@@ -227,6 +266,14 @@ def main():
     rows = [point_path(k) for k in n]
     table(out, "6. Material point, reversing nonproportional path, all mechanisms: substeps per step",
           [k for k in rows[0]], rows, [str(k) for k in n])
+
+    rows = []
+    for k in (1, 4, 16, 64):
+        mid, end, exact = midpoint_entropy(k)
+        rows.append({"substep middle, JMPS Eq. (63)": mid / exact - 1, "substep end (version 6.0)": end / exact - 1})
+    table(out, "13. Material point, prescribed reaction power, temperature 298 K -> 398 K linearly over 1 s: relative "
+          "error of the entropy against Q / (rho0 dT) ln(398 / 298), by substeps", list(rows[0]), rows,
+          ["1", "4", "16", "64"])
 
     rows = [result["thermal", per] for per in (20, 40, 80)]
     for r in rows:

@@ -111,6 +111,18 @@
       0.0,
       0.0
     ],
-    "folder": "umt_beam_results/ring_down_microplastic"
+    "folder": "umt_beam_results/ring_down_microplastic",
+    "probes": [
+      [
+        0.03,
+        0.007,
+        0.003
+      ],
+      [
+        0.21,
+        0.004,
+        0.003
+      ]
+    ]
   }
 }
