@@ -247,8 +247,8 @@ def main():
         r["entropy produced"] = r["entropy_state"] + r["entropy_to_surroundings"] - r["entropy_defect"]
     table(out, "10. Structural reaction with load, microplastic flow, relaxation, pinning and convection, one cycle: steps",
           ["work", "chemical_work", "chemical_stored", "reaction_heat", "heat + chemical store", "chemical_defect",
-           "reaction_progress_mean", "lost", "stored", "coupling_energy", "heat_stored", "heat_to_surroundings",
-           "first law max", "entropy produced", "entropy_state", "entropy_to_surroundings", "entropy_defect",
+           "reaction_progress_mean", "lost", "energy defect max", "mechanical imbalance / loss", "material_work_defect",
+           "work defect / loss", "stored", "coupling_energy", "heat_stored", "heat_to_surroundings", "first law max", "entropy produced", "entropy_state", "entropy_to_surroundings", "entropy_defect",
            "fourier_entropy", "phi_k_max", "phi_k_mean", "phi_c_max", "T_mean"], rows, ["10", "20", "40", "80"])
 
     out("\n11. The strict acceptance of ring_down.json (python umt_beam.py --input ring_down.json --strict)")
