@@ -45,7 +45,7 @@ def attached(job):
     c["geometry"]["elements_along"] = along
     c["geometry"]["section"]["element_size"] = [DEPTH / deep, DEPTH / wide]
     record = edit.get("record", RECORD)
-    c["analysis"].update(dt=record / steps, steps=steps)
+    c["analysis"].update(dt=record / steps, steps=steps, **edit.get("analysis", {}))
     if "yield" in edit:
         c["material"]["micro"]["yield_stress"] = edit["yield"]
     if "thickness" in edit:
@@ -133,8 +133,10 @@ def main():
         print(text, flush=True)
 
     jobs = {}
-    for steps in (160, 320, 640, 1280):
+    for steps in (160, 320, 640, 1280, 2560):
         jobs["time", steps] = ((16, 8, 1), steps, {"facts": steps == 640})
+    for steps in (640, 1280):  # the substep tolerance a tenth of its default
+        jobs["tolerance", steps] = ((16, 8, 1), steps, {"analysis": {"substep_tolerance": 1e-3}})
     for along in (8, 32, 64):
         jobs["along", along] = ((along, 8, 1), 320, {})
     for deep in (4, 16, 32):
@@ -197,7 +199,9 @@ def main():
             f"seconds {[round(x['seconds']) for x in runs]}")
 
     show("A1. Time step alone (16 x 8 x 1 elements: along, depth, width)",
-         [("time", s) for s in (160, 320, 640, 1280)], ["160", "320", "640", "1280"])
+         [("time", s) for s in (160, 320, 640, 1280, 2560)], ["160", "320", "640", "1280", "2560"])
+    show("A1b. The same at 640 and 1280 steps with the substep tolerance a tenth of its default (1e-3)",
+         [("tolerance", 640), ("tolerance", 1280)], ["640", "1280"])
     show("A2a. Elements along the beam alone (8 through the depth, 320 steps)",
          [("along", n) for n in (8, 16, 32, 64)], ["8", "16", "32", "64"])
     show("A2b. Elements through the depth alone (16 along, 320 steps)",
