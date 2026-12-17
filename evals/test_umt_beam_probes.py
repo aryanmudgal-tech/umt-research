@@ -122,3 +122,70 @@ def test_the_summary_says_where_the_stress_passes_the_macroscopic_yield_and_wher
     c["material"]["macro_yield"] = -1.0
     with pytest.raises(ValueError, match="macro_yield must be positive"):
         run_config(c, say=lambda *a: None, write=False)
+
+
+def front_run(**settings):
+    """A clamped bar of a material with a large active fraction and one strong pinning branch, held at a
+    state where the step to come turns the strain from tension into shear: the front of the flow
+    reaches a point in mid step. Returns (the run, the two displacement increments)."""
+    params = section.SteelParameters(
+        pinning=[section.Pinning("pins", 20e9, 2e7, 1.0)],
+        micro=section.Microplastic(True, 155e6, 1.0e9, 0.25, 1.0, "seeded"))
+    mesh = section.extrude(section.rectangle(0.02, 0.02, 0.02), section.stations(0.1, 2))
+    pb = section.Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], [])
+    run = section.Run(pb, {"type": "static", "duration": 1.0, "steps": 2, **settings}, probes=[[0.03, 0.004, 0.002]])
+    x, y = mesh.nodes[:, 0], mesh.nodes[:, 1]
+    pull, shear = np.zeros((len(x), 3)), np.zeros((len(x), 3))
+    pull[:, 0], shear[:, 1] = 7e-4 * x, 1.5e-3 * x
+    return run, pull.ravel(), shear.ravel()
+
+
+def errors(a, b, before, loss_a, loss_b, travel):
+    """(the largest disagreement of the losses and entropies against the body's scale, of p, xi, zeta)."""
+    entropies = max(abs(a[k][0] - b[k][0]) / (abs(b[k][0] - before[k][0]) + 1e-2 * BODY[k]) for k in ("sc", "sk", "sphys"))
+    losses = max(abs(loss_a[k][0] - loss_b[k][0]) / (loss_b[k][0] + 1e-2 * BODY["loss"]) for k in section.LOSSES)
+    variables = max(float(np.linalg.norm((a[k] - b[k]).reshape(-1, 6), axis=1).max()) / travel for k in ("zeta", "pbar"))
+    return max(entropies, losses), variables
+
+
+# the largest changes of a point of the body in a step so far: another mechanism, elsewhere, dissipates far more
+BODY = {"loss": 3e7, "sc": 3e7 / (7850 * 298), "sk": 3e7 / (7850 * 298), "sphys": 3e7 / (7850 * 298), "travel": 1e-4}
+
+
+def test_a_front_that_crosses_a_point_is_resolved_in_its_internal_variables():
+    """The review's case: the flow reaches the point inside a step, its plastic and pinned strains turn,
+    and its loss and entropy stay small beside the body's. Losses and entropies alone agree to a tenth
+    of the tolerance between one substep and two, with the internal variables three times it apart. The
+    point is held to the Gauss points' own acceptance, and follows the finely integrated state."""
+    run, pull, shear = front_run()
+    probe, material = run.probes[0], run.pb.material
+    probe.advance(run, pull, None, 1.0)
+    assert np.linalg.norm(probe.state["pbar"]) == 0  # still below its microscopic yield
+    run._largest = dict(BODY)
+    before, eps0 = probe.state, probe.eps
+    path = section.StrainPath(eps0, eps0 + probe.strains(shear), 1.0)
+    one, two, fine = (material.integrate(before, path, 1.0, np.array([n])) for n in (1, 2, 4096))
+    travel = float(fine[2]["travel"][0])
+    small, variables = errors(one[1], two[1], before, one[2], two[2], travel)
+    assert small < 2e-3 and variables > 3e-2  # what the points were tested on before, and what they were not
+    probe.advance(run, shear, None, 1.0)
+    assert probe.used[0] > 1 and not probe.unresolved
+    assert errors(probe.state, fine[1], before, two[2], fine[2], travel)[1] < 2e-2
+    assert errors(two[1], fine[1], before, two[2], fine[2], travel)[1] > 5e-2  # the old acceptance would have kept this
+
+
+def test_a_point_that_stays_apart_at_the_limit_is_reported_and_not_accepted():
+    run, pull, shear = front_run(max_substeps=2)
+    run.probes[0].advance(run, pull, None, 1.0)
+    run._largest = dict(BODY)
+    run.probes[0].advance(run, shear, None, 1.0)
+    assert run.probes[0].unresolved > 1e-2 and run.probes[0].unresolved_points == 1
+    c = config(None)
+    _, whole, _, _ = run_config(c, say=lambda *a: None, write=False)
+    at = "material substeps at the traced points"
+    assert next(k for k in section.assess(c, whole)["checks"] if k["check"].startswith(at))["passed"]
+    whole.probes[0].unresolved = run.probes[0].unresolved
+    result = section.assess(c, whole)
+    assert not next(k for k in result["checks"] if k["check"].startswith(at))["passed"]
+    assert result["status"] == "NOT ACCEPTED"
+    assert "WARNING: traced point 1 did not meet the same acceptance" in section.summary(c, whole.pb, whole)
