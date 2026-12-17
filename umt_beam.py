@@ -351,14 +351,17 @@ def _centred(points, quads, name, outlines, circles=()):
 # ------------------------------------------------------------------ meshers
 
 def grid_mesh(outer, holes=(), size=None, name="section"):
-    """A conforming quadrilateral grid over a rectilinear outline with rectilinear holes."""
+    """A conforming quadrilateral grid over a rectilinear outline with rectilinear holes. size is the
+    largest cell, or a pair (along y, along z): a beam that bends in one plane needs fine cells
+    through its depth and not across its width."""
+    size_y, size_z = (size, size) if np.isscalar(size) else size
     outer = _check_polygon(outer, "the outline")
     holes = [_check_polygon(h, "a hole") for h in holes]
     if not _rectilinear([outer, *holes]):
         raise ValueError("grid_mesh needs edges that run along y or z")
     every = np.vstack([outer, *holes])
 
-    def ticks(values):
+    def ticks(values, size):
         cuts = np.unique(np.round(values, 12))
         out = [cuts[0]]
         for a, b in zip(cuts[:-1], cuts[1:]):
@@ -366,7 +369,7 @@ def grid_mesh(outer, holes=(), size=None, name="section"):
             out.extend(np.linspace(a, b, n + 1)[1:])
         return np.array(out)
 
-    ys, zs = ticks(every[:, 0]), ticks(every[:, 1])
+    ys, zs = ticks(every[:, 0], size_y), ticks(every[:, 1], size_z)
     Y, Z = np.meshgrid(ys, zs, indexing="ij")
     points = np.column_stack([Y.ravel(), Z.ravel()])
     number = lambda i, j: i * len(zs) + j
@@ -452,7 +455,7 @@ def _positive(**values):
 
 
 def rectangle(width, depth, size):
-    _positive(width=width, depth=depth, size=size)
+    _positive(width=width, depth=depth, **({"size": size} if np.isscalar(size) else {"size along y": size[0], "size along z": size[1]}))
     h, b = depth / 2, width / 2
     return grid_mesh([(-h, -b), (h, -b), (h, b), (-h, b)], (), size, "rectangle")
 
@@ -579,9 +582,16 @@ SHAPES = {
 
 
 def build_section(spec):
-    """A section from its description: {"type": ..., the dimensions..., "element_size": ...}."""
+    """A section from its description: {"type": ..., the dimensions..., "element_size": ...}. A
+    rectangle's element size may be a pair [along the depth, along the width]."""
     kind = spec["type"]
-    size = float(spec["element_size"])
+    size = spec["element_size"]
+    if np.isscalar(size):
+        size = float(size)
+    elif kind == "rectangle" and len(size) == 2:
+        size = tuple(float(v) for v in size)
+    else:
+        raise ValueError("an element size is one number; only a rectangle takes a pair, [along the depth, along the width]")
     if kind == "custom":
         return custom(spec["outline"], spec.get("holes", []), size)
     if kind not in SHAPES:
@@ -1552,6 +1562,21 @@ class Model:
         dofs = (3 * nodes[..., None] + np.arange(3)).reshape(-1)
         return np.bincount(dofs, weights=f.reshape(-1), minlength=self.ndof)
 
+    def section_stiffness(self, k, normal, shear):
+        """int N^T diag(normal, shear, shear) N dA over the section at station k: springs per unit
+        area (Pa/m) between the section and a rigid base."""
+        mesh = self.mesh
+        xi, w = gauss_quad(3)
+        N, dN = quad8(xi)
+        coords = mesh.section_nodes[mesh.section_cells]
+        dA = np.abs(np.linalg.det(np.einsum("qnd,mnk->mqkd", dN, coords))) * w
+        blocks = np.einsum("mq,qa,qb->mab", dA, N, N)
+        nodes = mesh.station_nodes(k)[mesh.section_cells]  # (m, 8)
+        rows, cols = np.repeat(nodes, 8, axis=1).ravel(), np.tile(nodes, (1, 8)).ravel()
+        parts = [sp.csr_matrix((c * blocks.ravel(), (3 * rows + i, 3 * cols + i)), shape=(self.ndof, self.ndof))
+                 for i, c in enumerate((normal, shear, shear))]
+        return (parts[0] + parts[1] + parts[2]).tocsr()
+
     def element_average(self, values):
         """Volume average over each element of a Gauss-point quantity (e*q,) -> (e,)."""
         v = values.reshape(self.w.shape)
@@ -2103,8 +2128,18 @@ class Probe:
 
 
 
+def layer_stiffness(support):
+    """(normal, shear) stiffness per unit area, Pa/m, of an elastic attachment layer: E/t and G/t of a
+    layer of thickness t bonded to the end of the beam and to a rigid base behind it."""
+    t, E, nu = float(support["thickness"]), float(support["E"]), float(support["nu"])
+    if not (t > 0 and E > 0 and -1 < nu < 0.5):
+        raise ValueError("an attachment layer needs a positive thickness, a positive E and -1 < nu < 0.5")
+    return E / t, E / (2 * (1 + nu)) / t
+
+
 def support_dofs(mesh, supports):
-    """Constrained degrees of freedom and, per support, the dofs whose reactions it carries."""
+    """Constrained degrees of freedom and, per support, the dofs whose reactions it carries (none
+    for an attachment layer, which holds the section through springs and not by its nodes)."""
     groups = []
     for s in supports:
         k = mesh.station_index(s["x"])
@@ -2116,6 +2151,10 @@ def support_dofs(mesh, supports):
             dofs = (3 * nodes[:, None] + np.array([1, 2])).ravel()
             if kind == "pinned":
                 dofs = np.append(dofs, 3 * mesh.centre_node(k))
+        elif kind == "layer":
+            if k not in (0, len(mesh.stations) - 1):
+                raise ValueError("an attachment layer sits on an end of the beam")
+            dofs = np.zeros(0, int)
         else:
             raise ValueError(f"unknown support type {kind!r}")
         groups.append(dofs)
@@ -2134,6 +2173,11 @@ class Problem:
         self.fixed, self.support_groups = support_dofs(mesh, supports)
         self.free = np.setdiff1d(np.arange(self.model.ndof), self.fixed)
         self.supports = supports
+        # attachment layers: per support, the springs between its section and the rigid base (None: held nodes)
+        self.layers = [self.model.section_stiffness(mesh.station_index(s["x"]), *layer_stiffness(s))
+                       if s["type"] == "layer" else None for s in supports]
+        held = [K for K in self.layers if K is not None]
+        self.springs = sum(held[1:], held[0]) if held else None
         self.thermal = thermal or {"surfaces": "insulated"}  # the outer surfaces, when T is solved
 
 
@@ -2397,7 +2441,16 @@ class Run:
             dc = ds if self.attribution == "vibration" else np.zeros_like(ds)
             state = {**state, "sc": state["sc"] + dc, "sphys": state["sphys"] + ds,
                      "gc": state["gc"] * np.exp(-mat.p.alpha * dc)}
-        return eps, rate, stress, state, losses, stored, model.internal_force(stress)
+        return eps, rate, stress, state, losses, stored, self._internal(stress, self.d + step)
+
+    def _internal(self, stress, d):
+        """f_int: the stress of the beam and the springs of an attachment layer."""
+        f = self.pb.model.internal_force(stress)
+        return f if self.pb.springs is None else f + self.pb.springs @ d
+
+    def _tangent_matrix(self, D):
+        K = self.pb.model.stiffness(D)
+        return K if self.pb.springs is None else K + self.pb.springs
 
     def _rounding(self, step, vel, acc, fext):
         """The size of the terms the residual of a step is summed from, at every dof: |K| |strain|
@@ -2412,6 +2465,8 @@ class Run:
         if vel is not None and p.eta_lattice + p.eta_eddy > 0:
             size += (2 * (p.eta_lattice + p.eta_eddy) * gk)[:, None] * model.magnitudes(vel)
         r = model.force_magnitudes(size) + np.abs(fext)
+        if self.pb.springs is not None:
+            r += abs(self.pb.springs) @ (np.abs(self.d) + np.abs(step))
         if acc is not None:
             r += abs(model.M) @ np.abs(acc)
         return r
@@ -2540,7 +2595,8 @@ class Run:
         inertia = model.M @ self.a
         reaction = fint + inertia - self.fext
         kinetic = 0.5 * float(self.v @ (model.M @ self.v))
-        stored = model.volume_integral(self.stored)
+        held = 0.5 * float(self.d @ (pb.springs @ self.d)) if pb.springs is not None else 0.0
+        stored = model.volume_integral(self.stored) + held
         lost = sum(self.losses.values())
         if self.baseline is None:
             self.baseline = kinetic + stored
@@ -2548,6 +2604,7 @@ class Run:
         row = {
             "time": t,
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
+            **({"stored_in_supports": held} if pb.springs is not None else {}),  # of stored: elastic, no loss
             # Eq. (18) with the heat of the resolved path; of it, the path's work beyond the steps'
             # endpoint quadrature (shrinks with the step) and the material's own defect, Eq. (64)
             "energy_defect": kinetic + stored - self.baseline - self.work + lost + self.exchange,
@@ -2610,6 +2667,8 @@ class Run:
                         "phi_c_upper_max": float(1 - upper.min()), "phi_c_upper_mean": 1 - model.volume_mean(upper)})
         for i, dofs in enumerate(pb.support_groups):
             r = np.zeros(model.ndof)
+            if pb.layers[i] is not None:  # the force of the layer on the beam
+                r = -(pb.layers[i] @ self.d)
             r[dofs] = reaction[dofs]
             total = r.reshape(-1, 3).sum(axis=0)
             row.update({f"support{i + 1}_Fx": total[0], f"support{i + 1}_Fy": total[1], f"support{i + 1}_Fz": total[2]})
@@ -2730,7 +2789,7 @@ class Run:
 
         def matrix(d, packed):
             eps, rate = packed[0][0], packed[0][1]
-            return pb.model.stiffness(self._tangent(eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt))
+            return self._tangent_matrix(self._tangent(eps_n, eps, rate, dt, 0.0 if still else 1.0 / dt))
 
         newton = (lambda d0: self._newton(d0, residual, matrix, dt, key or ("static", dt, still)))
         y, (trial, (fext, ref, trans)) = self._solve(newton, np.zeros_like(self.d), eps_n, dt)
@@ -2859,7 +2918,7 @@ class Run:
         material and the temperature are continuous; the acceleration is not, and is solved again
         from M a = f_ext(t, after) - f_int. The next step starts from the force after the jump."""
         pb, free = self.pb, self.pb.free
-        fint = pb.model.internal_force(self.stress)
+        fint = self._internal(self.stress, self.d)
         before = self.a.copy()
         self.fext, self._last_ref, self._last_trans = pb.loads.at(t, self.state["gc"], after=True)
         self._F = (self.fext - fint)[free]
@@ -2887,7 +2946,7 @@ class Run:
         self.fext = f0
         if release:
             self.preparation["release_kinetic"] = 0.5 * float(self.v @ (model.M @ self.v))
-        fint0 = model.internal_force(self.stress)
+        fint0 = self._internal(self.stress, self.d)
         self.a = np.zeros(model.ndof)
         lu_m = spla.splu(model.M[free][:, free].tocsc())
         self.a[free] = lu_m.solve((f0 - fint0)[free])
@@ -2924,7 +2983,7 @@ class Run:
 
             def matrix(d, packed):
                 (eps, rate, *_), *_ = packed
-                return a0 * model.M + model.stiffness(self._tangent(eps_n, eps, rate, h, a1))
+                return a0 * model.M + self._tangent_matrix(self._tangent(eps_n, eps, rate, h, a1))
 
             guess = beta * h ** 2 * self.a  # start from a_{n+1} = a_n, not from a_{n+1} = 0
             newton = (lambda d0: self._newton(d0, residual, matrix, h, ("dynamic", h, beta, gamma)))
@@ -3060,7 +3119,8 @@ def convergence_studies(config, run, say=print):
         if "along" in edit:
             c["geometry"]["elements_along"] = 2 * int(c["geometry"]["elements_along"])
         if "across" in edit:
-            c["geometry"]["section"]["element_size"] = 0.5 * c["geometry"]["section"]["element_size"]
+            size = c["geometry"]["section"]["element_size"]
+            c["geometry"]["section"]["element_size"] = 0.5 * size if np.isscalar(size) else [0.5 * v for v in size]
         say(f"\nConvergence study: {name}")
         out = c.get("output", {})
         finer = solve(build(c), c["analysis"], out.get("monitor"), say, out.get("probes"))
