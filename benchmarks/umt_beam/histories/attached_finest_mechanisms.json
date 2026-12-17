@@ -1,0 +1,139 @@
+{
+  "drives": {
+    "Snoek C": [
+      "s_c"
+    ],
+    "Snoek N": [
+      "s_c"
+    ],
+    "cyclic relaxation": [
+      "s_c"
+    ],
+    "magnetic walls": [
+      "s_c"
+    ],
+    "dislocation breakaway": [
+      "s_c"
+    ],
+    "microplastic": [
+      "s_c",
+      "s_k"
+    ],
+    "lattice viscosity": [
+      "s_c"
+    ],
+    "eddy viscosity": [
+      "s_c"
+    ],
+    "stiffness release": [],
+    "structural reaction": [
+      "s_k"
+    ]
+  },
+  "record": {
+    "from": 0.0,
+    "to": 0.012,
+    "heat_J": {
+      "Snoek C": 1.266498204466052e-06,
+      "Snoek N": 5.223432621666538e-05,
+      "cyclic relaxation": 0.00038397733846547567,
+      "magnetic walls": 5.4978482737999234e-05,
+      "dislocation breakaway": 0.00015518672605751706,
+      "microplastic": 0.014937809970963636,
+      "lattice viscosity": 0.0,
+      "eddy viscosity": 0.0,
+      "stiffness release": 2.6164988126712844e-06,
+      "structural reaction": 0.0
+    },
+    "entropy_J_per_K": {
+      "Snoek C": 4.249993974718293e-09,
+      "Snoek N": 1.7528297388142746e-07,
+      "cyclic relaxation": 1.2885145586089783e-06,
+      "magnetic walls": 1.8449155281207807e-07,
+      "dislocation breakaway": 5.207608256963668e-07,
+      "microplastic": 5.0126879097193384e-05,
+      "lattice viscosity": 0.0,
+      "eddy viscosity": 0.0,
+      "stiffness release": 8.780197357957333e-09,
+      "structural reaction": 0.0
+    },
+    "mechanical_loss_J": 0.015588069841458434,
+    "stored_at_start_J": 1.928161921867237,
+    "entropy_physical_J_per_K": 5.230895919952493e-05,
+    "entropy_c_J_per_K": 5.230017900216698e-05,
+    "entropy_k_J_per_K": 5.012687909719342e-05,
+    "phi_c_mean": 2.8149711128744315e-07,
+    "phi_k_mean": 2.6979963241302585e-07,
+    "microplastic_strain_max": 4.559056363667128e-05
+  },
+  "cycles": [
+    {
+      "from": 0.0,
+      "to": 0.010880910075531575,
+      "heat_J": {
+        "Snoek C": 1.1530034813315666e-06,
+        "Snoek N": 5.2097577801693447e-05,
+        "cyclic relaxation": 0.0003829399274618989,
+        "magnetic walls": 5.295201931483155e-05,
+        "dislocation breakaway": 0.00014936551461217695,
+        "microplastic": 0.014937809970963636,
+        "lattice viscosity": 0.0,
+        "eddy viscosity": 0.0,
+        "stiffness release": 2.6164988126712844e-06,
+        "structural reaction": 0.0
+      },
+      "entropy_J_per_K": {
+        "Snoek C": 3.869139199099216e-09,
+        "Snoek N": 1.7482408658286383e-07,
+        "cyclic relaxation": 1.285033313630533e-06,
+        "magnetic walls": 1.7769133998265646e-07,
+        "dislocation breakaway": 5.012265591012655e-07,
+        "microplastic": 5.0126879097193384e-05,
+        "lattice viscosity": 0.0,
+        "eddy viscosity": 0.0,
+        "stiffness release": 8.780197357957333e-09,
+        "structural reaction": 0.0
+      },
+      "mechanical_loss_J": 0.015578934512448243,
+      "stored_at_start_J": 1.928161921867237,
+      "entropy_physical_J_per_K": 5.227830373304779e-05,
+      "entropy_c_J_per_K": 5.226952353568984e-05,
+      "entropy_k_J_per_K": 5.012687909719342e-05,
+      "phi_c_mean": 2.8133211191003354e-07,
+      "phi_k_mean": 2.6979963241302585e-07,
+      "microplastic_strain_max": 4.559056363667128e-05
+    }
+  ],
+  "identities": {
+    "physical entropy": 0.0,
+    "s_c": 0.0,
+    "s_k": 0.0,
+    "Phi_c and Phi_k": 2.020605904817785e-14
+  },
+  "microplastic": {
+    "accumulated_strain_max": 4.559056363667128e-05,
+    "at": [
+      0.0014087708172407282,
+      -0.009859122918275927,
+      4.561483141016543e-20
+    ],
+    "active_volume_fraction": 0.0419171703532236,
+    "active_up_to_x": 0.08609122918275926,
+    "heat_within_one_section_of_a_rigid_support_J": 6.938893903907228e-18
+  },
+  "von_mises": {
+    "max_Pa": 228562460.3606952,
+    "at": [
+      0.0014087708172407282,
+      0.009859122918275927,
+      -1.8130636417510614e-21
+    ],
+    "ratio_to_macroscopic_yield": 0.9142498414427809,
+    "volume_percentiles_Pa": {
+      "50": 31239004.610144693,
+      "90": 119772707.45531075,
+      "99": 193675271.33619022
+    },
+    "volume_fraction_above_macroscopic_yield": 0.0
+  }
+}

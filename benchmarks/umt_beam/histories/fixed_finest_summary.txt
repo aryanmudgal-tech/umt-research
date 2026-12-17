@@ -1,0 +1,109 @@
+UMT 3-D beam analysis (Galerkin, 20-node hexahedra, 27 Gauss points)
+umt_beam.py 6.3, SHA-256 8b17723136636d92f18f51d00de58fb3217481bdef7b4a3234f0af662220b3ba
+compared with Paper175-New.pdf (JMPS manuscript, 17 December 2026) and UMT_FE_Final_Specification.tex (4 December 2026)
+
+Numerical status: NOT ASSESSED - exploratory run, its convergence in time step and mesh was not studied: do not quote these results as converged (choose the strict acceptance, or --strict)
+Convergence: NOT STUDIED - the run was not repeated with a finer step or mesh
+Physical model: WITHIN its range of validity
+  [pass] largest von Mises stress over the macroscopic yield stress (the law describes a body below it) 0.892 (limit 1)
+  [pass] microscopic yield stress over the macroscopic one 0.620 (limit 1)
+  [pass] positive storage, JMPS Eq. (22): 2 mu0^2 / mu_b over (H_acc(f_max) + H) / f_max 0.215 (limit 1)
+  [pass] equilibrium: largest residual over the force scale (steps stopped at rounding aside) 9.99e-09 (tolerance 1e-08)
+  [pass] material substeps: largest disagreement left at the substep limit 0.00e+00 (tolerance 0e+00)
+  [pass] material substeps at the traced points and on the loaded faces: largest disagreement left at the limit 0.00e+00 (tolerance 0e+00)
+  [pass] preparation: change of the released state when its steps are doubled 1.58e-04 (tolerance 1e-02)
+  [pass] material work defect, JMPS Eq. (64): absolute substep defects summed over the run, over the mechanical loss 9.78e-04 (tolerance 1e-02), 1.181e-05 J
+  [pass] mechanical energy, spec Eq. (18): largest imbalance of the work, the kinetic and stored energy and the losses, over the mechanical loss 8.33e-04 (tolerance 1e-02), 1.005e-05 J
+  [pass] entropy ledger, JMPS Eq. (57): the sources summed once against s_phys, s_c and s_k, and Phi against its s 5.55e-15 (tolerance 1e-09)
+  [not assessed] half the time step: largest change of an outcome
+  [not assessed] twice the elements along the length: largest change of an outcome
+  [not assessed] half the element size across the section: largest change of an outcome
+  acceptance is numerical only: it does not say the material parameters describe a real steel
+
+Geometry
+  length 0.4 m, section rectangle
+  area 0.0004 m^2, I_z 1.333e-08 m^4, I_y 1.333e-08 m^4, polar 2.667e-08 m^4
+  the section was moved by (y, z) = (0, -7.27919e-19) m so that its centroid lies on the beam axis
+  mesh: 512 elements, 3827 nodes, 11481 unknowns, 16 cells across the section, 32 along the length
+
+Material (all values as entered)
+  E0 2e+11 Pa, nu 0.3, rho0 7800 kg/m^3, T 298 K, T_ref 298 K, M_s 0.05585 kg/mol
+  mu0 7.692e+10 Pa, mu_b 7.48e+10 Pa, K0 1.667e+11 Pa
+  relaxation 'Snoek C': mu 1.2e+07 Pa, tau_ref 2.2 s, H 8.41e+04 J/mol
+  relaxation 'Snoek N': mu 1.2e+07 Pa, tau_ref 0.107 s, H 7.66e+04 J/mol
+  relaxation 'cyclic relaxation': mu 1e+08 Pa, tau_ref 0.12 s, H 0 J/mol
+  pinning 'magnetic walls': G 1.4e+09 Pa, r0 2000 Pa, Z 2e-05, q 0.0
+  pinning 'dislocation breakaway': G 6e+08 Pa, r0 4500 Pa, Z 4e-05, q 0.0
+  microplasticity: on, sigma_y 1.55e+08 Pa, H 1e+09 Pa, f_max 0.1, a0 0.2, seeded activation
+  lattice viscosity 0 Pa s, eddy viscosity 0 Pa s, prescribed reaction power 0 W/m^3
+  structural reaction: off
+  initial Phi_c 0.0, initial Phi_k 0.0
+  temperature field: off
+
+Analysis
+  type dynamic, initial release, preload {'ramp': 1.0, 'hold': 0.0, 'steps': 10, 'tolerance': 0.01}, dt 3.7500000000000003e-05, steps 320
+  isothermal at 298 K: no temperature field is solved, so thermoelastic (Zener) loss is not included (spec Section 10)
+  320 steps in 1026.8 s, 3767 Newton iterations, 24 factorizations
+  equilibrium: largest full force residual M a + f_int - f_ext 2.80e-08 of the step's force scale (tolerance 1e-08), largest in newtons 2.22e-05 N; 24 of 321 steps stopped at rounding, the residual within 16 eps of the size of the terms it is summed from
+  strain: built step by step from the increments, eps_n + B (d_n+1 - d_n); against B d of the final displacement it differs by 2.2e-10 of the largest strain
+
+Results at t = 0.012 s
+  monitor node at (0.4, 0, 0) m: u = (-1.0101e-19, -7.4507e-04, -1.4650e-18) m
+  largest monitor displacement 4.9032e-03 m at t = 0.0048375 s
+  interior material points traced (the material law integrated at each point along the strain the displacement field gives there: the same material point in every mesh, its indices bounded and Phi = 1 - exp(-alpha s) exactly):
+    point 1 at (0.02, 0.009, 0.003) m: von Mises 1.2649e+07 Pa (largest 1.9607e+08 Pa), stress_xx 1.2626e+07 Pa, Phi_c 1.346158e-05, Phi_k 1.331235e-05
+    point 2 at (0.21, 0.004, 0.003) m: von Mises 8.3695e+06 Pa (largest 3.2169e+07 Pa), stress_xx 8.3373e+06 Pa, Phi_c 6.158860e-09, Phi_k 0.000000e+00
+  support 1 (fixed at x = 0.0 m): reaction (6.4233e-11, -1.3940e+02, 2.9436e-12) N
+  largest von Mises stress 24.66 MPa (at a Gauss point)
+  macroscopic yield stress 250 MPa: the largest von Mises stress of the run 223 MPa, below it everywhere
+  loss within one section size (0.02 m) of a support, where an idealized clamp's edge makes the stress singular: 6.2924e-03 J (52.1% of the total); beyond it 5.7796e-03 J
+  Phi_c: largest 2.3404e-05, volume mean 2.9633e-07
+  Phi_k: largest 2.3211e-05, volume mean 2.7741e-07
+  physical entropy generated 5.507e-05 J/K
+
+Preparation before the release (preparation.csv; not in the totals below, which start at the release)
+  loads ramped over 1 s and held 0 s, 20 steps each, with the strain rates of that schedule in every rate-dependent branch
+  external work 1.536 J, dissipated 0.004338 J (relaxation 0.000419 J, pinning 2.854e-05 J, microplastic 0.003889 J, release 8.606e-07 J), stored at the release 1.531 J
+  release velocity set to zero: largest 0.000e+00 m/s, kinetic energy 0 J
+  steps doubled to 20: against half of them the released state (displacement, stress, stored energy, each loss, the entropies, Phi_c, Phi_k) differs by at most 1.6e-04, in the relaxation loss (tolerance 0.01)
+
+Loss and entropy by mechanism, JMPS Eqs. (8) and (57): every physical source once (mechanisms.json)
+  Snoek C: 1.1111e-06 J (0.01%), 3.7285e-09 J/K, drives s_c
+  Snoek N: 4.6793e-05 J (0.39%), 1.5702e-07 J/K, drives s_c
+  cyclic relaxation: 3.4369e-04 J (2.85%), 1.1533e-06 J/K, drives s_c
+  magnetic walls: 5.3940e-05 J (0.45%), 1.8101e-07 J/K, drives s_c
+  dislocation breakaway: 1.5473e-04 J (1.28%), 5.1923e-07 J/K, drives s_c
+  microplastic: 1.1470e-02 J (95.01%), 3.8489e-05 J/K, drives s_c and s_k
+  stiffness release: 2.0033e-06 J (0.02%), 6.7224e-09 J/K, drives neither history (the physical entropy only)
+  over the body: int rho0 s_phys 4.0510e-05, int rho0 s_c 4.0503e-05, int rho0 s_k 3.8489e-05 J/K (microplastic heat is in both histories, so s_c + s_k is not the physical entropy)
+  the sources summed once against the states' own entropies, of the physical entropy: s_phys 0.0e+00, s_c 0.0e+00, s_k 0.0e+00; Phi = 1 - exp(-(m_s/R) s) at every point to 5.6e-15
+  cycle 1 (0 to 0.0099086 s): 1.2047e-02 J (Snoek C 9.951e-07, Snoek N 4.601e-05, cyclic relaxation 3.379e-04, magnetic walls 4.873e-05, dislocation breakaway 1.418e-04, microplastic 1.147e-02, stiffness release 2.003e-06), 0.787% of the energy at its start
+  microplastic strain: largest accumulated 3.995e-05 at (0.01109, -0.009859, 0.007746) m; active in 3.69% of the volume, up to x = 0.07641 m
+  largest von Mises stress of the run over the body: half of the volume stays below 30 MPa, 90 % below 117.8, 99 % below 190.7; the largest is 0.892 of the macroscopic yield stress
+
+Energy balance, spec Eq. (18)
+  kinetic 1.479 J, stored 0.04 J, external work 0 J, dissipated 0.01207 J
+    relaxation: 0.0003916 J
+    pinning: 0.0002087 J
+    microplastic: 0.01147 J
+    release: 2.003e-06 J
+  largest imbalance over the run 1.005e-05 J (6.62e-06 of the energy in play, 8.33e-04 of the energy dissipated)
+  at the end 8.198e-06 J: 1.680e-06 J of it is work done along the strain path inside the steps beyond the steps' endpoint (trapezoid) work, which shrinks with the time step, and 6.519e-06 J remains (the integrator's own)
+  material work defects, JMPS Eq. (64), summed in absolute value over every substep 1.181e-05 J (9.78e-04 of the energy dissipated; tested in the numerical status)
+  material substeps: up to 32 in a step at a point; at every point each mechanism's loss, the stored energy, the three entropies and the internal variables agree with twice the substeps within 1e-02, and the absolute substep work defects of JMPS Eq. (64) are within 1e-02 of the update's loss (Section 8.4)
+  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) 1.000002 with f at the end of the step (the return holds f at its value at the start of a substep, JMPS Section 8.2: above 1 by that lag, which shrinks with the substeps)
+  pinning: largest end-of-step |2 G (e - zeta)| / r(gk) of a branch inside its ball 1.000000 (at most 1: admissible with the end-of-step threshold)
+
+Impulse audit, spec Eq. (16), largest over the run
+  nodes: Delta(M d') against the Newmark quadrature of f_ext - f_int on the free dofs 1.98e-08 of the step's impulse, 2.20e-11 N s (support reactions balance the rest)
+  points: Delta(gc pi0) = mean(gc) Delta(pi0) - mean(pi0) Delta(Phi_c) to 2.53e-16, with pi0 = rho0 N d' / gc at each Gauss point; int gc pi0 dV0 against the nodal momentum 1.29e-14
+
+Not implemented in this beam solver, of the manuscript's mechanisms:
+  - vacancy reaction and vacancy diffusion (JMPS Eqs. 48-54): there is no vacancy concentration, no vacancy chemical potential and no vacancy transport
+  - line-resolved dislocation motion (Eqs. 30-31), the electromagnetic field (Eq. 39) and atomistic lattice scattering: only their reduced branches and viscosities (Eqs. 32-34, 40, 47), with the values entered
+  - latent heat or a transformation temperature of the structural reaction: its chemical energy (Eq. 55) does not depend on T, its rate on neither T nor the stress
+  - recovery, healing and reverse transformation: the structural reaction runs forward only, irreversibly, with G, H and L entered by the user, and its heat raises s_k, so g_k never rises and Phi_k never falls; a reverse process would need its own law, external work, state entropy and energy ledger, which are not derived here
+  - automatic choice of the global time step: the material takes its own substeps at every point, but the step of the equations of motion is the one entered; the strict mode repeats the run with half of it and reports the change
+  - losses outside the specimen: an attachment layer is elastic, and there is no friction in a fixture and no air
+
+Files: history.csv (every step), result.vtk and peak.vtk (ParaView), plots/*.png, mechanisms.json, inputs.json (rerun with: python umt_beam.py --input inputs.json)
