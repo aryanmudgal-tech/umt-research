@@ -2335,14 +2335,16 @@ class Run:
         self.sources = np.zeros(len(self.source_names))  # the heat of each over the body, J
         self.source_entropy = np.zeros(len(self.source_names))  # its entropy int Q / T_mid, J/K
         self.slip = np.zeros(model.gauss_count)  # the microplastic strain each point has walked, int |dp|
-        # the end zones: within one section size of a support, where a clamp's idealized edge makes the
-        # stress singular (Saint-Venant): the loss beyond them is the body's, independent of that edge
+        # the end zones: within one section size of a support that holds its nodes, whose idealized edge makes
+        # the stress singular (Saint-Venant): the loss beyond them is the body's, independent of that edge.
+        # An attachment layer has no such edge, and no end zone
         span = np.ptp(problem.mesh.nodes, axis=0)
         x = model.points.reshape(-1, 3)[:, 0]
         self.end_zone = max(span[1], span[2])
         self.near_support = np.zeros(model.gauss_count, bool)
         for sup in problem.supports:
-            self.near_support |= np.abs(x - sup["x"]) <= self.end_zone
+            if sup["type"] != "layer":
+                self.near_support |= np.abs(x - sup["x"]) <= self.end_zone
         self.substeps = np.ones(model.gauss_count, dtype=int)  # material substeps at each point
         self.substep_check = {}  # the last step's substep acceptance, for the history
         self.unresolved, self.unresolved_points = 0.0, 0  # disagreement left at the substep limit, and where
@@ -3553,7 +3555,7 @@ def mechanism_report(run):
             "accumulated_strain_max": float(slip.max()), "at": [float(v) for v in points[int(slip.argmax())]],
             "active_volume_fraction": model.volume_integral((slip > 0) * 1.0) / volume,
             "active_up_to_x": float(points[slip > 0, 0].max()) if slip.any() else None,
-            "heat_within_one_section_of_a_support_J": h[-1]["lost"] - h[-1]["lost_beyond_end_zones"]},
+            "heat_within_one_section_of_a_rigid_support_J": h[-1]["lost"] - h[-1]["lost_beyond_end_zones"]},
         "von_mises": {
             "max_Pa": float(peak.max()), "at": [float(v) for v in points[int(peak.argmax())]],
             "ratio_to_macroscopic_yield": float(peak.max() / p.macro_yield),
@@ -3638,13 +3640,11 @@ def _domain_lines(run):
                       f"there these results are outside its domain")
     else:
         lines[-1] += ", below it everywhere"
-    if pb.supports and last["lost"] > 0:
+    if any(s["type"] != "layer" for s in pb.supports) and last["lost"] > 0:
         near = last["lost"] - last["lost_beyond_end_zones"]
-        held = any(s["type"] != "layer" for s in pb.supports)
-        lines.append(f"  loss within one section size ({run.end_zone:.4g} m) of a support"
-                     + (", where an idealized clamp's edge makes the stress singular" if held else "")
-                     + f": {near:.4e} J ({near / last['lost']:.1%} of the total); beyond it "
-                     f"{last['lost_beyond_end_zones']:.4e} J")
+        lines.append(f"  loss within one section size ({run.end_zone:.4g} m) of a support, where an idealized "
+                     f"clamp's edge makes the stress singular: {near:.4e} J ({near / last['lost']:.1%} of the "
+                     f"total); beyond it {last['lost_beyond_end_zones']:.4e} J")
     return lines
 
 
