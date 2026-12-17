@@ -9,7 +9,7 @@ import pytest
 import umt_beam as section
 from umt_beam import Microplastic, Relaxation, SteelParameters, benchmark_parameters
 from umt_beam import extrude, stations
-from umt_beam import Problem, Run, SolverError, solve
+from umt_beam import FacePoints, Problem, Run, SolverError, solve
 
 ELASTIC = dict(micro=Microplastic(enabled=False))
 
@@ -161,12 +161,17 @@ def test_reference_traction_carries_the_local_gc_inside_the_face_integral():
     X = pb.model.points.reshape(-1, 3)
     gc = 0.4 + 0.2 * X[:, 0] + 0.2 * X[:, 1]
     nodes = mesh.nodes
+    faces = {}  # gc at the quadrature points of the two loaded faces
+    for k in pb.loads.reference_faces:
+        points = FacePoints(mesh, pb.material, k).sides[0]
+        at = np.einsum("pn,pni->pi", points["N"], nodes[points["nodes"]])
+        faces[k] = (0.4 + 0.2 * at[:, 0] + 0.2 * at[:, 1]).reshape(-1, 9)
     for item, force, moment in zip(pb.loads.items, (60.0, 50.0, 50.0), (-5 / 3, -5 / 3, None)):
-        f = pb.loads.vector(item, gc).reshape(-1, 3)
+        f = pb.loads.vector(item, gc, faces).reshape(-1, 3)
         assert math.isclose(f[:, 0].sum(), force, rel_tol=1e-12)
         if moment is not None:  # Mz = sum (x fy - y fx) about the face centre
             assert math.isclose(-(nodes[:, 1] * f[:, 0]).sum(), moment, rel_tol=1e-12)
-    total, ref, trans = pb.loads.at(0.0, gc)
+    total, ref, trans = pb.loads.at(0.0, gc, face_gc=faces)
     assert np.allclose(ref, [300.0, 0, 0]) and math.isclose(trans[0], 160.0, rel_tol=1e-12)
 
 
@@ -180,7 +185,7 @@ def test_reference_load_uses_the_converged_state_not_the_last_committed_one():
     pb = Problem(bar(1.0, 4), params, [{"x": 0.0, "type": "fixed"}], loads)
     run = solve(pb, {"type": "static", "duration": 1.0, "steps": 4})
     assert run.history[-1]["phi_c_max"] > 0.1
-    now = pb.loads.at(1.0, run.state["gc"])[0]
+    now = pb.loads.at(1.0, run.state["gc"], face_gc={k: face.gc() for k, face in run.faces.items()})[0]
     assert np.allclose(run.fext, now, rtol=0, atol=1e-9 * np.abs(now).max())
     assert math.isclose(-run.history[-1]["support1_Fx"], now[0::3].sum(), rel_tol=1e-7)
 
@@ -441,7 +446,8 @@ def test_the_specifications_impulse_example():
     ref, through = [], []
     for t in np.linspace(0, tp, steps + 1):
         gc = np.full(pb.model.gauss_count, 0.9 - 0.2 * t / tp)
-        _, a, b = pb.loads.at(t, gc)
+        _, a, b = pb.loads.at(t, gc, face_gc={k: np.full((len(pb.mesh.section_cells), 9), gc[0])
+                                              for k in pb.loads.reference_faces})
         ref.append(a[1])
         through.append(b[1])
     J_ref, J_tr = (np.trapezoid(f, dx=tp / steps) for f in (ref, through))

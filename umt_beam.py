@@ -858,6 +858,20 @@ LOSSES = ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release")
 RATIOS = ("yield_ratio", "pinning_ratio")  # the largest over a step's substeps
 
 
+def source_names(p):
+    """The physical sources of Eq. (8), each kept apart, in the order of update's "sources": the
+    relaxation branches, the pinning branches, then the rest. Every one enters the physical ledger
+    of Eq. (57) once; DRIVES says which of the two histories it also drives."""
+    return ([b.name for b in p.relaxation] + [b.name for b in p.pinning]
+            + ["microplastic", "lattice viscosity", "eddy viscosity", "stiffness release", "structural reaction"])
+
+
+def source_drives(p):
+    """Per source, whether it drives s_c and whether it drives s_k, Eq. (57)."""
+    n = len(p.relaxation) + len(p.pinning)
+    return (np.array([1.0] * n + [1, 1, 1, 0, 0]), np.array([0.0] * n + [1, 0, 0, 0, 1]))
+
+
 class StrainPath:
     """The strain through one step at every point, for the material's substeps.
 
@@ -1002,6 +1016,7 @@ class SteelPoint:
         stored_n = gk_n * self._free_energy(en_m, state["xi"], state["zeta"], state["pbar"], f_n)
         rest_n = gk_n[:, None] * self._rest_stress(en_m, state["zeta"], state["pbar"])
         work_relaxation = np.zeros(P)
+        branches = []  # each branch's own heat (P,), Eqs. (28), (32) and (38)
 
         # relaxation branches: exact along e(t) = en + t v, Eq. (59). The imbalance r = e - xi
         # follows r(s) = A (1 - exp(-s/tau)) + c exp(-s/tau), A = tau v, c = r(0); written this way
@@ -1020,7 +1035,9 @@ class SteelPoint:
             integral = (np.einsum("pji,pji->pj", A, A) * tau * _ramp_integral(x)  # int (1 - e)^2
                         + np.einsum("pji,pji->pj", A, c) * tau * one_minus_E ** 2  # 2 int (1 - e) e
                         - np.einsum("pji,pji->pj", c, c) * 0.5 * tau * np.expm1(-2 * x))  # int e^2
-            losses["relaxation"] = (2 * gk_n[:, None] * mu / tau * np.maximum(integral, 0)).sum(axis=1)
+            heat = 2 * gk_n[:, None] * mu / tau * np.maximum(integral, 0)
+            branches += list(heat.T)
+            losses["relaxation"] = heat.sum(axis=1)
             # the branch's work, 2 gk mu v . int r dt, int r dt = tau [A (x - (1 - E)) + c (1 - E)]
             r_integral = tau[..., None] * (A * _ramp_first(x)[..., None] + c * one_minus_E[..., None])
             work_relaxation = (2 * gk_n[:, None] * mu * np.einsum("pi,pji->pj", v, r_integral)).sum(axis=1)
@@ -1030,7 +1047,8 @@ class SteelPoint:
         for l, b in enumerate(p.pinning):
             r = b.threshold * gk_n ** b.exponent
             zeta1[:, l] = self._pinning(e1, state["zeta"][:, l], b.strength, r, b.saturation)
-            losses["pinning"] += gk_n * r * _norm(zeta1[:, l] - state["zeta"][:, l])
+            branches.append(gk_n * r * _norm(zeta1[:, l] - state["zeta"][:, l]))
+            losses["pinning"] += branches[-1]
 
         # structural reaction, Eqs. (55)-(56), and a prescribed power: the heat Q_chi and the work of
         # the external reservoir, which is that heat plus the chemical energy stored
@@ -1129,6 +1147,10 @@ class SteelPoint:
                           + losses["lattice"] + losses["eddy"])
         losses["defect"] = losses["work"] - (stored - stored_n) - sum(losses[k] for k in LOSSES)
         dsphys = (q_o + losses["microplastic"] + q_chi + losses["release"]) / rhoT
+        losses["sources"] = np.column_stack(branches + [losses["microplastic"], losses["lattice"], losses["eddy"],
+                                                        losses["release"], q_chi])  # (P, sources), J/m^3
+        losses["source_entropy"] = losses["sources"] / T[:, None]  # J/(m^3 K), at T_mid of the substep
+        losses["slip"] = _norm(pbar1 - state["pbar"])  # |dp|, the microplastic strain walked
         new = {
             "xi": xi1, "zeta": zeta1, "pbar": pbar1, "rate": d1, "chi": chi1,
             "gc": gc1, "gk": gk1,
@@ -1174,7 +1196,7 @@ class SteelPoint:
                         total[key] = np.maximum(total[key], value) if key in RATIOS else total[key] + value
                 before = eps_k
             if losses is None:
-                losses = {key: np.zeros(P) for key in total}
+                losses = {key: np.zeros((P,) + value.shape[1:]) for key, value in total.items()}
             for key, value in total.items():
                 losses[key][idx] = value
             stress[idx], stored[idx] = s_k, psi
@@ -1866,12 +1888,6 @@ def check_time_function(spec):
             raise ValueError("a table needs at least two increasing times, each with a factor")
 
 
-_GAUSS3 = gauss_1d(3)[0]
-# the three Lagrange polynomials through the Gauss points, at the element faces s = -1 and +1
-_TO_FACE = {side: np.array([np.prod([(side - b) / (a - b) for b in _GAUSS3 if b != a]) for a in _GAUSS3])
-            for side in (-1, 1)}
-
-
 class LoadSet:
     """Unit nodal vectors of the loads, scaled by their time functions and conventions."""
 
@@ -1930,28 +1946,20 @@ class LoadSet:
                                "resultant": resultant, "convention": convention, "station": k,
                                "traction": traction, "time": load.get("time", {"type": "constant"})})
         self.has_reference = any(item["convention"] == "reference" for item in self.items)
+        self.reference_faces = sorted({item["station"] for item in self.items
+                                       if item["convention"] == "reference" and item["station"] is not None})
 
-    def face_gc(self, k, gc_points):
-        """gc at the 3 x 3 quadrature points of every section cell at station k (m, 9)."""
-        model, mesh = self.model, self.model.mesh
-        m, last = len(mesh.section_cells), len(mesh.stations) - 1
-        g = gc_points.reshape(len(model.w), 3, 3, 3)  # [element, zeta (along x), eta, xi]
-        sides = []
-        if k < last:  # the element starting at station k: its face zeta = -1
-            sides.append(np.einsum("c,mcba->mba", _TO_FACE[-1], g[k * m:(k + 1) * m]))
-        if k > 0:  # the element ending at station k: its face zeta = +1
-            sides.append(np.einsum("c,mcba->mba", _TO_FACE[1], g[(k - 1) * m:k * m]))
-        return np.clip(np.mean(sides, axis=0).reshape(m, 9), 1e-12, 1.0)
-
-    def vector(self, item, gc_points):
-        """The load's nodal vector at full value, with gc at its transmitting points if a reference load."""
+    def vector(self, item, gc_points, face_gc=None):
+        """The load's nodal vector at full value, with gc at its transmitting points if a reference
+        load: a line load's are the Gauss points (gc_points), a section load's the quadrature points
+        of its face (face_gc: {station: gc (cells, 9)}, the histories of FacePoints)."""
         if item["convention"] != "reference":
             return item["vector"]
         if item["kind"] == "line":
             e = item["elements"]
             return self.model.body_force(item["traction"], e, gc_points.reshape(self.model.w.shape)[e])
         k = item["station"]
-        return self.model.section_force(k, item["traction"], self.face_gc(k, gc_points))
+        return self.model.section_force(k, item["traction"], face_gc[k])
 
     def time_steps(self, dt, steps):
         """[(end, length)] of every step of a dynamic run: steps of dt, split at each event of a time
@@ -1973,9 +1981,9 @@ class LoadSet:
         """True when some load jumps at t."""
         return any(time_factor(i["time"], t) != time_factor(i["time"], t, after=True) for i in self.items)
 
-    def at(self, t, gc_points, scale=None, kinds=None, after=False):
+    def at(self, t, gc_points, scale=None, kinds=None, after=False, face_gc=None):
         """(f_ext,phys (ndof,), reference resultant (3,), transmitted resultant (3,)) at time t, with
-        gc_points the impulse integrity at the Gauss points of the state the load acts on; kinds,
+        gc_points (and face_gc, at the loaded faces) the impulse integrity of the state the load acts on; kinds,
         if given, keeps only those kinds of load; at a jump, the value before it, or after it."""
         f = np.zeros(self.model.ndof)
         ref, trans = np.zeros(3), np.zeros(3)
@@ -1985,7 +1993,7 @@ class LoadSet:
             factor = time_factor(item["time"], t, after) if scale is None else scale
             if factor == 0:
                 continue
-            vector = self.vector(item, gc_points)
+            vector = self.vector(item, gc_points, face_gc)
             f += factor * vector
             if item["convention"] == "reference":
                 ref += factor * item["resultant"]
@@ -2018,18 +2026,185 @@ class SolverError(RuntimeError):
     pass
 
 
+def update_disagreement(before, one, two, largest):
+    """The acceptance of JMPS Section 8.4 at each of P material points, the same for the Gauss points,
+    the traced points and the points of a loaded face. one and two are the update with n and with 2n
+    substeps, each (state, losses, stored energy), from the committed state before. Returns
+    (the largest disagreement of each point (P,), to be held against substep_tolerance; the updated
+    largest changes).
+
+    They must agree in each mechanism's loss, the stored energy, the three entropies (s_c and s_k
+    carry Phi_c and Phi_k) and every internal variable. Each difference is measured against the
+    point's own change over the step plus a hundredth of the largest change of that quantity any
+    point has had in a step so far (largest), so that a point where almost nothing happens cannot
+    demand substeps. The update accepted must also meet Eq. (64): the sum of its absolute substep
+    work defects against the update's loss (plus a hundredth of the largest loss of a point in a step
+    so far). It cannot see the error of the trapezoid work of the step's end stresses, which the
+    equilibrium uses and which substeps do not reduce (a strain reversal inside the step); the
+    run-wide checks of assess measure that against the mechanical loss, and only the time step
+    reduces it."""
+    (state1, loss1, stored1), (state2, loss2, stored2) = one, two
+    seen = dict(largest)
+
+    def against(key, change, floor=0.0):
+        seen[key] = max(seen.get(key, 0.0), float(change.max(initial=0.0)))
+        return change + 1e-2 * seen[key] + floor + 1e-300
+
+    worst = np.zeros(len(stored1))
+    whole = against("loss", sum(loss2[k] for k in LOSSES))
+    for k in LOSSES:
+        if loss2[k].any() or loss1[k].any():
+            worst = np.maximum(worst, np.abs(loss2[k] - loss1[k]) / against(k, loss2[k], 1e-2 * whole))
+    worst = np.maximum(worst, np.abs(stored2 - stored1) / (whole + 1e-3 * np.abs(stored2)))
+    rounding = 1e-10 * float(np.abs(stored1).max(initial=0.0))  # the defect's digits, from the energies
+    worst = np.maximum(worst, loss1["defect_abs"] / (whole + rounding))  # Eq. (64) at every point
+    for k in ("sphys", "sc", "sk"):
+        rounding = 8 * np.finfo(float).eps * np.abs(before[k])  # a history far larger than its change
+        apart = np.maximum(np.abs(state2[k] - state1[k]) - rounding, 0.0)
+        worst = np.maximum(worst, apart / against(k, np.abs(state2[k] - before[k])))
+    travel = against("travel", loss2["travel"])
+    for k in ("xi", "zeta", "pbar"):
+        if state2[k].size:
+            apart = np.linalg.norm((state2[k] - state1[k]).reshape(len(worst), -1, 6), axis=2).max(axis=1)
+            worst = np.maximum(worst, apart / travel)
+    return worst, seen
+
+
+def next_substeps(n, worst, tol, limit):
+    """(True and the substeps to solve the step again with, or False and those for the next step)."""
+    more = (worst > tol) & (n < limit)
+    if np.any(more):  # the error falls at least in proportion to 1/n: go straight to what that asks for
+        factor = 2 ** np.ceil(np.log2(np.clip(worst / tol, 2, 8)))
+        return True, np.where(more, np.minimum(limit, n * factor), n).astype(int)
+    return False, np.where(worst < 0.2 * tol, np.maximum(1, n // 2), n)
+
+
 def von_mises(s):
     return np.sqrt(0.5 * ((s[:, 0] - s[:, 1]) ** 2 + (s[:, 1] - s[:, 2]) ** 2 + (s[:, 2] - s[:, 0]) ** 2)
                    + 3 * (s[:, 3] ** 2 + s[:, 4] ** 2 + s[:, 5] ** 2))
 
 
-class Probe:
-    """A material point named by its position, fixed in space whatever the mesh. The material law of
-    the Gauss points is integrated at the point itself, along the strain the displacement field gives
-    there (and the temperature, when solved), with the same substep check; it feeds nothing back to
-    the equilibrium. Its state is a material point's own, so 0 <= Phi_c, Phi_k < 1 and g = exp(-alpha s)
-    hold exactly however localized the field. A polynomial through the Gauss points' states would hold
-    neither: it can overshoot its bounds, and s and g interpolated apart break their map."""
+def _slugs(names):
+    """Column names for the sources: lower case, underscores, and a number where two would be the same."""
+    out = []
+    for name in names:
+        slug = re.sub(r"[^0-9a-z]+", "_", name.lower()).strip("_") or "branch"
+        out.append(slug if slug not in out else f"{slug}_{len(out) + 1}")
+    return out
+
+
+class MaterialPoints:
+    """Material points outside the quadrature, each with a state of its own: the material law of the
+    Gauss points integrated along the strain the displacement field gives at the point (and the
+    temperature, when solved), under the same acceptance (update_disagreement). So 0 <= Phi_c, Phi_k < 1
+    and g = exp(-alpha s) hold exactly however localized the field. A polynomial through the Gauss
+    points' states would hold neither: it can overshoot its bounds, and s and g interpolated apart
+    break their map.
+
+    sides: a list of (elements (P,), natural coordinates (P, 3)): one, or the two elements that meet
+    at the points, whose strains are then averaged."""
+
+    def __init__(self, mesh, material, sides):
+        self.material = material
+        self.sides = []
+        for elements, natural in sides:
+            N, dN = hex20(natural)  # (P, 20), (P, 20, 3)
+            nodes = mesh.elements[elements]
+            J = np.einsum("pni,pnd->pid", mesh.nodes[nodes], dN)
+            G = np.einsum("pnd,pdi->pni", dN, np.linalg.inv(J))  # dN/dX (P, 20, 3)
+            self.sides.append({"N": N, "G": G, "B": strain_matrix(G), "nodes": nodes,
+                               "dofs": (3 * nodes[:, :, None] + np.arange(3)).reshape(len(nodes), 60)})
+        self.count = P = len(self.sides[0]["nodes"])
+        self.state = material.initial_state(P)
+        self.eps, self.stress = np.zeros((P, 6)), np.zeros((P, 6))
+        self.slip = np.zeros(P)  # the microplastic strain walked, int |dp|
+        self.substeps = np.ones(P, dtype=int)
+        self.unresolved, self.unresolved_points = 0.0, 0  # disagreement left at the substep limit, and where
+        self.largest = {}
+        self.pending = None
+
+    def strains(self, d):
+        return sum(np.einsum("pab,pb->pa", s["B"], d[s["dofs"]]) for s in self.sides) / len(self.sides)
+
+    def temperature_rise(self, u):
+        return None if u is None else sum(np.einsum("pn,pn->p", s["N"], u[s["nodes"]]) for s in self.sides) / len(self.sides)
+
+    def start(self, rise, alpha_T):
+        """A body that starts undeformed at a temperature, under its thermal stress."""
+        if rise is not None:
+            eps = np.zeros((self.count, 6))
+            eps[:, :3] -= alpha_T * self.temperature_rise(rise)[:, None]
+            self.stress = np.einsum("pab,pb->pa", self.material.elastic_tangent(self.state["gk"]), eps)
+
+    def trial(self, run, step, v1, dt, still=False):
+        """The points at the end of a step of the run whose displacement increment is step, from the
+        run's committed v and temperature to v1 (None in a static step) and the trial temperature."""
+        th = run.thermal
+        eps1 = self.eps + self.strains(step)
+        rates = (None, None) if v1 is None else (self.strains(run.v), self.strains(v1))
+        path = StrainPath(self.eps, eps1, dt, *rates, self.temperature_rise(run.u), self.temperature_rise(run.u_trial),
+                          th.alpha_T if th else 0.0, th.T0 if th else 0.0, still)
+        stress, state, losses, stored = self.material.integrate(self.state, path, dt, self.substeps)
+        self.pending = {"path": path, "dt": dt, "eps": eps1, "stress": stress, "own": state, "losses": losses,
+                        "stored": stored, "state": self._with_fourier(run, state, dt)}
+
+    def refine(self, run):
+        """The acceptance of the pending update. True when some point was given more substeps, and
+        trial must run again; a point that stays apart at the limit is counted in unresolved."""
+        now, n = self.pending, self.substeps
+        tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
+        limit = run.s.get("max_substeps", MAX_SUBSTEPS)
+        _, state2, loss2, stored2 = self.material.integrate(self.state, now["path"], now["dt"], 2 * n)
+        largest = {k: max(self.largest.get(k, 0.0), run._largest.get(k, 0.0)) for k in {*self.largest, *run._largest}}
+        worst, seen = update_disagreement(self.state, (now["own"], now["losses"], now["stored"]),
+                                          (state2, loss2, stored2), largest)
+        again, substeps = next_substeps(n, worst, tol, limit)
+        if not again:
+            self.largest = seen
+            bad = worst > tol
+            if bad.any():
+                self.unresolved = max(self.unresolved, float(worst[bad].max()))
+                self.unresolved_points = max(self.unresolved_points, int(bad.sum()))
+        self.used, self.substeps = n, substeps
+        return again
+
+    def commit(self):
+        now, self.pending = self.pending, None
+        self.state, self.eps, self.stress = now["state"], now["eps"], now["stress"]
+        self.slip = self.slip + now["losses"]["slip"]
+
+    def advance(self, run, step, v1, dt, still=False):
+        """One whole step of points that feed nothing back to the equilibrium."""
+        self.trial(run, step, v1, dt, still)
+        while self.refine(run):
+            self.trial(run, step, v1, dt, still)
+        self.commit()
+
+    def hold_still(self):
+        """The motion is stopped: no rate, and no viscous stress."""
+        self.stress = self.stress - self.material.viscous_stress(self.state)
+        self.state = {**self.state, "rate": np.zeros_like(self.state["rate"])}
+
+    def _with_fourier(self, run, state, dt):
+        """The state with the Fourier entropy at the points, as conduction_entropy at a Gauss point."""
+        th = run.thermal
+        if th is None or th.k == 0:
+            return state
+        a, un, u1 = 0.5 - 0.5 / math.sqrt(3.0), run.u, run.u_trial
+
+        def rate(u):
+            g2 = sum((np.einsum("pni,pn->pi", s["G"], u[s["nodes"]]) ** 2).sum(axis=1) for s in self.sides) / len(self.sides)
+            return th.k * g2 / (th.T0 + self.temperature_rise(u)) ** 2
+
+        ds = 0.5 * dt * (rate((1 - a) * un + a * u1) + rate(a * un + (1 - a) * u1)) / th.rho0
+        dc = ds if run.attribution == "vibration" else np.zeros_like(ds)
+        return {**state, "sc": state["sc"] + dc, "sphys": state["sphys"] + ds,
+                "gc": state["gc"] * np.exp(-self.material.p.alpha * dc)}
+
+
+class Probe(MaterialPoints):
+    """A material point named by its position, fixed in space whatever the mesh, traced through the
+    run; it feeds nothing back to the equilibrium."""
 
     def __init__(self, model, mesh, point, material):
         self.point = np.asarray(point, float)
@@ -2046,86 +2221,38 @@ class Probe:
                 if np.linalg.norm(miss) < 1e-12 * size:
                     break
             if np.all(np.abs(xi) <= 1 + 1e-9):
-                N, dN = hex20(xi)
-                self.element, self.natural, self.nodes = int(e), xi, mesh.elements[e]
-                self.N = N[0]
-                self.G = dN[0] @ np.linalg.inv(X[e].T @ dN[0])  # dN/dX (20, 3)
-                self.B = strain_matrix(self.G[None])[0]  # (6, 60)
-                self.dofs = (3 * self.nodes[:, None] + np.arange(3)).reshape(-1)
-                self.material = material
-                self.state = material.initial_state(1)
-                self.eps, self.stress = np.zeros((1, 6)), np.zeros((1, 6))
-                self.substeps, self.unresolved = 1, 0.0
+                super().__init__(mesh, material, [(np.array([e]), xi[None])])
                 return
         raise ValueError(f"the point {tuple(float(v) for v in self.point)} is not inside the body")
-
-    def temperature_rise(self, u):
-        return None if u is None else self.N[None] @ u[self.nodes]
-
-    def start(self, rise, alpha_T):
-        """A body that starts undeformed at a temperature, under its thermal stress."""
-        if rise is not None:
-            eps = np.zeros((1, 6))
-            eps[:, :3] -= alpha_T * self.temperature_rise(rise)[:, None]
-            self.stress = np.einsum("pab,pb->pa", self.material.elastic_tangent(self.state["gk"]), eps)
-
-    def advance(self, run, d1, v1, dt):
-        """The point over the step the run is committing, from its committed d, v and temperature to
-        d1, v1 and the trial temperature: n substeps against 2n, as at the Gauss points (Run._refine),
-        doubled until each loss, the stored energy and the three entropies agree."""
-        th, path = run.thermal, run._path
-        eps1 = self.eps + (self.B @ (d1 - run.d)[self.dofs])[None]
-        dynamic = path.rate1 is not None  # the end rates, as the Gauss points take them from v
-        rate0, rate1 = ((self.B @ run.v[self.dofs])[None], (self.B @ v1[self.dofs])[None]) if dynamic else (None, None)
-        u0, u1 = self.temperature_rise(run.u), self.temperature_rise(run.u_trial)
-        here = StrainPath(self.eps, eps1, dt, rate0, rate1, u0, u1,
-                          th.alpha_T if th else 0.0, th.T0 if th else 0.0, path.still)
-        tol = run.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
-        limit = run.s.get("max_substeps", MAX_SUBSTEPS)
-        n = max(1, self.substeps // 2)
-        coarse = self.material.integrate(self.state, here, dt, np.array([n]))
-        while True:
-            fine = self.material.integrate(self.state, here, dt, np.array([2 * n]))
-            worst = 0.0
-            for k in ("sc", "sk", "sphys"):
-                change = abs(fine[1][k][0] - self.state[k][0])
-                worst = max(worst, abs(fine[1][k][0] - coarse[1][k][0]) / (change + 1e-2 * run._largest.get(k, 0.0) + 1e-300))
-            for k in LOSSES:
-                if fine[2][k][0] or coarse[2][k][0]:
-                    worst = max(worst, abs(fine[2][k][0] - coarse[2][k][0])
-                                / (fine[2][k][0] + 1e-2 * run._largest.get(k, 0.0) + 1e-300))
-            if worst <= tol or 2 * n >= limit:
-                break
-            n, coarse = 2 * n, fine
-        if worst > tol:
-            self.unresolved = max(self.unresolved, worst)
-        self.substeps = 2 * n
-        stress, state = fine[0], fine[1]
-        if th is not None:  # the Fourier entropy at the point, as conduction_entropy at a Gauss point
-            ds = np.array([self._fourier(th, run.u, run.u_trial, dt)])
-            dc = ds if run.attribution == "vibration" else np.zeros(1)
-            state = {**state, "sc": state["sc"] + dc, "sphys": state["sphys"] + ds,
-                     "gc": state["gc"] * np.exp(-self.material.p.alpha * dc)}
-        self.state, self.eps, self.stress = state, eps1, stress
-
-    def _fourier(self, th, un, u1, dt):
-        if th.k == 0:
-            return 0.0
-        a = 0.5 - 0.5 / math.sqrt(3.0)
-
-        def rate(u):
-            ue = u[self.nodes]
-            g = self.G.T @ ue
-            return th.k * float(g @ g) / (th.T0 + float(self.N @ ue)) ** 2
-
-        return 0.5 * dt * (rate((1 - a) * un + a * u1) + rate(a * un + (1 - a) * u1)) / th.rho0
 
     def read(self):
         sigma, st = self.stress[0], self.state
         return {"von_mises": float(von_mises(sigma[None])[0]), "stress_xx": float(sigma[0]),
                 "phi_c": float(1 - st["gc"][0]), "phi_k": float(1 - st["gk"][0]),
-                "s_c": float(st["sc"][0]), "s_k": float(st["sk"][0])}
+                "s_c": float(st["sc"][0]), "s_k": float(st["sk"][0]), "s_phys": float(st["sphys"][0]),
+                "microplastic_strain": math.sqrt(2 / 3) * float(self.slip[0])}
 
+
+class FacePoints(MaterialPoints):
+    """The 3 x 3 quadrature points of every section cell at a loaded station, as material points: a
+    reference traction there transmits g_c of these points' own histories, g_c = exp(-alpha s_c),
+    and needs no value extrapolated from the Gauss points inside the elements, which can leave
+    (0, 1] where the field is localized. At an inner station the two elements that meet give the
+    strain by their mean."""
+
+    def __init__(self, mesh, material, k):
+        m, last = len(mesh.section_cells), len(mesh.stations) - 1
+        cells = np.repeat(np.arange(m), 9)
+        face = np.tile(gauss_quad(3)[0], (m, 1))  # the points of Model.section_force, in its order
+
+        def side(layer, zeta):
+            return layer * m + cells, np.column_stack([face, np.full(len(face), zeta)])
+
+        super().__init__(mesh, material, ([side(k, -1.0)] if k < last else []) + ([side(k - 1, 1.0)] if k > 0 else []))
+
+    def gc(self):
+        """g_c (cells, 9) of the pending update, or of the committed state when none is pending."""
+        return (self.state if self.pending is None else self.pending["state"])["gc"].reshape(-1, 9)
 
 
 def layer_stiffness(support):
@@ -2201,6 +2328,10 @@ class Run:
         self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
         self.peak_stress = np.zeros(model.gauss_count)  # the largest von Mises stress at each point so far
         self.loss_density = np.zeros(model.gauss_count)  # the energy each point has dissipated, J/m^3
+        self.source_names = source_names(problem.params)  # every physical source apart, Eq. (8)
+        self.sources = np.zeros(len(self.source_names))  # the heat of each over the body, J
+        self.source_entropy = np.zeros(len(self.source_names))  # its entropy int Q / T_mid, J/K
+        self.slip = np.zeros(model.gauss_count)  # the microplastic strain each point has walked, int |dp|
         # the end zones: within one section size of a support, where a clamp's idealized edge makes the
         # stress singular (Saint-Venant): the loss beyond them is the body's, independent of that edge
         span = np.ptp(problem.mesh.nodes, axis=0)
@@ -2243,6 +2374,10 @@ class Run:
         for probe in self.probes:  # interior material points traced
             probe.start(problem.thermal.get("initial_rise") if self.thermal else None,
                         self.thermal.alpha_T if self.thermal else 0.0)
+        self.faces = {k: FacePoints(problem.mesh, problem.material, k) for k in problem.loads.reference_faces}
+        for face in self.faces.values():  # the points of the faces a reference load acts on
+            face.start(problem.thermal.get("initial_rise") if self.thermal else None,
+                       self.thermal.alpha_T if self.thermal else 0.0)
         self.attribution = "unresolved"  # where the Fourier entropy of the current steps goes
         self.attribution_why = "no origin was declared for the temperature gradients"
         self.u_trial, self.uq_trial = self.u, self.uq
@@ -2346,63 +2481,29 @@ class Run:
         raise SolverError("the material substeps did not settle; try a smaller time step")
 
     def _refine(self, trial, dt):
-        """The acceptance of JMPS Section 8.4: the step is integrated again with twice the substeps at
-        every point, and the two must agree within substep_tolerance in each mechanism's loss, the
-        stored energy, the three entropies (s_c and s_k carry Phi_c and Phi_k) and every internal
-        variable. Each difference is measured against the point's own change over the step plus a
-        hundredth of the largest change of that quantity any point has had in a step so far, so
-        that a point where almost nothing happens cannot demand substeps. The update accepted must
-        also meet Eq. (64) at every point: the sum of its absolute substep work defects within
-        substep_tolerance of the update's loss (plus a hundredth of the largest loss of a point in
-        a step so far). That is the local test of Section 8.4. It cannot see the error of the
-        trapezoid work of the step's end stresses, which the equilibrium uses and which substeps do
-        not reduce (a strain reversal inside the step); the run-wide checks of assess measure that
-        against the mechanical loss, and only the time step reduces it.
-        True when some point was given more substeps."""
+        """The acceptance of JMPS Section 8.4 (update_disagreement) at every Gauss point, and at the
+        points of the loaded faces. True when some point was given more substeps."""
         n = self.substeps
         tol = self.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
-        limit = self.s.get("max_substeps", MAX_SUBSTEPS)
-        state1, loss1, stored1 = trial[3], trial[4], trial[5]
         _, state2, loss2, stored2 = self.pb.material.integrate(self.state, self._path, dt, 2 * n)
-        seen = dict(self._largest)
-
-        def against(key, change, floor=0.0):
-            seen[key] = max(seen.get(key, 0.0), float(change.max(initial=0.0)))
-            return change + 1e-2 * seen[key] + floor + 1e-300
-
-        worst = np.zeros(len(n))
-        total = sum(loss2[k] for k in LOSSES)
-        whole = against("loss", total)
-        for k in LOSSES:
-            if loss2[k].any() or loss1[k].any():
-                worst = np.maximum(worst, np.abs(loss2[k] - loss1[k]) / against(k, loss2[k], 1e-2 * whole))
-        worst = np.maximum(worst, np.abs(stored2 - stored1) / (whole + 1e-3 * np.abs(stored2)))
-        rounding = 1e-10 * float(np.abs(stored1).max(initial=0.0))  # the defect's digits, from the energies
-        worst = np.maximum(worst, loss1["defect_abs"] / (whole + rounding))  # Eq. (64) at every point
-        for k, one in self._entropies.items():  # of the material alone, not the Fourier entropy
-            base = self.state[k]
-            rounding = 8 * np.finfo(float).eps * np.abs(base)  # a history far larger than its change
-            apart = np.maximum(np.abs(state2[k] - one) - rounding, 0.0)
-            worst = np.maximum(worst, apart / against(k, np.abs(state2[k] - base)))
-        travel = against("travel", loss2["travel"])
-        for k in ("xi", "zeta", "pbar"):
-            if state2[k].size:
-                apart = np.linalg.norm((state2[k] - state1[k]).reshape(len(n), -1, 6), axis=2).max(axis=1)
-                worst = np.maximum(worst, apart / travel)
-        bad = worst > tol
-        more = bad & (n < limit)
+        own = {**trial[3], **self._entropies}  # the material's entropies alone, not the Fourier entropy
+        worst, seen = update_disagreement(self.state, (own, trial[4], trial[5]), (state2, loss2, stored2), self._largest)
         self.substep_check = {"substeps_max": int(n.max()), "substeps_refined": int((n > 1).sum()),
                               "substep_disagreement": float(worst.max())}
-        if np.any(more):  # the error falls at least in proportion to 1/n: go straight to what that asks for
-            factor = 2 ** np.ceil(np.log2(np.clip(worst / tol, 2, 8)))
-            self.substeps = np.where(more, np.minimum(limit, n * factor), n).astype(int)
-            return True
-        self._largest = seen
-        if np.any(bad):
-            self.unresolved = max(self.unresolved, float(worst[bad].max()))
-            self.unresolved_points = max(self.unresolved_points, int(bad.sum()))
-        self.substeps = np.where(worst < 0.2 * tol, np.maximum(1, n // 2), n)  # for the next step
-        return False
+        body, substeps = next_substeps(n, worst, tol, self.s.get("max_substeps", MAX_SUBSTEPS))
+        more = {k: face.refine(self) for k, face in self.faces.items()}
+        again = body or any(more.values())
+        self.substeps = n if again and not body else substeps
+        for k, face in self.faces.items():
+            if again and not more[k]:  # the step is solved again: these points keep the substeps they passed with
+                face.substeps = face.used
+        if not again:
+            self._largest = seen
+            bad = worst > tol
+            if np.any(bad):
+                self.unresolved = max(self.unresolved, float(worst[bad].max()))
+                self.unresolved_points = max(self.unresolved_points, int(bad.sum()))
+        return again
 
     # ------------------------------------------------------------------ linear algebra
 
@@ -2441,6 +2542,8 @@ class Run:
             dc = ds if self.attribution == "vibration" else np.zeros_like(ds)
             state = {**state, "sc": state["sc"] + dc, "sphys": state["sphys"] + ds,
                      "gc": state["gc"] * np.exp(-mat.p.alpha * dc)}
+        for face in self.faces.values():
+            face.trial(self, step, v, dt, still)
         return eps, rate, stress, state, losses, stored, self._internal(stress, self.d + step)
 
     def _internal(self, stress, d):
@@ -2540,11 +2643,17 @@ class Run:
         eps, rate, stress, state, losses, stored, fint = trial
         model = self.pb.model
         for probe in self.probes:  # before the run's own d, v and temperature move on
-            probe.advance(self, d, v, dt)
+            probe.advance(self, d - self.d, v if self._path.rate1 is not None else None, dt, self._path.still)
+        for face in self.faces.values():
+            face.commit()
         self.work += float((d - self.d) @ (0.5 * (self.fext + fext)))
         for k in LOSSES:
             self.losses[k] += model.volume_integral(losses[k])
             self.loss_density += losses[k]
+        w = model.w.reshape(-1)
+        self.sources += w @ losses["sources"]
+        self.source_entropy += w @ losses["source_entropy"]
+        self.slip += losses["slip"]
         self.peak_stress = np.maximum(self.peak_stress, von_mises(stress))
         # the step's endpoint (trapezoid) work at each point, which the structure delivers, against the
         # work along the resolved path inside the step, which the material's heat and storage account for
@@ -2615,6 +2724,12 @@ class Run:
             "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
             "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
+            "entropy_c": model.volume_integral(self.pb.params.rho0 * self.state["sc"]),
+            "entropy_k": model.volume_integral(self.pb.params.rho0 * self.state["sk"]),
+            **{f"heat_{name}": value for name, value in zip(_slugs(self.source_names), self.sources)},
+            **{f"entropy_from_{name}": value for name, value in zip(_slugs(self.source_names), self.source_entropy)},
+            "microplastic_strain_max": math.sqrt(2 / 3) * float(self.slip.max()),
+            "volume_microplastic": model.volume_integral((self.slip > 0) * 1.0),
             "von_mises_max": float(von_mises(self.stress).max()),
             "lost_beyond_end_zones": model.volume_integral(np.where(self.near_support, 0.0, self.loss_density)),
             "volume_above_yield": model.volume_integral((self.peak_stress > self.pb.params.macro_yield) * 1.0),
@@ -2771,11 +2886,16 @@ class Run:
 
     def _load(self, t, trial_state, scale=None, kinds=None, fixed=None):
         """The external load at time t, with a reference load's gc from the trial state."""
-        return fixed if fixed is not None else self.pb.loads.at(t, trial_state["gc"], scale, kinds)
+        return fixed if fixed is not None else self._loads(t, trial_state, scale, kinds)
+
+    def _loads(self, t, state=None, scale=None, kinds=None, after=False):
+        """The loads at time t under the gc of a state (the committed one by default) and of the faces."""
+        gc = (self.state if state is None else state)["gc"]
+        return self.pb.loads.at(t, gc, scale, kinds, after, {k: face.gc() for k, face in self.faces.items()})
 
     def static_step(self, t, dt, scale=None, key=None, still=False):
         pb = self.pb
-        fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"], scale)
+        fixed = None if pb.loads.has_reference else self._loads(t, scale=scale)
         eps_n = self.eps
 
         def residual(d):  # d: the step's displacement increment
@@ -2800,7 +2920,7 @@ class Run:
         if not (duration > 0 and steps >= 1):
             raise ValueError("a static analysis needs a positive duration and at least one step")
         dt = duration / steps
-        self.fext, self._last_ref, self._last_trans = self.pb.loads.at(0.0, self.state["gc"])
+        self.fext, self._last_ref, self._last_trans = self._loads(0.0)
         self._record(0.0, np.zeros(self.pb.model.ndof))
         for n in range(1, steps + 1):
             self.static_step(n * dt, dt)
@@ -2898,6 +3018,8 @@ class Run:
             mat = self.pb.material
             self.stress = self.stress - mat.viscous_stress(self.state)
             self.state = {**self.state, "rate": np.zeros_like(self.state["rate"])}
+            for points in (*self.probes, *self.faces.values()):
+                points.hold_still()
             velocity = np.zeros_like(velocity)
         self.v = velocity
         last = self.history[-1]
@@ -2920,7 +3042,7 @@ class Run:
         pb, free = self.pb, self.pb.free
         fint = self._internal(self.stress, self.d)
         before = self.a.copy()
-        self.fext, self._last_ref, self._last_trans = pb.loads.at(t, self.state["gc"], after=True)
+        self.fext, self._last_ref, self._last_trans = self._loads(t, after=True)
         self._F = (self.fext - fint)[free]
         self.a = np.zeros_like(self.a)
         self.a[free] = lu_m.solve(self._F)
@@ -2938,11 +3060,15 @@ class Run:
             self.work, self.losses = 0.0, {k: 0.0 for k in LOSSES}
             self.beyond = self.material_defect = 0.0
             self.loss_density = np.zeros_like(self.loss_density)  # the peak stress keeps the preparation's
+            self.sources, self.source_entropy = np.zeros_like(self.sources), np.zeros_like(self.source_entropy)
+            self.slip = np.zeros_like(self.slip)
+            for points in (*self.probes, *self.faces.values()):
+                points.slip = np.zeros_like(points.slip)
             self._reset_heat()
             self.J_ref, self.J_tr = np.zeros(3), np.zeros(3)
-            f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"], 1.0, ("gravity",))
+            f0, self._last_ref, self._last_trans = self._loads(0.0, None, 1.0, ("gravity",))
         else:
-            f0, self._last_ref, self._last_trans = pb.loads.at(0.0, self.state["gc"])
+            f0, self._last_ref, self._last_trans = self._loads(0.0)
         self.fext = f0
         if release:
             self.preparation["release_kinetic"] = 0.5 * float(self.v @ (model.M @ self.v))
@@ -2959,9 +3085,9 @@ class Run:
         for n, (t, h) in enumerate(plan, 1):
             a0, a1 = 1 / (beta * h ** 2), gamma / (beta * h)
             if release:  # only the beam's own weight, which is a physical load, stays
-                fixed = pb.loads.at(t, self.state["gc"], 1.0, ("gravity",))
+                fixed = self._loads(t, None, 1.0, ("gravity",))
             else:
-                fixed = None if pb.loads.has_reference else pb.loads.at(t, self.state["gc"])
+                fixed = None if pb.loads.has_reference else self._loads(t)
             xp = h * self.v + (0.5 - beta) * h ** 2 * self.a  # the predictor's increment d_pred - d_n
             vp = self.v + (1 - gamma) * h * self.a
             eps_n = self.eps
