@@ -1,11 +1,15 @@
 # Equation-to-code traceability of `umt_beam.py`
 
-Compared with the two documents of 14 December 2026's review packet:
+Compared with the author-edited JMPS paper of 17 December 2026 and the specification of 4 December 2026:
 
 | Document | File | SHA-256 |
 |---|---|---|
-| JMPS manuscript, 10 December 2026 | `JMPS_TFE_Eq27_Revision.tex` | `4a701f869e1f40a474b97bf30f4ce9ce69f63143ba5fe124fc2755f19633c3a7` |
+| JMPS manuscript, 17 December 2026 (60 pages) | `Paper175-New.pdf` | `811f5210ffff522d80b9f083bbec45c287148a0e70128ed2d7f67b4ac26ab8d3` |
 | UMT FE Final Specification, 4 December 2026 | `UMT_FE_Final_Specification.tex` | `b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916` |
+
+Versions up to 6.2 were compared with `JMPS_TFE_Eq27_Revision.tex` of 10 December 2026. In the new paper Eqs. (4), (8)-(10), (14)-(28), (35)-(38), (57) and (59)-(64) read as the program solves them, with the same numbers, so no constitutive routine changed for 6.3. It adds Eqs. (67)-(68), the entropy accounting of separate mechanisms, which 6.3 implements for a beam.
+
+**Not reproduced from the new paper**: Section 11 and Figures 12-15 (uniaxial damping of AISI 1020, C40 and C80 at prescribed stress amplitude, the source contributions of Figures 13-14 and the microscopic-yield sweep of Figure 15). They are material-point calculations with their own calibrated parameters. The beam benchmarks use the illustrative values of Table 3, and a beam's loss is not a specific damping capacity at one stress.
 
 **Status of each equation**
 
@@ -24,15 +28,15 @@ Functions are in `umt_beam.py`; tests are in `evals/test_umt_beam_*.py`. Every e
 | Eq. | Content | Status | Code | Test |
 |---|---|---|---|---|
 | 1 | Entropy production of Lu and Hanagud | Context | | |
-| 2 | Second law, (1 - Φc) F dt = m dv | Implemented for loads declared as a reference impulse; a physical load is applied as it is | `LoadSet.vector`, `LoadSet.at` | `test_reference_impulse_is_transmitted_through_gc` |
+| 2 | Second law, (1 - Φc) F dt = m dv | Implemented for loads declared as a reference impulse; a physical load is applied as it is | `LoadSet.vector`, `LoadSet.at`, `FacePoints` | `test_reference_impulse_is_transmitted_through_gc`, `test_a_sharp_field_on_a_loaded_face_is_transmitted_by_the_faces_own_histories` |
 | 3 | Third law, recoverable force of a spring | Implemented in its continuum form, Eq. 20 | `SteelPoint.update` | `test_elastic_stress_and_tangent` |
-| 4 | Φa = 1 - exp(-Ms sa / R) | Implemented | `SteelPoint.initial_state`, `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
+| 4 | Φa = 1 - exp(-Ms sa / R) | Implemented at every Gauss point, traced point and point of a loaded face; checked at every Gauss point at the end of a run | `SteelPoint.initial_state`, `SteelPoint.update`, `ledger_identities` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat`, `test_a_localized_field_keeps_every_point_bounded_and_on_its_entropy_map` |
 | 5 | Local entropy balance | Implemented, checked for the whole body | `Run._record` | `test_the_first_law_and_the_entropy_balance_close_over_oscillatory_bending` |
 | 6 | Local first law with p_chem and p_em | Implemented for the whole body with p_chem = G χ̇; p_em is not implemented | `Run._record` | `test_reaction_load_flow_and_heat_close_one_ledger` |
 | 7 | Dissipation inequality | Implemented: each source is nonnegative by its own law | `SteelPoint.update`, `ThermalField.conduction_entropy` | `test_a_rate_reversal_within_a_step_still_heats` |
-| 8 | Σphys, all sources | Implemented | `SteelPoint.update`, `Run._trial` | `test_the_first_law_and_the_entropy_balance_close_over_oscillatory_bending` |
-| 9 | Σphys written out branch by branch | Implemented | `SteelPoint.update` | `test_a_reversing_nonproportional_path_converges_under_substeps` |
-| 10 | Histories sc, sk and the rates of Φc, Φk | Implemented; I_vib is declared by the user (see Eq. 41) | `SteelPoint.update`, `Run._attribute` | `test_microplastic_return_lands_on_the_yield_surface_and_drives_both_indices` |
+| 8 | Σphys, all sources | Implemented for the sources the program has, each once. 𝒟eddy is the reduced viscosity of Eq. 40, and 𝒟χ the structural reaction alone | `SteelPoint.update`, `Run._trial`, `mechanism_report` | `test_every_source_is_counted_once_and_drives_the_histories_it_should`, `test_a_source_counted_twice_fails_the_ledger` |
+| 9 | Σphys written out branch by branch | Implemented and reported branch by branch, but for J · E, which is not (no current field) | `SteelPoint.update`, `source_names` | `test_every_source_is_counted_once_and_drives_the_histories_it_should`, `test_a_reversing_nonproportional_path_converges_under_substeps` |
+| 10 | Histories sc, sk and the rates of Φc, Φk | Implemented; I_vib is declared by the user (see Eq. 41) | `SteelPoint.update`, `Run._attribute`, `source_drives` | `test_microplastic_return_lands_on_the_yield_surface_and_drives_both_indices`, `test_every_source_is_counted_once_and_drives_the_histories_it_should` |
 | 11 | Impulse P = ∫(1 - Φc) p dV | Implemented as an audit of every dynamic step | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
 | 12-13 | Partial and total derivative of P | Implemented as an audit of every dynamic step | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
 
@@ -48,7 +52,7 @@ Functions are in `umt_beam.py`; tests are in `evals/test_umt_beam_*.py`. Every e
 | 19 | Stored energy Ψ0 | Implemented | `SteelPoint._free_energy` | `test_the_release_force_is_the_derivative_of_the_stored_energy` |
 | 20 | Recoverable stress; gk on every branch, gc on none | Implemented | `SteelPoint.update` | `test_impulse_index_changes_no_stress` |
 | 21 | Driving stress X_inc and its bound | Implemented | `SteelPoint.update` | `test_substeps_bring_the_microplastic_return_to_the_end_of_step_yield_surface` |
-| 22 | Positivity bound | Implemented; inadmissible input is refused | `SteelParameters.validate` | `test_inadmissible_parameters_are_refused` |
+| 22 | Positivity bound | Implemented; inadmissible input is refused, and its margin is reported with the validity of a run | `SteelParameters.validate`, `model_validity` | `test_inadmissible_parameters_are_refused`, `test_convergence_and_validity_are_separate_flags` |
 | 23-24 | ∂Ψ0/∂f and the release force Yk | Implemented | `SteelPoint.update` | `test_the_release_force_is_the_derivative_of_the_stored_energy` |
 | 25 | Microplastic dissipation | Implemented | `SteelPoint.update` | `test_the_manuscripts_substep_table_is_reproduced` |
 | 26 | Rate of Φk from Dμ + Dχ; release excluded | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
@@ -85,7 +89,7 @@ Functions are in `umt_beam.py`; tests are in `evals/test_umt_beam_*.py`. Every e
 | 54 | Coupled heat and vacancy flux | Not implemented (nor in the manuscript's own code) | | |
 | 55 | Structural reaction: affinity, kinetics, dissipation | Implemented, forward and irreversible only. G, H and L are externally supplied constants. Recovery, healing and reverse transformation are not implemented | `Reaction.step`, `Reaction.stored` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
 | 56 | Its closed form and heat Q_r, with χ ≤ 1 | Implemented | `Reaction.step` | `test_the_closed_form_is_the_solution_of_the_kinetics` |
-| 57 | Allocation of Qo, Qμ, Qχ, Qrelease | Implemented, at T_mid of each substep | `SteelPoint.update`, `SteelPoint.integrate` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat`, `test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle` |
+| 57 | Allocation of Qo, Qμ, Qχ, Qrelease | Implemented, at T_mid of each substep. The sources are summed apart and checked once against sphys, sc and sk at the end of every run | `SteelPoint.update`, `SteelPoint.integrate`, `ledger_identities` | `test_every_source_is_counted_once_and_drives_the_histories_it_should`, `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat`, `test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle` |
 
 A separate input, the prescribed reaction power Dχ (W/m³), is **externally supplied**. It has no chemical state behind it, and the results say "PRESCRIBED" whenever it is used.
 
@@ -99,8 +103,10 @@ A separate input, the prescribed reaction power Dχ (W/m³), is **externally sup
 | 61 | Exponential update of Φk | Implemented | `SteelPoint.update` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat` |
 | 62 | Release energy at the midpoint | Implemented | `SteelPoint.update` | `test_seeded_activation_releases_stored_energy` |
 | 63 | Frozen-source substep | Implemented, at T_mid of each substep | `SteelPoint.update`, `SteelPoint.integrate` | `test_a_reacting_point_without_strain_moves_phi_k_by_its_own_heat`, `test_the_entropy_of_a_heating_step_uses_the_temperature_of_each_substeps_middle` |
-| 64 | Work defect | Implemented as Section 8.4 states it: an update is accepted at a point only when its absolute substep defects are within the tolerance of the update's loss and n and 2n substeps agree. Summed over the run, the defect is also checked against the mechanical loss. Neither sees the error of the trapezoid work of a step's end stresses, which the equilibrium uses: the mechanical energy check (spec Eq. 18) measures that, and only the time step reduces it | `SteelPoint.integrate`, `Run._refine`, `assess` | `test_the_manuscripts_substep_table_is_reproduced`, `test_every_accepted_update_meets_the_work_defect_of_eq_64_at_every_point`, `test_a_reversal_inside_a_step_is_missed_by_the_trapezoid_work_not_by_the_loss`, `test_a_large_chemical_ledger_cannot_hide_a_mechanical_error` |
+| 64 | Work defect | Implemented as Section 8.4 states it: an update is accepted at a point only when its absolute substep defects are within the tolerance of the update's loss and n and 2n substeps agree. Summed over the run, the defect is also checked against the mechanical loss. Neither sees the error of the trapezoid work of a step's end stresses, which the equilibrium uses: the mechanical energy check (spec Eq. 18) measures that, and only the time step reduces it. The global step is not adapted automatically. The same acceptance holds at the Gauss points, the traced points and the points of loaded faces | `SteelPoint.integrate`, `update_disagreement`, `MaterialPoints.refine`, `assess` | `test_a_front_that_crosses_a_point_is_resolved_in_its_internal_variables`, `test_the_manuscripts_substep_table_is_reproduced`, `test_every_accepted_update_meets_the_work_defect_of_eq_64_at_every_point`, `test_a_reversal_inside_a_step_is_missed_by_the_trapezoid_work_not_by_the_loss`, `test_a_large_chemical_ledger_cannot_hide_a_mechanical_error` |
 | 65-66 | Circular-rod screening and calibration | Not implemented: calibration of parameters is outside the beam solver | | |
+| 67 | Q_vib from the separate mechanisms, ρ0 T Δsc = Q_vib | Implemented for a beam, integrated over the body and over each cycle | `mechanism_report` | `test_an_attached_beam_dissipates_by_microplasticity_below_its_macroscopic_yield`, `test_every_source_is_counted_once_and_drives_the_histories_it_should` |
+| 68 | ρ0 T Δsphys = Q_vib + Q_release; specific damping capacity | The ledger is implemented. The capacity at one stress amplitude is not: the report gives a cycle's loss over the energy stored at its start, for the whole beam | `mechanism_report` | `test_every_source_is_counted_once_and_drives_the_histories_it_should` |
 
 The conversions of Section 8.5 and the experiments of Sections 10 and 11 are not in the program.
 
@@ -111,8 +117,8 @@ The conversions of Section 8.5 and the experiments of Sections 10 and 11 are not
 | Eq. | Content | Status | Code | Test |
 |---|---|---|---|---|
 | 1-2 | m0 = gc π0 = ρ0 v and its rate | Implemented: the unknown is the physical velocity, and π0 = ρ0 v / gc is formed for the audit | `Run._impulse_audit` | `test_impulse_audit_of_spec_eq_16` |
-| 3 | Transmitted impulse of a reference channel | Implemented | `LoadSet.at` | `test_reference_impulse_is_transmitted_through_gc`, `test_reference_traction_carries_the_local_gc_inside_the_face_integral` |
-| 4-5 | Momentum balance and boundary conditions | Implemented in the weak form, Eq. 6. The supports hold displacements at zero; a moving support is not implemented | `support_dofs` | `test_physical_loads_give_the_same_motion_whatever_phi_c` |
+| 3 | Transmitted impulse of a reference channel | Implemented; on a section, with gc of the face's own material points | `LoadSet.at`, `FacePoints.gc` | `test_reference_impulse_is_transmitted_through_gc`, `test_reference_traction_carries_the_local_gc_inside_the_face_integral` |
+| 4-5 | Momentum balance and boundary conditions | Implemented in the weak form, Eq. 6. The supports hold displacements at zero, or hold an end through the springs of an elastic attachment layer; a moving support is not implemented | `support_dofs`, `layer_stiffness`, `Model.section_stiffness` | `test_the_layer_gives_way_by_its_springs_and_carries_the_load`, `test_physical_loads_give_the_same_motion_whatever_phi_c` |
 | 6 | Virtual work | Implemented | `Model.internal_force`, `LoadSet.vector` | `test_patch_test_reproduces_a_uniform_strain` |
 | 7 | σrev = ∂Ψ/∂ε and σtot | Implemented | `SteelPoint.update` | `test_elastic_stress_and_tangent` |
 | 8 | Lattice viscosity | Reduced surrogate; η externally supplied | `SteelPoint.update` | `test_kelvin_shear_rates_from_the_spec_table` |

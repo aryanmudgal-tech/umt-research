@@ -16,7 +16,7 @@ def rows(part):
 
 def test_every_equation_of_both_documents_appears_once():
     jmps, spec = TEXT.split("## B. ")
-    for part, last in ((jmps, 66), (spec, 27)):
+    for part, last in ((jmps, 68), (spec, 27)):
         seen = []
         for row in rows(part):
             first, _, end = row[0].partition("-")

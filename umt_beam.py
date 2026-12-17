@@ -85,9 +85,9 @@ QUAD8_NODES = np.array([
 ], dtype=float)
 
 
-__version__ = "6.2"  # 15 December 2026
+__version__ = "6.3"  # 17 December 2026
 MANUSCRIPTS = {  # the two documents this version was compared with, equation by equation
-    "JMPS_TFE_Eq27_Revision.tex (10 December 2026)": "4a701f869e1f40a474b97bf30f4ce9ce69f63143ba5fe124fc2755f19633c3a7",
+    "Paper175-New.pdf (JMPS manuscript, 17 December 2026)": "811f5210ffff522d80b9f083bbec45c287148a0e70128ed2d7f67b4ac26ab8d3",
     "UMT_FE_Final_Specification.tex (4 December 2026)": "b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916",
 }
 
@@ -102,6 +102,9 @@ NOT_IMPLEMENTED = (  # of the manuscript's mechanisms; printed with every result
     "recovery, healing and reverse transformation: the structural reaction runs forward only, irreversibly, with "
     "G, H and L entered by the user, and its heat raises s_k, so g_k never rises and Phi_k never falls; a reverse "
     "process would need its own law, external work, state entropy and energy ledger, which are not derived here",
+    "automatic choice of the global time step: the material takes its own substeps at every point, but the step of the "
+    "equations of motion is the one entered; the strict mode repeats the run with half of it and reports the change",
+    "losses outside the specimen: an attachment layer is elastic, and there is no friction in a fixture and no air",
 )
 
 
@@ -3275,6 +3278,10 @@ def assess(config, run, studies=None):
     check("equilibrium: largest residual over the force scale (steps stopped at rounding aside)",
           max(off, default=0.0), run.s.get("tolerance", 1e-8))
     check("material substeps: largest disagreement left at the substep limit", run.unresolved, 0.0)
+    apart = [*getattr(run, "probes", []), *getattr(run, "faces", {}).values()]
+    if apart:  # points outside the quadrature, under the same acceptance
+        check("material substeps at the traced points and on the loaded faces: largest disagreement left at the limit",
+              max(points.unresolved for points in apart), 0.0)
     if run.preparation is not None:
         c = run.preparation["check"]
         worst = max(v for k, v in c["doublings"][-1].items() if k != "steps") if c else None
@@ -3294,6 +3301,11 @@ def assess(config, run, studies=None):
     worst = max(abs(r["energy_defect"]) for r in h)
     check(f"mechanical energy, spec Eq. (18): largest imbalance of the work, the kinetic and stored energy and "
           f"the losses, over {over}", worst / scale, tol, absolute=worst)
+    body = getattr(run, "pb", None) is not None
+    if body:
+        gaps = ledger_identities(run)
+        check("entropy ledger, JMPS Eq. (57): the sources summed once against s_phys, s_c and s_k, and Phi against its s",
+              max(gaps.values()), 1e-9)
     if "chemical_defect" in last:
         check("chemical energy: imbalance over the work supplied",
               abs(last["chemical_defect"]) / max(abs(last["chemical_work"]), 1e-300), 1e-9,
@@ -3316,15 +3328,30 @@ def assess(config, run, studies=None):
             check(f"{name}: largest change of an outcome ({worst})", whole[worst], tol)
     failed = any(c["passed"] is False for c in checks)
     open_ = any(c["passed"] is None for c in checks)
+    converged = None if studies is None else all(max(st["whole"].values()) <= tol for st in studies.values())
     return {"status": "NOT ACCEPTED" if failed else "NOT ASSESSED" if open_ else "ACCEPTED", "checks": checks,
-            "studies": studies, "program": __version__, "source_sha256": source_sha256(), "manuscripts": MANUSCRIPTS}
+            "convergence": {None: "NOT STUDIED", True: "CONVERGED", False: "NOT CONVERGED"}[converged],
+            "validity": model_validity(run) if body else None, "studies": studies, "program": __version__, "source_sha256": source_sha256(), "manuscripts": MANUSCRIPTS}
 
 
 def acceptance_lines(result):
     say = {"ACCEPTED": "every numerical check passed", "NOT ACCEPTED": "a numerical check FAILED: do not quote these results",
            "NOT ASSESSED": "exploratory run, its convergence in time step and mesh was not studied: do not quote "
                            "these results as converged (choose the strict acceptance, or --strict)"}
-    lines = [f"Numerical status: {result['status']} - {say[result['status']]}"]
+    lines = [f"Numerical status: {result['status']} - {say[result['status']]}",
+             "Convergence: " + {"CONVERGED": "CONVERGED - halving the time step and refining the mesh each change every "
+                                             "outcome by no more than the tolerance",
+                                "NOT CONVERGED": "NOT CONVERGED - an outcome still changes by more than the tolerance",
+                                "NOT STUDIED": "NOT STUDIED - the run was not repeated with a finer step or mesh"}[
+                 result["convergence"]]]
+    if result["validity"]:
+        v = result["validity"]
+        lines.append(f"Physical model: {v['status']} its range of validity"
+                     + (" - results from outside it are not predictions, however well converged" if v["status"] == "OUTSIDE" else ""))
+        for c in v["checks"]:
+            lines.append(f"  [{'pass' if c['passed'] else 'OUTSIDE'}] {c['check']} {c['value']:.3f} (limit {c['limit']:g})"
+                         + (f", above it in {c['volume_fraction_outside']:.2%} of the volume"
+                            if c.get("volume_fraction_outside") else ""))
     for c in result["checks"]:
         mark = {True: "pass", False: "FAIL", None: "not assessed"}[c["passed"]]
         value = "" if c["value"] is None else f" {c['value']:.2e} (tolerance {c['tolerance']:.0e})"
@@ -3346,6 +3373,7 @@ def write_all(folder, config, problem, run):
     if getattr(run, "acceptance", None):
         (folder / "acceptance.json").write_text(json.dumps(run.acceptance, indent=2))
     write_history(folder / "history.csv", run.history)
+    (folder / "mechanisms.json").write_text(json.dumps(mechanism_report(run), indent=2))
     if run.preparation is not None:
         write_history(folder / "preparation.csv", run.preparation_history)
     write_vtk(folder / "result.vtk", problem, run.d, run.fields(), f"t = {run.history[-1]['time']:.6g} s", run.T)
@@ -3413,20 +3441,184 @@ def strain_drift(run):
     return float(np.abs(eps - run.pb.model.strains(run.d)).max() / size) if size > 0 else 0.0
 
 
+def _loading_period(run):
+    """The period of the loading, s, when every varying load is harmonic at one frequency, or None."""
+    frequencies = {i["time"]["frequency"] for i in run.pb.loads.items if i["time"].get("type") == "harmonic"}
+    others = any(i["time"].get("type", "constant") not in ("harmonic", "constant") for i in run.pb.loads.items)
+    return None if len(frequencies) != 1 or others else 1 / frequencies.pop()
+
+
 def cycle_losses(run):
     """The net thermoelastic loss over each full period of the loading, J: the change of the
     thermoelastic exchange from period to period, when every varying load is harmonic at one
     frequency. Within a period most of the exchange is heat borrowed and returned; only what is
     left after it is lost, and the conduction that causes it is not a further loss."""
-    h = run.history
-    frequencies = {i["time"]["frequency"] for i in run.pb.loads.items if i["time"].get("type") == "harmonic"}
-    others = any(i["time"].get("type", "constant") not in ("harmonic", "constant") for i in run.pb.loads.items)
-    if "thermoelastic_exchange" not in h[-1] or len(frequencies) != 1 or others:
+    h, period = run.history, _loading_period(run)
+    if "thermoelastic_exchange" not in h[-1] or period is None:
         return np.zeros(0)
-    period = 1 / frequencies.pop()
     t = np.array([r["time"] for r in h])
     ends = period * np.arange(int(t[-1] / period * (1 + 1e-9)) + 1)
     return np.diff(np.interp(ends, t, [r["thermoelastic_exchange"] for r in h]))
+
+
+def cycle_ends(run):
+    """The times that bound the full cycles of the record: the periods of a harmonic loading, or else
+    the extremes of the monitored displacement on one side (a release starts at one)."""
+    h, t = run.history, np.array([r["time"] for r in run.history])
+    period = _loading_period(run)
+    if period is not None and run.s.get("initial", "rest") != "release":
+        return period * np.arange(int(t[-1] / period * (1 + 1e-9)) + 1)
+    if run.monitor is None or len(h) < 4:
+        return np.zeros(0)
+    u = np.array([[r["ux"], r["uy"], r["uz"]] for r in h])
+    u = u[:, np.argmax(np.ptp(u, axis=0))]
+    u = u - 0.5 * (u.max() + u.min())
+    cuts = np.flatnonzero(u[:-1] * u[1:] < 0) + 1  # one extreme between each crossing of the middle and the next
+    ends = []
+    for i, j in zip([0, *cuts], [*cuts, len(u)]):
+        k = i + int(np.argmax(np.abs(u[i:j])))
+        if k == len(u) - 1:
+            break  # still rising when the record stops
+        when = t[k]
+        if 0 < k:  # the top of the parabola through the three samples about it
+            (a, b, c), (d0, d1) = np.abs(u[k - 1:k + 2]), np.diff(t[k - 1:k + 2])
+            bend = a - 2 * b + c
+            when += 0.0 if bend >= 0 or not math.isclose(d0, d1, rel_tol=1e-6) else 0.5 * d0 * (a - c) / bend
+        ends.append(when)
+    return np.array(ends[::2])
+
+
+def ledger_identities(run):
+    """The single count of Eq. (57), from quantities accumulated apart: the entropy Q / T_mid of every
+    physical source summed over the body, once, against the change of int rho0 s_phys dV that the
+    points' states carry; the sources that drive each history against int rho0 s_c dV and
+    int rho0 s_k dV; and Phi = 1 - exp(-(m_s/R) s) at every point. Each relative to what it checks."""
+    p, first, last = run.pb.params, run.history[0], run.history[-1]
+    q = np.array([last[f"entropy_from_{name}"] for name in _slugs(source_names(p))])
+    to_c, to_k = source_drives(p)
+    fourier = last.get("fourier_entropy", 0.0)
+    vibration = fourier if run.attribution == "vibration" else 0.0
+    size = max(float(q.sum()) + fourier, 1e-300)
+
+    def apart(key, expected):
+        change, held = last[key] - first[key], max(abs(last[key]), abs(first[key]))
+        return max(abs(change - expected) - 64 * np.finfo(float).eps * held, 0.0) / size
+
+    gaps = {"physical entropy": apart("entropy_generated", float(q.sum()) + fourier),
+            "s_c": apart("entropy_c", float(q @ to_c) + vibration), "s_k": apart("entropy_k", float(q @ to_k))}
+    st, alpha = run.state, p.alpha
+    gaps["Phi_c and Phi_k"] = float(max(np.abs(st["gc"] - np.exp(-alpha * st["sc"])).max(),
+                                        np.abs(st["gk"] - np.exp(-alpha * st["sk"])).max()))
+    return gaps
+
+
+def mechanism_report(run):
+    """Where the energy went, for mechanisms.json and the summary: the heat of every physical source
+    apart, per cycle and over the record, with the entropy it makes and the histories it drives; the
+    microplastic strain, where it lies and in how much of the volume; and the von Mises stress over the
+    body. Only the specimen loses energy: an attachment layer is elastic, and nothing models a fixture
+    or the air."""
+    pb, p, model, h = run.pb, run.pb.params, run.pb.model, run.history
+    names, (to_c, to_k) = source_names(p), source_drives(p)
+    t = np.array([r["time"] for r in h])
+    volume = model.volume_integral(np.ones(model.gauss_count))
+
+    def between(a, b):
+        def change(key):
+            return float(np.diff(np.interp([a, b], t, [r[key] for r in h]))[0]) if key in h[-1] else 0.0
+
+        heat = {name: change(f"heat_{slug}") for name, slug in zip(names, _slugs(names))}
+        out = {"from": float(a), "to": float(b), "heat_J": heat,
+               "entropy_J_per_K": {name: change(f"entropy_from_{slug}") for name, slug in zip(names, _slugs(names))},
+               "mechanical_loss_J": change("lost"),
+               "stored_at_start_J": float(np.interp(a, t, [r["kinetic"] + r["stored"] for r in h])), "entropy_physical_J_per_K": change("entropy_generated"),
+               "entropy_c_J_per_K": change("entropy_c"), "entropy_k_J_per_K": change("entropy_k"),
+               "phi_c_mean": change("phi_c_mean"), "phi_k_mean": change("phi_k_mean"),
+               "microplastic_strain_max": change("microplastic_strain_max")}
+        if "fourier_entropy" in h[-1]:
+            out["entropy_J_per_K"]["Fourier conduction"] = change("fourier_entropy")
+        return out
+
+    ends = cycle_ends(run)
+    points = model.points.reshape(-1, 3)
+    order = np.argsort(run.peak_stress)
+    share = np.cumsum(model.w.reshape(-1)[order]) / volume
+    slip, peak = math.sqrt(2 / 3) * run.slip, run.peak_stress
+    return {
+        "drives": {name: [k for k, yes in (("s_c", c), ("s_k", d)) if yes] for name, c, d in zip(names, to_c, to_k)},
+        "record": between(t[0], t[-1]),
+        "cycles": [between(a, b) for a, b in zip(ends[:-1], ends[1:])],
+        "identities": ledger_identities(run),
+        "microplastic": {
+            "accumulated_strain_max": float(slip.max()), "at": [float(v) for v in points[int(slip.argmax())]],
+            "active_volume_fraction": model.volume_integral((slip > 0) * 1.0) / volume,
+            "active_up_to_x": float(points[slip > 0, 0].max()) if slip.any() else None,
+            "heat_within_one_section_of_a_support_J": h[-1]["lost"] - h[-1]["lost_beyond_end_zones"]},
+        "von_mises": {
+            "max_Pa": float(peak.max()), "at": [float(v) for v in points[int(peak.argmax())]],
+            "ratio_to_macroscopic_yield": float(peak.max() / p.macro_yield),
+            "volume_percentiles_Pa": {str(q): float(peak[order][min(int(np.searchsorted(share, q / 100)), len(order) - 1)])
+                                      for q in (50, 90, 99)},
+            "volume_fraction_above_macroscopic_yield": model.volume_integral((peak > p.macro_yield) * 1.0) / volume},
+    }
+
+
+def model_validity(run):
+    """Whether the run stayed where the adopted physical model holds, a question apart from whether
+    its numbers are converged: {"status": "WITHIN" or "OUTSIDE", "checks": [...]}."""
+    p, model = run.pb.params, run.pb.model
+    volume = model.volume_integral(np.ones(model.gauss_count))
+    peak = float(run.peak_stress.max())
+    above = model.volume_integral((run.peak_stress > p.macro_yield) * 1.0) / volume
+    checks = [{"check": "largest von Mises stress over the macroscopic yield stress (the law describes a body below it)",
+               "value": peak / p.macro_yield, "limit": 1.0, "passed": peak <= p.macro_yield,
+               "volume_fraction_outside": above}]
+    if p.micro.enabled:
+        m = p.micro
+        checks.append({"check": "microscopic yield stress over the macroscopic one",
+                       "value": m.yield_stress / p.macro_yield, "limit": 1.0, "passed": m.yield_stress <= p.macro_yield})
+        need = 2 * p.mu0 ** 2 / p.mu_b
+        have = (p.h_acc(m.f_max) + m.hardening) / m.f_max
+        checks.append({"check": "positive storage, JMPS Eq. (22): 2 mu0^2 / mu_b over (H_acc(f_max) + H) / f_max",
+                       "value": float(need / have), "limit": 1.0, "passed": bool(need < have)})
+    return {"status": "WITHIN" if all(c["passed"] for c in checks) else "OUTSIDE", "checks": checks}
+
+
+def _mechanism_lines(run):
+    """The loss and entropy of every mechanism, for the summary. JMPS Eqs. (67)-(68) are this ledger for
+    an isothermal specimen: rho0 T ds_c = Q_vib, rho0 T ds_k = Q_mu, rho0 T ds_phys = Q_vib + Q_release."""
+    r = mechanism_report(run)
+    total = sum(r["record"]["heat_J"].values())
+    lines = ["Loss and entropy by mechanism, JMPS Eqs. (8) and (57): every physical source once (mechanisms.json)"]
+    for name, heat in r["record"]["heat_J"].items():
+        if heat:
+            drives = " and ".join(r["drives"][name]) or "neither history (the physical entropy only)"
+            lines.append(f"  {name}: {heat:.4e} J ({heat / total:.2%}), {r['record']['entropy_J_per_K'][name]:.4e} J/K, "
+                         f"drives {drives}")
+    rec, gap = r["record"], r["identities"]
+    if total:
+        lines += [f"  over the body: int rho0 s_phys {rec['entropy_physical_J_per_K']:.4e}, int rho0 s_c "
+                  f"{rec['entropy_c_J_per_K']:.4e}, int rho0 s_k {rec['entropy_k_J_per_K']:.4e} J/K (microplastic heat is "
+                  f"in both histories, so s_c + s_k is not the physical entropy)",
+                  f"  the sources summed once against the states' own entropies, of the physical entropy: s_phys "
+                  f"{gap['physical entropy']:.1e}, s_c {gap['s_c']:.1e}, s_k {gap['s_k']:.1e}; Phi = 1 - exp(-(m_s/R) s) "
+                  f"at every point to {gap['Phi_c and Phi_k']:.1e}"]
+    for i, c in enumerate(r["cycles"], 1):
+        parts = ", ".join(f"{name} {v:.3e}" for name, v in c["heat_J"].items() if v)
+        lines.append(f"  cycle {i} ({c['from']:.5g} to {c['to']:.5g} s): {c['mechanical_loss_J']:.4e} J"
+                     + (f" ({parts})" if parts else "")
+                     + (f", {c['mechanical_loss_J'] / c['stored_at_start_J']:.3%} of the energy at its start"
+                        if c["stored_at_start_J"] > 0 else ""))
+    m, v = r["microplastic"], r["von_mises"]
+    if m["accumulated_strain_max"]:
+        x, y, z = m["at"]
+        lines.append(f"  microplastic strain: largest accumulated {m['accumulated_strain_max']:.3e} at ({x:.4g}, {y:.4g}, "
+                     f"{z:.4g}) m; active in {m['active_volume_fraction']:.2%} of the volume, up to x = {m['active_up_to_x']:.4g} m")
+    q = v["volume_percentiles_Pa"]
+    lines.append(f"  largest von Mises stress of the run over the body: half of the volume stays below {q['50'] / 1e6:.4g} MPa, "
+                 f"90 % below {q['90'] / 1e6:.4g}, 99 % below {q['99'] / 1e6:.4g}; the largest is "
+                 f"{v['ratio_to_macroscopic_yield']:.3f} of the macroscopic yield stress")
+    return lines
 
 
 def _domain_lines(run):
@@ -3448,9 +3640,11 @@ def _domain_lines(run):
         lines[-1] += ", below it everywhere"
     if pb.supports and last["lost"] > 0:
         near = last["lost"] - last["lost_beyond_end_zones"]
-        lines.append(f"  loss within one section size ({run.end_zone:.4g} m) of a support, where an idealized "
-                     f"clamp's edge makes the stress singular: {near:.4e} J ({near / last['lost']:.1%} of the "
-                     f"total); beyond it {last['lost_beyond_end_zones']:.4e} J")
+        held = any(s["type"] != "layer" for s in pb.supports)
+        lines.append(f"  loss within one section size ({run.end_zone:.4g} m) of a support"
+                     + (", where an idealized clamp's edge makes the stress singular" if held else "")
+                     + f": {near:.4e} J ({near / last['lost']:.1%} of the total); beyond it "
+                     f"{last['lost_beyond_end_zones']:.4e} J")
     return lines
 
 
@@ -3554,7 +3748,12 @@ def summary(config, problem, run):
                          f"{last[f'probe{i}_stress_xx']:.4e} Pa, Phi_c {last[f'probe{i}_phi_c']:.6e}, "
                          f"Phi_k {last[f'probe{i}_phi_k']:.6e}")
     for i, s in enumerate(pb.supports):
-        lines.append(f"  support {i + 1} ({s['type']} at x = {s['x']} m): reaction "
+        kind = s["type"]
+        if kind == "layer":
+            normal, shear = layer_stiffness(s)
+            kind = (f"an elastic layer {_fmt(s['thickness'], 'm')} thick, E {_fmt(s['E'], 'Pa')}, nu {s['nu']}: "
+                    f"{_fmt(normal, 'Pa/m')} normal and {_fmt(shear, 'Pa/m')} in shear,")
+        lines.append(f"  support {i + 1} ({kind} at x = {s['x']} m): reaction "
                      f"({last[f'support{i + 1}_Fx']:.4e}, {last[f'support{i + 1}_Fy']:.4e}, "
                      f"{last[f'support{i + 1}_Fz']:.4e}) N")
     lines += [f"  largest von Mises stress {_fmt(last['von_mises_max'] / 1e6, 'MPa')} (at a Gauss point)"]
@@ -3599,12 +3798,16 @@ def summary(config, problem, run):
                          f"{_fmt(pr['heat_to_surroundings'], 'J')}, held by the beam at the release "
                          f"{_fmt(pr['heat_stored'], 'J')}")
         lines.append("")
+    lines += _mechanism_lines(run) + [""]
     lines += ["Energy balance, spec Eq. (18)",
               f"  kinetic {_fmt(last['kinetic'], 'J')}, stored {_fmt(last['stored'], 'J')}, "
               f"external work {_fmt(last['work'], 'J')}, dissipated {_fmt(last['lost'], 'J')}"]
     for k in ("relaxation", "pinning", "microplastic", "lattice", "eddy", "release"):
         if last[f"loss_{k}"]:
             lines.append(f"    {k}: {_fmt(last[f'loss_{k}'], 'J')}")
+    if "stored_in_supports" in last:
+        lines.append(f"    of the stored energy, in the attachment layers {_fmt(last['stored_in_supports'], 'J')}: they are "
+                     "elastic and lose nothing, so every loss here is the specimen's")
     if "thermoelastic_exchange" in last:
         lines.append(f"    thermoelastic exchange {_fmt(last['thermoelastic_exchange'], 'J')}: work that left the "
                      "mechanics as heat through the thermal strain (negative: heat turned back into work)")
@@ -3632,6 +3835,12 @@ def summary(config, problem, run):
                      f"{run.s.get('max_substeps', MAX_SUBSTEPS)} substeps was reached with a disagreement of up to "
                      f"{run.unresolved:.2e}; use a smaller time step")
         lines.append(line)
+        for what, points in ([(f"traced point {i}", q) for i, q in enumerate(run.probes, 1)]
+                             + [(f"the loaded face at x = {pb.mesh.stations[k]:g} m", q) for k, q in run.faces.items()]):
+            if points.unresolved:
+                lines.append(f"  WARNING: {what} did not meet the same acceptance within "
+                             f"{run.s.get('max_substeps', MAX_SUBSTEPS)} substeps (a disagreement of {points.unresolved:.2e} "
+                             f"is left): its values are not accepted")
     checks = [r["yield_check"] for r in h if "yield_check" in r]
     if checks:
         lines += [f"  microplastic return: largest end-of-step |X| / (sqrt(2/3) sigma_y) {max(checks):.6f} "
@@ -3739,7 +3948,7 @@ def summary(config, problem, run):
     lines += ["", "Not implemented in this beam solver, of the manuscript's mechanisms:"]
     lines += [f"  - {item}" for item in NOT_IMPLEMENTED]
     lines += ["", "Files: history.csv (every step), result.vtk and peak.vtk (ParaView), plots/*.png, "
-              "inputs.json (rerun with: python umt_beam.py --input inputs.json)"]
+              "mechanisms.json, inputs.json (rerun with: python umt_beam.py --input inputs.json)"]
     return "\n".join(lines) + "\n"
 
 
@@ -4153,14 +4362,31 @@ def ask_geometry(q):
         thin = _thinnest(kind, spec)
     suggested = float(f"{thin:.2g}")
     q.say("  (the section mesh uses elements about this size; walls thinner than it get one element across)")
-    spec["element_size"] = q.positive("Element size across the section", suggested, "m")
-    along = max(4, math.ceil(length / (2.5 * spec["element_size"])))
+    spec["element_size"] = ask_element_size(q, kind, suggested)
+    along = max(4, math.ceil(length / (2.5 * np.min(spec["element_size"]))))
     along = q.number("Elements along the length", min(along, 60), integer=True, low=1)
     shape = build_section(spec)
     props = shape.properties()
     q.say(f"  section: {len(shape.quads)} cells, area {props['area']:.4g} m^2, I_z {props['I_z']:.4g} m^4, "
           f"I_y {props['I_y']:.4g} m^4")
     return {"length": length, "section": spec, "elements_along": along}
+
+
+def ask_element_size(q, kind, suggested):
+    """One size, or for a rectangle two, along the depth and along the width."""
+    if kind != "rectangle":
+        return q.positive("Element size across the section", suggested, "m")
+    while True:
+        raw = q.line("Element size across the section (m; or two, along the depth and along the width, as 0.0025, 0.02)",
+                     f"{suggested:g}")
+        try:
+            sizes = [parse_number(part.strip(), "m") for part in raw.split(",")] if raw else [suggested]
+        except ValueError as exc:
+            q.say(f"  {exc}")
+            continue
+        if len(sizes) <= 2 and min(sizes) > 0:
+            return sizes[0] if len(sizes) == 1 else sizes
+        q.say("  enter one or two positive sizes")
 
 
 def _extent(points):
@@ -4455,7 +4681,16 @@ SUPPORT_CHOICES = [
     ("propped", "propped cantilever: fixed at x = 0, roller at x = L"),
     ("custom", "supports where you choose"),
     ("free", "no supports (free body; dynamic analysis only)"),
+    ("attached", "attached: x = 0 bonded to an elastic layer on a rigid base, free at the far end"),
 ]
+
+
+def ask_layer(q, x):
+    q.say("  the layer's springs per unit area are E/t along the beam and G/t across it; unlike a rigid clamp it")
+    q.say("  leaves no singular stress at the edge of the end, so the loss there can converge with the mesh")
+    return {"x": x, "type": "layer", "thickness": q.positive("  Thickness t of the attachment layer", 0.02, "m"),
+            "E": q.positive("  Young's modulus of the layer", 200e9, "Pa"),
+            "nu": q.number("  Poisson's ratio of the layer", 0.3, low=0.0, high=0.49)}
 
 
 def ask_supports(q, length):
@@ -4466,14 +4701,18 @@ def ask_supports(q, length):
     preset = {"cantilever": [(0.0, "fixed")], "simple": [(0.0, "pinned"), (length, "roller")],
               "fixed-fixed": [(0.0, "fixed"), (length, "fixed")], "propped": [(0.0, "fixed"), (length, "roller")],
               "free": []}
+    if kind == "attached":
+        return kind, [ask_layer(q, 0.0)]
     if kind != "custom":
         return kind, [{"x": x, "type": t} for x, t in preset[kind]]
     out = []
     for i in range(q.number("Number of supports", 2, integer=True, low=1)):
         x = q.number(f"  support {i + 1} at x", 0.0 if i == 0 else length, "m", low=0, high=length)
-        t = q.choice(f"  support {i + 1} type:", [("fixed", "fixed"), ("pinned", "pinned"), ("roller", "roller")],
-                     "pinned" if i == 0 else "roller")
-        out.append({"x": x, "type": t})
+        kinds = [("fixed", "fixed"), ("pinned", "pinned"), ("roller", "roller")]
+        if x in (0.0, length):
+            kinds.append(("layer", "layer: bonded to an elastic layer on a rigid base"))
+        t = q.choice(f"  support {i + 1} type:", kinds, "pinned" if i == 0 else "roller")
+        out.append(ask_layer(q, x) if t == "layer" else {"x": x, "type": t})
     return kind, out
 
 
@@ -4543,7 +4782,7 @@ def ask_analysis(q, support_kind):
 def ask_loads(q, length, support_kind, analysis):
     q.say("\n--- Loads ---")
     loads = []
-    tip = length if support_kind in ("cantilever", "free") else length / 2
+    tip = length if support_kind in ("cantilever", "free", "attached") else length / 2
     for i in range(q.number("Number of loads", 1, integer=True, low=0)):
         q.say(f"Load {i + 1}")
         kind = q.choice("  kind:", LOAD_CHOICES, "point")
@@ -4595,7 +4834,7 @@ def ask_time(q):
 def ask_advanced(q, config, support_kind, folder=None):
     """Solver and output settings, behind one question; their defaults suit most runs."""
     length = config["geometry"]["length"]
-    tip = length if support_kind in ("cantilever", "free") else length / 2
+    tip = length if support_kind in ("cantilever", "free", "attached") else length / 2
     a = config["analysis"]
     a.update({"tangent": "modified", "tolerance": 1e-8})
     if a["type"] == "dynamic":
