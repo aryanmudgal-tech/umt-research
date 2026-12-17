@@ -105,6 +105,7 @@ def strict(base, half, along, across):
                                    ("half the element size across the section", across))}
     run = SimpleNamespace(**base["facts"], thermal=None)
     result = u.assess({"acceptance": {"mode": "strict", "tolerance": 1e-2}}, run, studies)
+    result["validity"] = base.get("validity")
     lines = u.acceptance_lines(result)
     for name, study in studies.items():
         lines.insert(-1, f"  every outcome, {name}: " + ", ".join(f"{k} {v:.1e}" for k, v in study["whole"].items() if v))
