@@ -226,6 +226,12 @@ def main():
     (HERE / "results_review10.txt").write_text("\n".join(lines) + "\n")
 
 
+def filled(rows):
+    """Rows with every quantity any of them has: a source that gave no heat on one level is 0 there."""
+    names = list(dict.fromkeys(k for row in rows for k in row))
+    return names, [{k: row.get(k, 0.0) for k in names} for row in rows]
+
+
 def report(out, r):
     out("The studies of version 6.4 on the attached beam (benchmarks/umt_beam/run_review10.py). SI units.")
     out(f"umt_beam.py {u.__version__}, SHA-256 {u.source_sha256()}")
@@ -244,14 +250,13 @@ def report(out, r):
         table(out, f"B1 static, elastic: layer {1e3 * t:g} mm, springs (S) and meshed in 4 elements (M), at levels 1 to 3",
               list(rows[0]), rows, [f"{s} L{k + 1}" for k in (0, 1, 2) for s in ("S", "M")])
     rows = [r["static", 2, 0.02, 0]] + [r["static", 2, 0.02, n] for n in (1, 2, 4, 8)]
-    table(out, "B2 static, elastic, level 2, 20 mm: springs, then the layer meshed in 1, 2, 4 and 8 elements",
+    table(out, "B2 static, elastic, level 3 (16 x 8), 20 mm: springs, then the layer meshed in 1, 2, 4 and 8 elements",
           list(rows[0]), rows, ["springs", "M 1", "M 2", "M 4", "M 8"])
 
     # 2. the cycle, both supports, four levels
     for kind in ("springs", "meshed"):
         runs = [r[kind, k] for k in range(3)]
-        table(out, f"B3 the benchmark cycle (12 ms), {kind}: joint refinement", list(runs[-1]["row"]),
-              [x["row"] for x in runs], levels)
+        table(out, f"B3 the benchmark cycle (12 ms), {kind}: joint refinement", *filled([x["row"] for x in runs]), levels)
         meta(runs)
         table(out, f"B3 ledger, {kind}", list(runs[-1]["ledger"]), [x["ledger"] for x in runs], levels)
     diff = {k: abs(r["meshed", 2]["row"][k] - r["springs", 2]["row"][k]) / abs(r["springs", 2]["row"][k])
@@ -270,7 +275,7 @@ def report(out, r):
     for y in YIELDS:
         ks = (0, 1, 2) if y == 150 else (0, 1)
         runs = [r["yield", y, k] for k in ks]
-        table(out, f"B6 sigma_y^mu = {y} MPa", list(runs[-1]["row"]), [x["row"] for x in runs], [levels[k] for k in ks])
+        table(out, f"B6 sigma_y^mu = {y} MPa", *filled([x["row"] for x in runs]), [levels[k] for k in ks])
         meta(runs)
         for x, k in zip(runs, ks):
             o, said = x["onset"], []
