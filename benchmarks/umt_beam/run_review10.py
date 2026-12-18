@@ -7,12 +7,13 @@ writes results_review10.txt beside this file, and fields and histories of the fi
 1. The attachment checked: the springs per unit area (E/t, G/t) against the layer meshed in elements of
    its own, linear elastic and lossless, held at its base. Static and elastic first (deflection, turn of
    the end face, reaction, stresses by the attachment), then the cycle of the benchmark itself.
-2. Joint refinement of mesh and time step at three levels, 4 x 2 x 160 to 16 x 8 x 640, with both
-   supports, and 17 points fixed in space: along the top surface, through the depth at x = 20 mm, and at
-   corners. The value at each point apart from the largest over the body.
-3. The microscopic yield stress: 50, 100, 150, 200, 220 and 240 MPa at two levels, 150 MPa at a third;
-   when and where the microplastic increment first becomes nonzero; 100 and 220 MPa over three cycles,
-   whether it persists.
+2. Joint refinement of mesh and time step at six levels, n x n/2 elements and 40 n steps for n = 4, 8,
+   12, 16, 24 and 32, with both supports, and 17 points fixed in space: along the top surface, through
+   the depth at x = 20 mm, and at corners. The value at each point apart from the largest over the body.
+   From each three successive levels, the observed order of convergence and the limit it implies.
+3. The microscopic yield stress: 50, 100, 150, 200, 220 and 240 MPa, each at up to five levels; when and
+   where the microplastic increment first becomes nonzero; 100 and 220 MPa over three cycles, whether it
+   persists.
 
 Every finished run is kept in runs/ under the SHA-256 of umt_beam.py.
 """
@@ -37,7 +38,7 @@ import umt_beam as u  # noqa: E402
 from run_benchmarks import table  # noqa: E402
 
 RECORD, DEPTH = 0.012, 0.02
-LEVELS = ((4, 2, 160), (8, 4, 320), (16, 8, 640))  # elements along, through the depth, steps
+ALONG = (4, 8, 12, 16, 24, 32)  # elements along; n/2 through the depth and 40 n steps over the 12 ms
 TOP = (0.001, 0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.3)  # x of the points on the top surface, y = 9.9 mm
 DEEP = (0.008, 0.006, 0.004, 0.0, -0.0099)  # y of the points through the depth at x = 20 mm
 CORNERS = ((0.001, 0.0099, 0.0099), (0.02, 0.0099, 0.0099))
@@ -46,12 +47,23 @@ PROBES = [(0.02, 0.009, 0.003), (0.21, 0.004, 0.003), *((x, 0.0099, 0.0) for x i
           *((0.02, y, 0.0) for y in DEEP), *CORNERS]
 NAMES = ["P1 (20, 9, 3) mm", "P2 (210, 4, 3) mm", *(f"top x = {1e3 * x:g} mm" for x in TOP),
          *(f"x = 20 mm, y = {1e3 * y:g} mm" for y in DEEP), "corner x = 1 mm", "corner x = 20 mm"]
-YIELDS = (50, 100, 150, 200, 220, 240)
-KEPT = {("springs", 2): "springs_finest", ("meshed", 2): "meshed_finest"}
+YIELDS = {50: (4, 8, 16), 100: (4, 8, 16), 150: (4, 8, 16), 200: (4, 8, 16, 24, 32),
+          220: (4, 8, 16, 24, 32), 240: (4, 8, 16)}  # sigma_y^mu, MPa: the levels run (155 MPa is B3)
+CYCLES = ((100, 8), (220, 8), (200, 16), (220, 16))  # three cycles: sigma_y^mu and the level
+KEPT = {("springs", 32): "springs_finest", ("meshed", 32): "meshed_finest"}
 
 
-def config(level, edit):
-    along, deep, steps = LEVELS[level]
+def level(along):
+    return along, along // 2, 40 * along
+
+
+def name(along):
+    a, d, s = level(along)
+    return f"{a}x{d}, {s} st"
+
+
+def config(along, edit):
+    along, deep, steps = level(along)
     c = json.loads((HERE / "attached_beam.json").read_text())
     c["geometry"]["elements_along"] = along
     c["geometry"]["section"]["element_size"] = [DEPTH / deep, DEPTH]
@@ -61,15 +73,15 @@ def config(level, edit):
     c["output"]["probes"] = [list(p) for p in PROBES]
     if "yield" in edit:
         c["material"]["micro"]["yield_stress"] = edit["yield"] * 1e6
-    if edit.get("meshed"):  # elements through the layer: about the beam's along, 1, 1, 2, 4
+    if edit.get("meshed"):  # elements through the layer, about the beam's along: 1, 1, 1, 2, 3, 4
         c["supports"][0]["meshed"] = max(1, along // 8)
     return c
 
 
 def cyclic(job):
-    """One run of the benchmark: (level, edit, kept name or None)."""
-    level, edit, keep = job
-    c = config(level, edit)
+    """One run of the benchmark: (elements along, edit, kept name or None)."""
+    along, edit, keep = job
+    c = config(along, edit)
     onset = {}
     commit, step = u.Run._commit, u.Run.static_step
 
@@ -158,10 +170,10 @@ def fields(path, run):
 
 
 def static(job):
-    """The attachment alone, static and elastic, under the benchmark's 4 kN/m ramped on: (level,
-    thickness, elements through the layer, 0 for the springs)."""
-    level, thickness, meshed = job
-    c = config(level, {})
+    """The attachment alone, static and elastic, under the benchmark's 4 kN/m ramped on: (elements
+    along, thickness, elements through the layer, 0 for the springs)."""
+    along, thickness, meshed = job
+    c = config(along, {})
     c["material"].update(relaxation=[], pinning=[])
     c["material"]["micro"]["enabled"] = False
     c["supports"][0]["thickness"] = thickness
@@ -190,16 +202,16 @@ def main():
         print(text, flush=True)
 
     jobs = {}
-    for k in range(3):
-        jobs["springs", k] = (k, {}, KEPT.get(("springs", k)))
-        jobs["meshed", k] = (k, {"meshed": True}, KEPT.get(("meshed", k)))
-    for y in YIELDS:
-        for k in (0, 1, 2) if y == 150 else (0, 1):
-            jobs["yield", y, k] = (k, {"yield": y}, None)
-    for y in (100, 220):
-        jobs["cycles", y] = (1, {"yield": y, "record": 3 * RECORD}, None)
-    statics = {("static", k, t, n): (k, t, n) for k in (0, 1, 2) for t in (0.01, 0.02, 0.04) for n in (0, 4)}
-    statics.update({("static", 2, 0.02, n): (2, 0.02, n) for n in (1, 2, 8)})
+    for a in ALONG:
+        jobs["springs", a] = (a, {}, KEPT.get(("springs", a)))
+        jobs["meshed", a] = (a, {"meshed": True}, KEPT.get(("meshed", a)))
+    for y, alongs in YIELDS.items():
+        for a in alongs:
+            jobs["yield", y, a] = (a, {"yield": y}, None)
+    for y, a in CYCLES:
+        jobs["cycles", y, a] = (a, {"yield": y, "record": 3 * RECORD}, None)
+    statics = {("static", a, t, n): (a, t, n) for a in (4, 8, 16, 32) for t in (0.01, 0.02, 0.04) for n in (0, 4)}
+    statics.update({("static", 16, 0.02, n): (16, 0.02, n) for n in (1, 2, 8)})
 
     keep = HERE / "runs" / u.source_sha256()[:16]
     keep.mkdir(parents=True, exist_ok=True)
@@ -210,20 +222,54 @@ def main():
         fn, v = work[k]
         if fn is static:
             return 0
-        along, deep, steps = LEVELS[v[0]]
+        along, deep, steps = level(v[0])
         return along * deep * steps * v[1].get("record", RECORD) / RECORD
 
     started = time.time()
-    with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 4) as pool:
+    with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 4, max_tasks_per_child=1) as pool:
         futures = {pool.submit(work[k][0], work[k][1]): k for k in sorted(work, key=cost, reverse=True)
                    if not files[k].exists()}
         for done in as_completed(futures):
             k = futures[done]
-            files[k].write_text(json.dumps(done.result(), default=float))
-            print(f"{time.time() - started:7.0f} s  {k}", file=sys.stderr, flush=True)
+            try:
+                files[k].write_text(json.dumps(done.result(), default=float))
+                print(f"{time.time() - started:7.0f} s  {k}", file=sys.stderr, flush=True)
+            except Exception as e:  # report it and go on with the others
+                print(f"{time.time() - started:7.0f} s  {k} FAILED: {e!r}", file=sys.stderr, flush=True)
     r = {k: json.loads(f.read_text()) for k, f in files.items()}
     report(out, r)
     (HERE / "results_review10.txt").write_text("\n".join(lines) + "\n")
+
+
+def order(alongs, values):
+    """The observed order p and the limit of each three successive levels: Q(h) = Q0 + C h^p with h =
+    1/n, solved exactly through the three values. None where the changes are not of one sign (no
+    monotone trend), or p would lie outside (0.2, 8)."""
+    out = []
+    for i in range(len(alongs) - 2):
+        (h1, h2, h3), (q1, q2, q3) = (1 / a for a in alongs[i:i + 3]), values[i:i + 3]
+        if (q1 - q2) * (q2 - q3) <= 0:
+            out.append((alongs[i:i + 3], None, None))
+            continue
+        ratio = (q1 - q2) / (q2 - q3)
+        f = lambda p: (h1 ** p - h2 ** p) / (h2 ** p - h3 ** p) - ratio  # increases with p
+        lo, hi = 0.2, 8.0
+        if f(lo) > 0 or f(hi) < 0:
+            out.append((alongs[i:i + 3], None, None))
+            continue
+        for _ in range(100):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if f(mid) < 0 else (lo, mid)
+        p = 0.5 * (lo + hi)
+        out.append((alongs[i:i + 3], p, q3 + (q3 - q2) * h3 ** p / (h2 ** p - h3 ** p)))
+    return out
+
+
+def trend(out, title, alongs, values):
+    for (a, p, limit) in order(alongs, values):
+        out(f"   {title}, levels {a[0]}-{a[1]}-{a[2]}: " + (f"order {p:.2f}, limit {limit:.6e}, last level "
+                                                        f"{abs(values[alongs.index(a[2])] - limit) / abs(limit):.2%} from it"
+                                                        if p else "no monotone trend"))
 
 
 def filled(rows):
@@ -237,7 +283,6 @@ def report(out, r):
     out(f"umt_beam.py {u.__version__}, SHA-256 {u.source_sha256()}")
     for name, digest in u.MANUSCRIPTS.items():
         out(f"compared with {name}, SHA-256 {digest}")
-    levels = [f"{a}x{d}, {s} st" for a, d, s in LEVELS]
 
     def meta(runs):
         out(f"   validity {[x['validity'] for x in runs]}, failed checks {[len(x['failed']) for x in runs]}, "
@@ -246,38 +291,49 @@ def report(out, r):
 
     # 1. static
     for t in (0.01, 0.02, 0.04):
-        rows = [r["static", k, t, n] for k in (0, 1, 2) for n in (0, 4)]
-        table(out, f"B1 static, elastic: layer {1e3 * t:g} mm, springs (S) and meshed in 4 elements (M), at levels 1 to 3",
-              list(rows[0]), rows, [f"{s} L{k + 1}" for k in (0, 1, 2) for s in ("S", "M")])
-    rows = [r["static", 2, 0.02, 0]] + [r["static", 2, 0.02, n] for n in (1, 2, 4, 8)]
+        rows = [r["static", a, t, n] for a in (4, 8, 16, 32) for n in (0, 4)]
+        table(out, f"B1 static, elastic: layer {1e3 * t:g} mm, springs (S) and meshed in 4 elements (M), n elements along",
+              list(rows[0]), rows, [f"{s} n={a}" for a in (4, 8, 16, 32) for s in ("S", "M")])
+    rows = [r["static", 16, 0.02, 0]] + [r["static", 16, 0.02, n] for n in (1, 2, 4, 8)]
     table(out, "B2 static, elastic, level 3 (16 x 8), 20 mm: springs, then the layer meshed in 1, 2, 4 and 8 elements",
           list(rows[0]), rows, ["springs", "M 1", "M 2", "M 4", "M 8"])
 
-    # 2. the cycle, both supports, four levels
+    # 2. the cycle, both supports, six levels
+    levels = [name(a) for a in ALONG]
     for kind in ("springs", "meshed"):
-        runs = [r[kind, k] for k in range(3)]
+        runs = [r[kind, a] for a in ALONG]
         table(out, f"B3 the benchmark cycle (12 ms), {kind}: joint refinement", *filled([x["row"] for x in runs]), levels)
         meta(runs)
+        out("   observed order and limit, from each three successive levels:")
+        for q in ("total loss", "microplastic loss", "largest von Mises stress", "largest Phi_k", "microplastic strain, max"):
+            trend(out, q, list(ALONG), [x["row"][q] for x in runs])
         table(out, f"B3 ledger, {kind}", list(runs[-1]["ledger"]), [x["ledger"] for x in runs], levels)
-    diff = {k: abs(r["meshed", 2]["row"][k] - r["springs", 2]["row"][k]) / abs(r["springs", 2]["row"][k])
-            for k in r["springs", 2]["row"] if r["springs", 2]["row"][k]}
-    out("\nB4 the meshed layer against the springs at level 3 (16 x 8, 640 steps): relative difference")
-    for k, v in diff.items():
-        out(f"  {k:40s} {v:10.2e}")
+    for a in (16, 32):
+        diff = {k: abs(r["meshed", a]["row"][k] - r["springs", a]["row"][k]) / abs(r["springs", a]["row"][k])
+                for k in r["springs", a]["row"] if r["springs", a]["row"][k]}
+        out(f"\nB4 the meshed layer against the springs at {name(a)}: relative difference")
+        for k, v in diff.items():
+            out(f"  {k:40s} {v:10.2e}")
 
-    # fixed points: each quantity at each point, four levels
+    # fixed points: each quantity at each point, six levels
     for kind in ("springs", "meshed"):
         for q in ("microplastic strain", "phi_k", "phi_c", "largest von Mises", "s_phys", "heat"):
-            rows = [{n: r[kind, k]["points"][n][q] for n in NAMES} for k in range(3)]
+            rows = [{n: r[kind, a]["points"][n][q] for n in NAMES} for a in ALONG]
             table(out, f"B5 {kind}: {q} at the fixed points", NAMES, rows, levels)
+        out(f"   observed order and limit at the fixed points, {kind}:")
+        for n in ("P1 (20, 9, 3) mm", "top x = 1 mm", "top x = 20 mm", "corner x = 1 mm", "x = 20 mm, y = 8 mm"):
+            for q in ("microplastic strain", "phi_k", "largest von Mises"):
+                trend(out, f"{n}, {q}", list(ALONG), [r[kind, a]["points"][n][q] for a in ALONG])
 
     # 3. the microscopic yield stress
-    for y in YIELDS:
-        ks = (0, 1, 2) if y == 150 else (0, 1)
-        runs = [r["yield", y, k] for k in ks]
-        table(out, f"B6 sigma_y^mu = {y} MPa", *filled([x["row"] for x in runs]), [levels[k] for k in ks])
+    for y, alongs in YIELDS.items():
+        runs = [r["yield", y, a] for a in alongs]
+        table(out, f"B6 sigma_y^mu = {y} MPa", *filled([x["row"] for x in runs]), [name(a) for a in alongs])
         meta(runs)
-        for x, k in zip(runs, ks):
+        if len(alongs) > 2:
+            for q in ("total loss", "microplastic loss"):
+                trend(out, q, list(alongs), [x["row"].get(q, 0.0) for x in runs])
+        for x, a in zip(runs, alongs):
             o, said = x["onset"], []
             if "preload" in o:
                 said.append(f"in the preload at {o['preload']['load_fraction']:.0%} of the load, at "
@@ -285,15 +341,15 @@ def report(out, r):
             if "record" in o:
                 said.append(f"after the release at t = {1e3 * o['record']['time']:.3f} ms, at "
                             f"{[round(1e3 * v, 2) for v in o['record']['at']]} mm, in {o['record']['points']} Gauss points")
-            out(f"   level {k + 1}: first microplastic increment " + ("; ".join(said) if said else "never"))
+            out(f"   {name(a)}: first microplastic increment " + ("; ".join(said) if said else "never"))
         for name in NAMES[2:6]:
             out(f"   {name}: microplastic strain {[x['points'][name]['microplastic strain'] for x in runs]}")
-    out("\nB7 three cycles (36 ms), level 2 (8 x 4, 960 steps): each cycle")
-    for y in (100, 220):
-        out(f"  sigma_y^mu = {y} MPa")
-        for i, c in enumerate(r["cycles", y]["cycles"], 1):
+    out("\nB7 three cycles (36 ms, three times the steps of the level): each cycle")
+    for y, a in CYCLES:
+        out(f"  sigma_y^mu = {y} MPa, {name(a)} a 12 ms")
+        for i, c in enumerate(r["cycles", y, a]["cycles"], 1):
             out(f"   cycle {i}: " + ", ".join(f"{k} {v:.4e}" for k, v in c.items()))
-        meta([r["cycles", y]])
+        meta([r["cycles", y, a]])
 
 
 if __name__ == "__main__":
