@@ -85,7 +85,7 @@ QUAD8_NODES = np.array([
 ], dtype=float)
 
 
-__version__ = "6.3"  # 17 December 2026
+__version__ = "6.4"  # 18 December 2026
 MANUSCRIPTS = {  # the two documents this version was compared with, equation by equation
     "Paper175-New.pdf (JMPS manuscript, 17 December 2026)": "811f5210ffff522d80b9f083bbec45c287148a0e70128ed2d7f67b4ac26ab8d3",
     "UMT_FE_Final_Specification.tex (4 December 2026)": "b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916",
@@ -1243,6 +1243,64 @@ class SteelPoint:
 VISCOUS_PROJECTOR = _SHEAR[:, None] * (np.eye(6) - np.outer(_ONES, _ONES) / 3) * _SHEAR[None, :]
 
 
+def isotropic_stiffness(E, nu):
+    """C (6, 6) of a linear isotropic solid, K m m + 2 mu P_dev, in the pairing of elastic_tangent."""
+    K, mu = E / (3 * (1 - 2 * nu)), E / (2 * (1 + nu))
+    C = K * np.outer(_ONES, _ONES) + 2 * mu * (np.eye(6) - np.outer(_ONES, _ONES) / 3)
+    return _SHEAR[:, None] * C * _SHEAR[None, :]
+
+
+def _where_points(inside, a, b):
+    """a at the points marked inside, b elsewhere, for arrays whose first axis runs over the points."""
+    return np.where(inside.reshape(-1, *([1] * (np.ndim(b) - 1))), a, b)
+
+
+class MeshedLayer:
+    """The material of a body whose attachment layer is meshed in elements of its own: the steel of
+    SteelPoint in the beam, and in the layer a linear isotropic elastic solid of the layer's E and nu.
+    The layer loses nothing and carries no entropy and no state indices, as the springs of an
+    attachment layer do not: the two represent the same assumed support, and can be compared.
+    inside (P,) marks the Gauss points of the layer, C (P, 6, 6) their stiffness. The steel is still
+    integrated at the layer's points and its answer there set aside: simple, at a small cost."""
+
+    def __init__(self, steel, inside, C):
+        self.steel, self.p, self.inside, self.C = steel, steel.p, inside, C
+
+    def __getattr__(self, name):
+        return getattr(self.steel, name)
+
+    def _energy(self, eps):
+        return 0.5 * np.einsum("pi,pij,pj->p", eps, self.C[self.inside], eps)
+
+    def integrate(self, state, path, dt, substeps):
+        stress, new, losses, stored = self.steel.integrate(state, path, dt, substeps)
+        m = self.inside
+        stress, stored = stress.copy(), stored.copy()
+        stress[m] = np.einsum("pij,pj->pi", self.C[m], path.eps1[m])
+        stored[m] = self._energy(path.eps1[m])
+        new = {k: _where_points(m, state[k], v) if k in state else v for k, v in new.items()}
+        losses = {k: _where_points(m, 0.0, v) if isinstance(v, np.ndarray) and v.shape[:1] == m.shape else v
+                  for k, v in losses.items()}
+        losses["work"][m] = stored[m] - self._energy(path.eps0[m])  # all of it stored: no loss, no defect
+        return stress, new, losses, stored
+
+    def tangent(self, state, eps_n, eps1, rate1, dt, rate_factor, step=1e-8, temperature=None):
+        D = self.steel.tangent(state, eps_n, eps1, rate1, dt, rate_factor, step, temperature)
+        D[self.inside] = self.C[self.inside]
+        return D
+
+    def elastic_tangent(self, gk):
+        D = self.steel.elastic_tangent(gk)
+        if len(gk) == len(self.inside):
+            D[self.inside] = self.C[self.inside]
+        return D
+
+    def viscous_stress(self, state):
+        out = self.steel.viscous_stress(state)
+        out[self.inside] = 0.0
+        return out
+
+
 def _ramp_integral(x):
     """int_0^x (1 - exp(-u))^2 du = x - 3/2 + 2 exp(-x) - exp(-2x)/2, by its series below x = 0.05,
     where the closed form loses its digits (the integral is x^3/3 for small x)."""
@@ -2174,7 +2232,8 @@ class MaterialPoints:
     def commit(self):
         now, self.pending = self.pending, None
         self.state, self.eps, self.stress = now["state"], now["eps"], now["stress"]
-        self.slip = self.slip + now["losses"]["slip"]
+        losses = now["losses"]
+        self.slip = self.slip + losses["slip"]
 
     def advance(self, run, step, v1, dt, still=False):
         """One whole step of points that feed nothing back to the equilibrium."""
@@ -2267,9 +2326,21 @@ def layer_stiffness(support):
     return E / t, E / (2 * (1 + nu)) / t
 
 
+def layer_base(mesh, support):
+    """x of the rigid base behind an attachment layer meshed in elements of its own: the end of the
+    mesh one thickness beyond the end of the beam the layer is bonded to."""
+    x, t = float(support["x"]), float(support["thickness"])
+    ends = (mesh.stations[0], mesh.stations[-1])
+    for base in (x - t, x + t):
+        if any(abs(base - e) <= 1e-9 * max(abs(e), t) for e in ends):
+            return base
+    raise ValueError("a meshed attachment layer lies between an end of the beam and its base, at an end of the mesh")
+
+
 def support_dofs(mesh, supports):
     """Constrained degrees of freedom and, per support, the dofs whose reactions it carries (none
-    for an attachment layer, which holds the section through springs and not by its nodes)."""
+    for an attachment layer of springs, which holds the section through them and not by its nodes;
+    the base of a meshed layer, which holds the layer's far face)."""
     groups = []
     for s in supports:
         k = mesh.station_index(s["x"])
@@ -2281,6 +2352,9 @@ def support_dofs(mesh, supports):
             dofs = (3 * nodes[:, None] + np.array([1, 2])).ravel()
             if kind == "pinned":
                 dofs = np.append(dofs, 3 * mesh.centre_node(k))
+        elif kind == "layer" and s.get("meshed"):
+            nodes = mesh.station_nodes(mesh.station_index(layer_base(mesh, s)))
+            dofs = (3 * nodes[:, None] + np.arange(3)).ravel()
         elif kind == "layer":
             if k not in (0, len(mesh.stations) - 1):
                 raise ValueError("an attachment layer sits on an end of the beam")
@@ -2305,9 +2379,27 @@ class Problem:
         self.supports = supports
         # attachment layers: per support, the springs between its section and the rigid base (None: held nodes)
         self.layers = [self.model.section_stiffness(mesh.station_index(s["x"]), *layer_stiffness(s))
-                       if s["type"] == "layer" else None for s in supports]
+                       if s["type"] == "layer" and not s.get("meshed") else None for s in supports]
         held = [K for K in self.layers if K is not None]
         self.springs = sum(held[1:], held[0]) if held else None
+        # an attachment layer meshed in elements of its own: elastic and lossless there (MeshedLayer);
+        # the specimen is the rest, and the reports of stress, volume and state indices are over it
+        x = self.model.points.reshape(-1, 3)[:, 0]
+        self.in_layer = np.zeros(self.model.gauss_count, bool)
+        self.layer_spans = []  # (x from, x to) of each meshed layer
+        C = np.zeros((self.model.gauss_count, 6, 6))
+        for s in supports:
+            if s["type"] == "layer" and s.get("meshed"):
+                layer_stiffness(s)  # checks its values
+                base = layer_base(mesh, s)
+                self.layer_spans.append((min(base, s["x"]), max(base, s["x"])))
+                inside = (x < s["x"]) if base < s["x"] else (x > s["x"])
+                self.in_layer |= inside
+                C[inside] = isotropic_stiffness(float(s["E"]), float(s["nu"]))
+        if self.in_layer.any() and params.thermal.enabled:
+            raise ValueError("a meshed attachment layer is not available with the temperature field")
+        self.specimen = ~self.in_layer
+        self.gauss_material = MeshedLayer(self.material, self.in_layer, C) if self.in_layer.any() else self.material
         self.thermal = thermal or {"surfaces": "insulated"}  # the outer surfaces, when T is solved
 
 
@@ -2330,6 +2422,7 @@ class Run:
         self.beyond = 0.0  # work along the resolved path inside the steps beyond their endpoint quadrature
         self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
         self.peak_stress = np.zeros(model.gauss_count)  # the largest von Mises stress at each point so far
+        self.layer_peak = 0.0  # the largest von Mises stress in a meshed layer, elastic by assumption
         self.loss_density = np.zeros(model.gauss_count)  # the energy each point has dissipated, J/m^3
         self.source_names = source_names(problem.params)  # every physical source apart, Eq. (8)
         self.sources = np.zeros(len(self.source_names))  # the heat of each over the body, J
@@ -2376,6 +2469,10 @@ class Run:
                 raise ValueError("fourier_to_phi_c is 'unresolved' or 'vibration'")
         self.su = np.zeros(model.gauss_count)  # Fourier entropy of unresolved origin, J/(kg K)
         self.probes = [Probe(model, problem.mesh, point, problem.material) for point in (probes or [])]
+        for probe in self.probes:  # a traced point is the steel's: none in a meshed layer
+            if any(lo < probe.point[0] < hi for lo, hi in problem.layer_spans):
+                raise ValueError(f"the traced point at x = {probe.point[0]:.6g} m lies in the meshed attachment layer, "
+                                 f"which is not the steel")
         for probe in self.probes:  # interior material points traced
             probe.start(problem.thermal.get("initial_rise") if self.thermal else None,
                         self.thermal.alpha_T if self.thermal else 0.0)
@@ -2432,7 +2529,7 @@ class Run:
 
     def _tangent(self, eps_n, eps, rate, dt, rate_factor):
         mid = None if self.uq is None else 0.5 * (self.uq + self.uq_trial)  # T_mid, as the update uses
-        return self.pb.material.tangent(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
+        return self.pb.gauss_material.tangent(self.state, self._mech(eps_n, self.uq), self._mech(eps, self.uq_trial),
                                         rate, dt, rate_factor, temperature=self._temperature(mid))
 
     def _heat(self, trial, eps_n):
@@ -2490,7 +2587,7 @@ class Run:
         points of the loaded faces. True when some point was given more substeps."""
         n = self.substeps
         tol = self.s.get("substep_tolerance", SUBSTEP_TOLERANCE)
-        _, state2, loss2, stored2 = self.pb.material.integrate(self.state, self._path, dt, 2 * n)
+        _, state2, loss2, stored2 = self.pb.gauss_material.integrate(self.state, self._path, dt, 2 * n)
         own = {**trial[3], **self._entropies}  # the material's entropies alone, not the Fourier entropy
         worst, seen = update_disagreement(self.state, (own, trial[4], trial[5]), (state2, loss2, stored2), self._largest)
         self.substep_check = {"substeps_max": int(n.max()), "substeps_refined": int((n > 1).sum()),
@@ -2530,7 +2627,7 @@ class Run:
         is built from the increment, eps_n + B step, never from the total displacement: in a slender
         body or a very short step the increment is far smaller than the displacement, and B d would
         lose its digits to rounding (eps |d| / h against the strain itself)."""
-        model, mat = self.pb.model, self.pb.material
+        model, mat = self.pb.model, self.pb.gauss_material
         eps = eps_n + model.strains(step)
         if still:  # loaded infinitely slowly: no viscous stress
             rate = np.zeros_like(eps)
@@ -2569,7 +2666,7 @@ class Run:
         strain = model.magnitudes(step) + np.abs(self.eps)
         if self.uq_trial is not None:
             strain[:, :3] += self.thermal.alpha_T * np.abs(self.uq_trial)[:, None]
-        size = np.einsum("pab,pb->pa", np.abs(self.pb.material.elastic_tangent(gk)), strain)
+        size = np.einsum("pab,pb->pa", np.abs(self.pb.gauss_material.elastic_tangent(gk)), strain)
         if vel is not None and p.eta_lattice + p.eta_eddy > 0:
             size += (2 * (p.eta_lattice + p.eta_eddy) * gk)[:, None] * model.magnitudes(vel)
         r = model.force_magnitudes(size) + np.abs(fext)
@@ -2659,7 +2756,10 @@ class Run:
         self.sources += w @ losses["sources"]
         self.source_entropy += w @ losses["source_entropy"]
         self.slip += losses["slip"]
-        self.peak_stress = np.maximum(self.peak_stress, von_mises(stress))
+        vm = von_mises(stress)
+        self.peak_stress = np.maximum(self.peak_stress, np.where(self.pb.specimen, vm, 0.0))
+        if self.pb.in_layer.any():
+            self.layer_peak = max(self.layer_peak, float(vm[self.pb.in_layer].max()))
         # the step's endpoint (trapezoid) work at each point, which the structure delivers, against the
         # work along the resolved path inside the step, which the material's heat and storage account for
         step_work = 0.5 * np.einsum("pi,pi->p", self.stress + stress,
@@ -2704,13 +2804,23 @@ class Run:
         self.state, self.eps, self.stress, self.stored, self.fext = state, eps, stress, stored, fext
         self._record(t, fint)
 
+    def _mean(self, values):
+        """The volume mean over the specimen: the whole body, or the body without a meshed layer."""
+        model, inside = self.pb.model, self.pb.in_layer
+        if not inside.any():
+            return model.volume_mean(values)
+        return model.volume_integral(np.where(inside, 0.0, values)) / model.volume_integral(1.0 - inside)
+
     def _record(self, t, fint):
         pb, model = self.pb, self.pb.model
         inertia = model.M @ self.a
         reaction = fint + inertia - self.fext
         kinetic = 0.5 * float(self.v @ (model.M @ self.v))
         held = 0.5 * float(self.d @ (pb.springs @ self.d)) if pb.springs is not None else 0.0
-        stored = model.volume_integral(self.stored) + held
+        meshed = pb.in_layer.any()
+        if meshed:  # the elastic energy of a meshed layer, which is in the stored energy already
+            held = model.volume_integral(np.where(pb.in_layer, self.stored, 0.0))
+        stored = model.volume_integral(self.stored) + (0.0 if meshed else held)
         lost = sum(self.losses.values())
         if self.baseline is None:
             self.baseline = kinetic + stored
@@ -2718,7 +2828,7 @@ class Run:
         row = {
             "time": t,
             "kinetic": kinetic, "stored": stored, "work": self.work, "lost": lost,
-            **({"stored_in_supports": held} if pb.springs is not None else {}),  # of stored: elastic, no loss
+            **({"stored_in_supports": held} if pb.springs is not None or meshed else {}),  # of stored: elastic, no loss
             # Eq. (18) with the heat of the resolved path; of it, the path's work beyond the steps'
             # endpoint quadrature (shrinks with the step) and the material's own defect, Eq. (64)
             "energy_defect": kinetic + stored - self.baseline - self.work + lost + self.exchange,
@@ -2726,8 +2836,8 @@ class Run:
             "material_work_defect": self.material_defect,
             **self.substep_check,
             **{f"loss_{k}": v for k, v in self.losses.items()},
-            "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - model.volume_mean(self.state["gc"]),
-            "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - model.volume_mean(self.state["gk"]),
+            "phi_c_max": float(1 - self.state["gc"].min()), "phi_c_mean": 1 - self._mean(self.state["gc"]),
+            "phi_k_max": float(1 - self.state["gk"].min()), "phi_k_mean": 1 - self._mean(self.state["gk"]),
             "entropy_generated": model.volume_integral(self.pb.params.rho0 * self.state["sphys"]),
             "entropy_c": model.volume_integral(self.pb.params.rho0 * self.state["sc"]),
             "entropy_k": model.volume_integral(self.pb.params.rho0 * self.state["sk"]),
@@ -2735,7 +2845,7 @@ class Run:
             **{f"entropy_from_{name}": value for name, value in zip(_slugs(self.source_names), self.source_entropy)},
             "microplastic_strain_max": math.sqrt(2 / 3) * float(self.slip.max()),
             "volume_microplastic": model.volume_integral((self.slip > 0) * 1.0),
-            "von_mises_max": float(von_mises(self.stress).max()),
+            "von_mises_max": float(von_mises(self.stress)[pb.specimen].max()),
             "lost_beyond_end_zones": model.volume_integral(np.where(self.near_support, 0.0, self.loss_density)),
             "volume_above_yield": model.volume_integral((self.peak_stress > self.pb.params.macro_yield) * 1.0),
             **({"yield_check": self.yield_check} if self.yield_check is not None else {}),
@@ -3020,7 +3130,7 @@ class Run:
             self.history[-1]["time"] = clock
             velocity = np.zeros_like(before) if still else (self.d - before) / h
         if pre["velocity"] == "zero" and not still:
-            mat = self.pb.material
+            mat = self.pb.gauss_material
             self.stress = self.stress - mat.viscous_stress(self.state)
             self.state = {**self.state, "rate": np.zeros_like(self.state["rate"])}
             for points in (*self.probes, *self.faces.values()):
@@ -3249,6 +3359,9 @@ def convergence_studies(config, run, say=print):
                 c["analysis"]["dt"] = 0.5 * c["analysis"]["dt"]
         if "along" in edit:
             c["geometry"]["elements_along"] = 2 * int(c["geometry"]["elements_along"])
+            for sup in c["supports"]:
+                if sup.get("meshed"):
+                    sup["meshed"] = 2 * int(sup["meshed"])
         if "across" in edit:
             size = c["geometry"]["section"]["element_size"]
             c["geometry"]["section"]["element_size"] = 0.5 * size if np.isscalar(size) else [0.5 * v for v in size]
@@ -3523,7 +3636,7 @@ def mechanism_report(run):
     pb, p, model, h = run.pb, run.pb.params, run.pb.model, run.history
     names, (to_c, to_k) = source_names(p), source_drives(p)
     t = np.array([r["time"] for r in h])
-    volume = model.volume_integral(np.ones(model.gauss_count))
+    volume = model.volume_integral(pb.specimen * 1.0)  # the specimen: without a meshed layer
 
     def between(a, b):
         def change(key):
@@ -3543,7 +3656,8 @@ def mechanism_report(run):
 
     ends = cycle_ends(run)
     points = model.points.reshape(-1, 3)
-    order = np.argsort(run.peak_stress)
+    order = np.flatnonzero(pb.specimen)
+    order = order[np.argsort(run.peak_stress[order])]
     share = np.cumsum(model.w.reshape(-1)[order]) / volume
     slip, peak = math.sqrt(2 / 3) * run.slip, run.peak_stress
     return {
@@ -3569,7 +3683,7 @@ def model_validity(run):
     """Whether the run stayed where the adopted physical model holds, a question apart from whether
     its numbers are converged: {"status": "WITHIN" or "OUTSIDE", "checks": [...]}."""
     p, model = run.pb.params, run.pb.model
-    volume = model.volume_integral(np.ones(model.gauss_count))
+    volume = model.volume_integral(run.pb.specimen * 1.0)  # without a meshed layer, elastic by assumption
     peak = float(run.peak_stress.max())
     above = model.volume_integral((run.peak_stress > p.macro_yield) * 1.0) / volume
     checks = [{"check": "largest von Mises stress over the macroscopic yield stress (the law describes a body below it)",
@@ -3629,7 +3743,7 @@ def _domain_lines(run):
     pb, last = run.pb, run.history[-1]
     model, Y = pb.model, pb.params.macro_yield
     over = run.peak_stress > Y
-    volume = model.volume_integral(np.ones(model.gauss_count))
+    volume = model.volume_integral(pb.specimen * 1.0)
     lines = [f"  macroscopic yield stress {_fmt(Y / 1e6, 'MPa')}: the largest von Mises stress of the run "
              f"{_fmt(run.peak_stress.max() / 1e6, 'MPa')}"]
     if over.any():
@@ -3749,7 +3863,13 @@ def summary(config, problem, run):
                          f"Phi_k {last[f'probe{i}_phi_k']:.6e}")
     for i, s in enumerate(pb.supports):
         kind = s["type"]
-        if kind == "layer":
+        if kind == "layer" and s.get("meshed"):
+            kind = (f"an elastic layer {_fmt(s['thickness'], 'm')} thick, E {_fmt(s['E'], 'Pa')}, nu {s['nu']}, meshed "
+                    f"in {int(s['meshed'])} elements through its thickness and held at its base x = "
+                    f"{layer_base(pb.mesh, s):.6g} m; the stress in it, elastic by assumption, reached "
+                    f"{_fmt(run.layer_peak / 1e6, 'MPa')} (a rigid base's edge makes it singular there), and none of "
+                    f"the stresses, volumes and state indices below includes it;")
+        elif kind == "layer":
             normal, shear = layer_stiffness(s)
             kind = (f"an elastic layer {_fmt(s['thickness'], 'm')} thick, E {_fmt(s['E'], 'Pa')}, nu {s['nu']}: "
                     f"{_fmt(normal, 'Pa/m')} normal and {_fmt(shear, 'Pa/m')} in shear,")
@@ -4688,9 +4808,16 @@ SUPPORT_CHOICES = [
 def ask_layer(q, x):
     q.say("  the layer's springs per unit area are E/t along the beam and G/t across it; unlike a rigid clamp it")
     q.say("  leaves no singular stress at the edge of the end, so the loss there can converge with the mesh")
-    return {"x": x, "type": "layer", "thickness": q.positive("  Thickness t of the attachment layer", 0.02, "m"),
-            "E": q.positive("  Young's modulus of the layer", 200e9, "Pa"),
-            "nu": q.number("  Poisson's ratio of the layer", 0.3, low=0.0, high=0.49)}
+    out = {"x": x, "type": "layer", "thickness": q.positive("  Thickness t of the attachment layer", 0.02, "m"),
+           "E": q.positive("  Young's modulus of the layer", 200e9, "Pa"),
+           "nu": q.number("  Poisson's ratio of the layer", 0.3, low=0.0, high=0.49)}
+    how = q.choice("Attachment layer modelled as:", [
+        ("springs", "springs per unit area, E/t and G/t (fast)"),
+        ("meshed", "elements of its own, linear elastic and lossless, held at the base (slower, to check the springs)")],
+        "springs")
+    if how == "meshed":
+        out["meshed"] = q.number("  Elements through the layer's thickness", 2, integer=True, low=1)
+    return out
 
 
 def ask_supports(q, length):
@@ -4911,7 +5038,19 @@ def build(config):
     if monitor is not None:
         positions.append(monitor[0])
     shape = build_section(g["section"])
-    mesh = extrude(shape, stations(length, int(g["elements_along"]), positions))
+    x = stations(length, int(g["elements_along"]), positions)
+    for s in config["supports"]:  # a meshed attachment layer: its elements beyond the end of the beam
+        if s.get("type") == "layer" and s.get("meshed"):
+            n, t = int(s["meshed"]), float(s["thickness"])
+            if n < 1 or not t > 0:
+                raise ValueError("a meshed attachment layer needs a positive thickness and at least one element")
+            if abs(s["x"]) <= 1e-12 * length:
+                x = np.concatenate([np.linspace(-t, 0.0, n + 1)[:-1], x])
+            elif abs(s["x"] - length) <= 1e-12 * length:
+                x = np.concatenate([x, np.linspace(length, length + t, n + 1)[1:]])
+            else:
+                raise ValueError("an attachment layer sits on an end of the beam")
+    mesh = extrude(shape, x)
     return Problem(mesh, parameters(config["material"]), config["supports"], config["loads"], config.get("thermal"))
 
 

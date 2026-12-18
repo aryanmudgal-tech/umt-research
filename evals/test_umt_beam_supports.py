@@ -97,3 +97,67 @@ def test_an_attached_beam_dissipates_by_microplasticity_below_its_macroscopic_yi
     assert "Physical model: WITHIN" in text and "elastic layer 0.02 m thick" in text and "cycle 1 (" in text
     assert "singular" not in text.split("Energy balance")[1]
     assert np.isclose(sum(report["record"]["heat_J"].values()), last["lost"], rtol=1e-12)
+
+
+# ---------------------------------------------------------------- the layer meshed in elements of its own
+
+def bent(support, along=16, deep=8, material=None):
+    """The attached beam's 0.4 m bar under 4 kN/m, static, elastic unless a material is given."""
+    c = {"geometry": {"length": 0.4, "elements_along": along,
+                      "section": {"type": "rectangle", "width": 0.02, "depth": 0.02, "element_size": [0.02 / deep, 0.02]}},
+         "material": material or {**benchmark_material(), "relaxation": [], "pinning": [], "micro": {"enabled": False}},
+         "supports": [support],
+         "loads": [{"kind": "line", "x1": 0.0, "x2": 0.4, "force_per_length": [0, -4000.0, 0], "time": {"type": "ramp", "t_ramp": 1.0}}],
+         "analysis": {"type": "static", "duration": 1.0, "steps": 1}, "output": {"monitor": [0.4, 0, 0]}}
+    return run_config(c, say=lambda *a: None, write=False)[1]
+
+
+def test_a_meshed_layer_is_elastic_lossless_and_held_at_its_base():
+    run = bent({**LAYER, "meshed": 4})
+    pb, last = run.pb, run.history[-1]
+    assert np.isclose(pb.mesh.stations[0], -0.02) and pb.in_layer.sum() == 4 * 8 * 27
+    assert math.isclose(last["support1_Fy"], 1600.0, rel_tol=1e-7)  # the base returns the whole load
+    # the layer's energy is elastic and in the balance, and none of the specimen's reports includes it
+    assert 0 < last["stored_in_supports"] < last["stored"] and abs(last["energy_defect"]) < 1e-7 * last["work"]
+    assert run.layer_peak > run.peak_stress.max() == run.peak_stress[pb.specimen].max()
+    assert not run.peak_stress[pb.in_layer].any()
+
+
+def test_the_springs_and_the_meshed_layer_agree_for_a_thin_layer():
+    """Deflection, the turn of the end face, the reaction and the largest stress of the specimen: the
+    springs E/t and G/t against the layer meshed in 4 elements, at 20 mm, the benchmark's layer."""
+    springs, meshed = bent(LAYER), bent({**LAYER, "meshed": 4})
+    a, b = springs.history[-1], meshed.history[-1]
+    assert math.isclose(a["uy"], b["uy"], rel_tol=1.5e-2)
+    assert math.isclose(a["support1_Fy"], b["support1_Fy"], rel_tol=1e-9)
+    assert math.isclose(springs.peak_stress.max(), meshed.peak_stress.max(), rel_tol=3e-2)
+    thin = bent({**LAYER, "thickness": 0.005}).history[-1]["uy"], bent({**LAYER, "thickness": 0.005, "meshed": 2}).history[-1]["uy"]
+    # thinner, the base holding the layer's sides makes it a little stiffer than E/t: 0.2 % at 5 mm
+    assert math.isclose(*thin, rel_tol=3e-3)
+
+
+@pytest.mark.xfail(strict=True, reason="the springs E/t and G/t miss the layer's own bending, which grows with t: "
+                                       "at 40 mm the tip deflections differ by 4 %")
+def test_the_springs_hold_for_a_thick_layer_to_one_percent():
+    thick = {**LAYER, "thickness": 0.04}
+    assert math.isclose(bent(thick).history[-1]["uy"], bent({**thick, "meshed": 4}).history[-1]["uy"], rel_tol=1e-2)
+
+
+def test_a_meshed_layer_loses_nothing_while_the_steel_by_it_does():
+    """One slow cycle past the microscopic yield stress: the layer's points keep their initial state and
+    dissipate nothing, the steel next to them does, and every heat admitted is positive."""
+    c = {"geometry": {"length": 0.4, "elements_along": 8,
+                      "section": {"type": "rectangle", "width": 0.02, "depth": 0.02, "element_size": [0.005, 0.02]}},
+         "material": benchmark_material(), "supports": [{**LAYER, "meshed": 2}],
+         "loads": [{"kind": "line", "x1": 0.0, "x2": 0.4, "force_per_length": [0, -4000.0, 0],
+                    "time": {"type": "harmonic", "frequency": 1.0}}],
+         "analysis": {"type": "static", "duration": 1.0, "steps": 24}, "output": {"monitor": [0.4, 0, 0]}}
+    _, run, _, _ = run_config(c, say=lambda *a: None, write=False)
+    inside = run.pb.in_layer
+    assert not run.loss_density[inside].any() and not run.slip[inside].any() and run.slip[~inside].any()
+    assert np.all(run.state["gc"][inside] == 1) and np.all(run.state["gk"][inside] == 1)
+    assert run.history[-1]["loss_microplastic"] > 0
+    assert max(section.mechanism_report(run)["identities"].values()) < 1e-9
+    assert "meshed in 2 elements" in section.summary(c, run.pb, run)
+    with pytest.raises(ValueError, match="lies in the meshed attachment layer"):
+        run_config({**c, "output": {"monitor": [0.4, 0, 0], "probes": [[-0.01, 0.0, 0.0]]}}, say=lambda *a: None, write=False)
