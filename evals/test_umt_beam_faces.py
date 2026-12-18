@@ -1,6 +1,7 @@
 """The impulse integrity of a loaded face: a reference traction transmits g_c of the face's own material
 points, under a field that changes sharply from one Gauss point to the next."""
 
+import functools
 import math
 
 import numpy as np
@@ -91,3 +92,46 @@ def test_the_points_of_a_loaded_face_are_under_the_same_acceptance():
     assert run.faces[run.pb.mesh.station_index(0.05)].unresolved > 1e-2
     checks = section.assess({}, run)["checks"]
     assert not next(c for c in checks if c["check"].startswith("material substeps at the traced points"))["passed"]
+
+
+@functools.lru_cache(maxsize=1)
+def front():
+    """Phi_k, which only the microplastic heat drives, localized by the clamp in the outer fibres, with an
+    exponent m_s / R of 240 to sharpen it: its front lies inside the element before the loaded face at
+    x = 0.05. Traced points on that face, at the surface and on the axis."""
+    x = 0.05
+    mesh = extrude(section.rectangle(0.02, 0.02, 0.01), stations(0.2, 4, [x]))
+    loads = [{"kind": "point", "x": 0.2, "force": [0, -1500.0, 0], "time": {"type": "harmonic", "frequency": 1.0}},
+             {"kind": "point", "x": x, "force": [100.0, 0, 0], "convention": "reference"}]
+    params = SteelParameters(pinning=[], micro=Microplastic(yield_stress=165e6), molar_mass=2e3)
+    pb = Problem(mesh, params, [{"x": 0.0, "type": "fixed"}], loads)
+    run = solve(pb, {"type": "static", "duration": 1.0, "steps": 24}, probes=[[x, 0.0099, 0.0], [x, 0.0, 0.0]])
+    return run, run.faces[mesh.station_index(x)]
+
+
+def test_a_sharp_phi_k_by_a_loaded_face_is_bounded_on_its_map_and_its_heat_is_admitted():
+    """At the face's own points and at the traced points: g_k in (0, 1] and on its entropy map
+    g_k = exp(-alpha s_k), no source admitting a negative heat in any accepted update, and the absolute
+    work defects of Eq. (64) a small fraction of each point's heat."""
+    run, face = front()
+    alpha = run.pb.params.alpha
+    assert 1 - run.state["gk"].min() > 0.03  # localized: the largest Phi_k at a Gauss point, by the clamp
+    surface, axis = (p.read() for p in run.probes)
+    assert surface["phi_k"] > 0.1 and axis["phi_k"] == 0 == axis["heat"]  # sharp through the depth at x = 0.05
+    for points in (face, *run.probes):
+        gk = points.state["gk"]
+        assert np.all((0 < gk) & (gk <= 1)) and np.allclose(gk, np.exp(-alpha * points.state["sk"]), rtol=1e-12)
+        assert points.negative_heat == 0 and not points.unresolved
+        assert np.all(points.defect_abs <= 1e-2 * points.lost + 1e-9)  # and rounding, 1e-9 J/m^3 of some 1e4 stored
+    assert np.all(face.state["gk"] == 1)  # the face's own points stay below the microscopic yield
+    assert run.negative_heat == 0
+    admitted = next(c for c in section.assess({}, run)["checks"] if c["check"].startswith("admitted dissipation"))
+    assert admitted["passed"]
+
+
+@pytest.mark.xfail(strict=True, reason="the polynomial through the Gauss points gives g_k = 1.0024 on the face, a "
+                                       "negative Phi_k, where the face's own points give Phi_k = 0")
+def test_the_polynomial_through_the_gauss_points_keeps_phi_k_on_a_loaded_face_non_negative():
+    run, face = front()
+    g = polynomial(run.state["gk"], run.pb.model, run.pb.mesh.station_index(0.05))
+    assert g.max() <= 1
