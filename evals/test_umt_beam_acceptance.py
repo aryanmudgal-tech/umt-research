@@ -140,3 +140,13 @@ def test_every_accepted_update_meets_the_work_defect_of_eq_64_at_every_point(mon
     assert run.history[-1]["loss_pinning"] > 0 and run.unresolved == 0
     assert max(worst) <= 1e-2 and run.substep_check["substeps_max"] > 64
     assert run.history[-1]["material_work_defect"] < 1e-2 * run.history[-1]["lost"]
+
+
+def test_a_negative_heat_admitted_anywhere_fails_the_run():
+    """JMPS Eq. (8): every source's heat in every accepted update is non-negative, at the Gauss points
+    and at the traced points. A run that admitted -1 J/m^3 against 10 J/m^3 a step is not accepted."""
+    _, run, _, _ = run_config(config(None), say=lambda *a: None, write=False)
+    check = lambda r: next(c for c in umt_beam.assess({}, r)["checks"] if c["check"].startswith("admitted dissipation"))
+    assert check(run)["passed"] and check(run)["value"] == 0
+    run.negative_heat, run._largest = 1.0, {"loss": 10.0}
+    assert not check(run)["passed"] and check(run)["value"] == 0.1

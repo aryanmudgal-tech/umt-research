@@ -157,6 +157,8 @@ def test_a_meshed_layer_loses_nothing_while_the_steel_by_it_does():
     assert not run.loss_density[inside].any() and not run.slip[inside].any() and run.slip[~inside].any()
     assert np.all(run.state["gc"][inside] == 1) and np.all(run.state["gk"][inside] == 1)
     assert run.history[-1]["loss_microplastic"] > 0
+    admitted = next(c for c in run.acceptance["checks"] if c["check"].startswith("admitted dissipation"))
+    assert admitted["passed"] and admitted["value"] <= 1e-9
     assert max(section.mechanism_report(run)["identities"].values()) < 1e-9
     assert "meshed in 2 elements" in section.summary(c, run.pb, run)
     with pytest.raises(ValueError, match="lies in the meshed attachment layer"):

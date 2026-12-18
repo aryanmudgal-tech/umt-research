@@ -2179,6 +2179,8 @@ class MaterialPoints:
         self.state = material.initial_state(P)
         self.eps, self.stress = np.zeros((P, 6)), np.zeros((P, 6))
         self.slip = np.zeros(P)  # the microplastic strain walked, int |dp|
+        self.lost, self.defect_abs = np.zeros(P), np.zeros(P)  # the heat of every source, and Eq. (64)'s defects, J/m^3
+        self.negative_heat = 0.0  # the most negative heat a source has admitted in a step, J/m^3
         self.substeps = np.ones(P, dtype=int)
         self.unresolved, self.unresolved_points = 0.0, 0  # disagreement left at the substep limit, and where
         self.largest = {}
@@ -2234,6 +2236,9 @@ class MaterialPoints:
         self.state, self.eps, self.stress = now["state"], now["eps"], now["stress"]
         losses = now["losses"]
         self.slip = self.slip + losses["slip"]
+        self.lost = self.lost + sum(losses[k] for k in LOSSES)
+        self.defect_abs = self.defect_abs + losses["defect_abs"]
+        self.negative_heat = max(self.negative_heat, float(-losses["sources"].min(initial=0.0)))
 
     def advance(self, run, step, v1, dt, still=False):
         """One whole step of points that feed nothing back to the equilibrium."""
@@ -2292,7 +2297,7 @@ class Probe(MaterialPoints):
         return {"von_mises": float(von_mises(sigma[None])[0]), "stress_xx": float(sigma[0]),
                 "phi_c": float(1 - st["gc"][0]), "phi_k": float(1 - st["gk"][0]),
                 "s_c": float(st["sc"][0]), "s_k": float(st["sk"][0]), "s_phys": float(st["sphys"][0]),
-                "microplastic_strain": math.sqrt(2 / 3) * float(self.slip[0])}
+                "microplastic_strain": math.sqrt(2 / 3) * float(self.slip[0]), "heat": float(self.lost[0])}
 
 
 class FacePoints(MaterialPoints):
@@ -2423,6 +2428,7 @@ class Run:
         self.material_defect = 0.0  # sum of the absolute substep work defects, JMPS Eq. (64)
         self.peak_stress = np.zeros(model.gauss_count)  # the largest von Mises stress at each point so far
         self.layer_peak = 0.0  # the largest von Mises stress in a meshed layer, elastic by assumption
+        self.negative_heat = 0.0  # the most negative heat any source has admitted at a point in a step, J/m^3
         self.loss_density = np.zeros(model.gauss_count)  # the energy each point has dissipated, J/m^3
         self.source_names = source_names(problem.params)  # every physical source apart, Eq. (8)
         self.sources = np.zeros(len(self.source_names))  # the heat of each over the body, J
@@ -2756,6 +2762,7 @@ class Run:
         self.sources += w @ losses["sources"]
         self.source_entropy += w @ losses["source_entropy"]
         self.slip += losses["slip"]
+        self.negative_heat = max(self.negative_heat, float(-losses["sources"].min(initial=0.0)))
         vm = von_mises(stress)
         self.peak_stress = np.maximum(self.peak_stress, np.where(self.pb.specimen, vm, 0.0))
         if self.pb.in_layer.any():
@@ -3397,6 +3404,11 @@ def assess(config, run, studies=None):
     if apart:  # points outside the quadrature, under the same acceptance
         check("material substeps at the traced points and on the loaded faces: largest disagreement left at the limit",
               max(points.unresolved for points in apart), 0.0)
+    if hasattr(run, "negative_heat"):
+        largest = max(run._largest.get("loss", 0.0), *(q.largest.get("loss", 0.0) for q in apart), 1e-300)
+        check("admitted dissipation, JMPS Eq. (8): the most negative heat of any source in an accepted update at any "
+              "point, over the largest heat of a point in a step",
+              max([run.negative_heat, *(q.negative_heat for q in apart)]) / largest, 1e-9)
     if run.preparation is not None:
         c = run.preparation["check"]
         worst = max(v for k, v in c["doublings"][-1].items() if k != "steps") if c else None
