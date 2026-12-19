@@ -65,7 +65,7 @@ def refinement(data, path):
             values = [1e3 * data[kind, a]["row"][q] for a in alongs]
             ax.plot(alongs, values, color=colour, linewidth=2, marker=marker, markersize=6,
                     markeredgecolor="white", markeredgewidth=1, label=label, zorder=3)
-            fits = [f for f in r.order(alongs, values) if f[1]] if len(alongs) >= 3 else []
+            fits = [f for f in r.order(alongs, values)[-1:] if f[1]]  # the three finest levels only
             if fits:
                 _, p, limit = fits[-1]
                 ax.axhline(limit, color=colour, linewidth=1, linestyle=(0, (4, 3)), zorder=2)
@@ -80,7 +80,7 @@ def refinement(data, path):
         ax.set_title(title, loc="left")
         grid(ax)
     axes[0].legend(loc="lower right")
-    fig.suptitle("Joint refinement of the 12 ms cycle; dashed: limit of the three finest levels", x=0.01,
+    fig.suptitle("Joint refinement of the 12 ms cycle, mesh and time step together", x=0.01,
                  ha="left", fontsize=10, fontweight="bold", color=TEXT)
     fig.tight_layout()
     fig.savefig(path)
@@ -126,7 +126,7 @@ def profiles(data, a, path):
     grid(ax)
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper right", ncol=2, bbox_to_anchor=(1.0, 1.0))
-    fig.suptitle(f"Fixed points at the end of the 12 ms record, {r.name(a)}", x=0.01, ha="left",
+    fig.suptitle(f"Fixed points after 12 ms, {r.name(a)}", x=0.01, ha="left",
                  fontsize=10, fontweight="bold", color=TEXT)
     fig.tight_layout()
     fig.savefig(path)
