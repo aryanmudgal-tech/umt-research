@@ -14,6 +14,8 @@ writes results_review10.txt beside this file, and fields and histories of the fi
 3. The microscopic yield stress: 50, 100, 150, 200, 220 and 240 MPa, each at up to five levels; when and
    where the microplastic increment first becomes nonzero; 100 and 220 MPa over three cycles, whether it
    persists.
+4. The attachment's thickness: the cycle with layers of 10, 20 and 40 mm, springs and meshed, at 16 x 8,
+   to tell the support's own effect from the error of the springs.
 
 Every finished run is kept in runs/ under the SHA-256 of umt_beam.py.
 """
@@ -50,6 +52,7 @@ NAMES = ["P1 (20, 9, 3) mm", "P2 (210, 4, 3) mm", *(f"top x = {1e3 * x:g} mm" fo
 YIELDS = {50: (4, 8, 16), 100: (4, 8, 16), 150: (4, 8, 16), 200: (4, 8, 16, 24, 32),
           220: (4, 8, 16, 24, 32), 240: (4, 8, 16)}  # sigma_y^mu, MPa: the levels run (155 MPa is B3)
 CYCLES = ((100, 8), (220, 8), (200, 16), (220, 16))  # three cycles: sigma_y^mu and the level
+THICK = (0.01, 0.02, 0.04)  # the layer's thickness in B8, m, at 16 x 8
 KEPT = {("springs", 32): "springs_finest", ("meshed", 32): "meshed_finest"}
 
 
@@ -73,8 +76,10 @@ def config(along, edit):
     c["output"]["probes"] = [list(p) for p in PROBES]
     if "yield" in edit:
         c["material"]["micro"]["yield_stress"] = edit["yield"] * 1e6
-    if edit.get("meshed"):  # elements through the layer, about the beam's along: 1, 1, 1, 2, 3, 4
-        c["supports"][0]["meshed"] = max(1, along // 8)
+    thick = edit.get("thickness", 0.02)
+    c["supports"][0]["thickness"] = thick
+    if edit.get("meshed"):  # elements through the layer, about the beam's along: 1, 1, 1, 2, 3, 4 for 20 mm
+        c["supports"][0]["meshed"] = max(1, round(along * thick * 1e3) // 160)
     return c
 
 
@@ -208,6 +213,9 @@ def main():
     for y, alongs in YIELDS.items():
         for a in alongs:
             jobs["yield", y, a] = (a, {"yield": y}, None)
+    for t in (0.01, 0.04):
+        jobs["thick", "springs", t] = (16, {"thickness": t}, None)
+        jobs["thick", "meshed", t] = (16, {"thickness": t, "meshed": True}, None)
     for y, a in CYCLES:
         jobs["cycles", y, a] = (a, {"yield": y, "record": 3 * RECORD}, None)
     statics = {("static", a, t, n): (a, t, n) for a in (4, 8, 16, 32) for t in (0.01, 0.02, 0.04) for n in (0, 4)}
@@ -281,8 +289,8 @@ def filled(rows):
 def report(out, r):
     out("The studies of version 6.4 on the attached beam (benchmarks/umt_beam/run_review10.py). SI units.")
     out(f"umt_beam.py {u.__version__}, SHA-256 {u.source_sha256()}")
-    for name, digest in u.MANUSCRIPTS.items():
-        out(f"compared with {name}, SHA-256 {digest}")
+    for paper, digest in u.MANUSCRIPTS.items():
+        out(f"compared with {paper}, SHA-256 {digest}")
 
     def meta(runs):
         out(f"   validity {[x['validity'] for x in runs]}, failed checks {[len(x['failed']) for x in runs]}, "
@@ -342,8 +350,29 @@ def report(out, r):
                 said.append(f"after the release at t = {1e3 * o['record']['time']:.3f} ms, at "
                             f"{[round(1e3 * v, 2) for v in o['record']['at']]} mm, in {o['record']['points']} Gauss points")
             out(f"   {name(a)}: first microplastic increment " + ("; ".join(said) if said else "never"))
-        for name in NAMES[2:6]:
-            out(f"   {name}: microplastic strain {[x['points'][name]['microplastic strain'] for x in runs]}")
+        for point in NAMES[2:6]:
+            out(f"   {point}: microplastic strain {[x['points'][point]['microplastic strain'] for x in runs]}")
+    # 4. the attachment's thickness
+    quantities = ["total loss", "microplastic loss", "vibration frequency", "largest von Mises stress",
+                  "largest Phi_k", "microplastic strain, max", "physical entropy"]
+    pick = {"P1 Phi_k": ("P1 (20, 9, 3) mm", "phi_k"), "top x = 1 mm Phi_k": ("top x = 1 mm", "phi_k"),
+            "top x = 20 mm Phi_k": ("top x = 20 mm", "phi_k")}
+
+    def row(x):
+        return {**{q: x["row"][q] for q in quantities}, **{k: x["points"][n][q] for k, (n, q) in pick.items()}}
+
+    cases = {(kind, t): r[kind, 16] if t == 0.02 else r["thick", kind, t] for t in THICK for kind in ("springs", "meshed")}
+    table(out, "B8 the attachment's thickness, 16 x 8, 640 steps: springs (S) and meshed (M)", list(row(cases["springs", 0.02])),
+          [row(cases[k]) for k in cases], [f"{'S' if kind == 'springs' else 'M'} {1e3 * t:g} mm" for (kind, t) in cases])
+    meta([r["thick", kind, t] for t in (0.01, 0.04) for kind in ("springs", "meshed")])
+    for t in THICK:
+        s_, m_ = row(cases["springs", t]), row(cases["meshed", t])
+        out(f"   {1e3 * t:g} mm, meshed against springs: " + ", ".join(
+            f"{k} {abs(m_[k] - s_[k]) / abs(s_[k]):.2%}" for k in s_ if s_[k]))
+    for kind in ("springs", "meshed"):
+        a, b = row(cases[kind, 0.02]), row(cases[kind, 0.04])
+        out(f"   {kind}, 20 -> 40 mm: " + ", ".join(f"{k} {(b[k] - a[k]) / abs(a[k]):+.2%}" for k in a if a[k]))
+
     out("\nB7 three cycles (36 ms, three times the steps of the level): each cycle")
     for y, a in CYCLES:
         out(f"  sigma_y^mu = {y} MPa, {name(a)} a 12 ms")
