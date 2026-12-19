@@ -3,53 +3,53 @@ umt_beam.py 6.4, SHA-256 d02baf4a1b0d7d1fa7c6e273830272e93271c11af2172eb73a7f6df
 compared with Paper175-New.pdf (JMPS manuscript, 17 December 2026), SHA-256 811f5210ffff522d80b9f083bbec45c287148a0e70128ed2d7f67b4ac26ab8d3
 compared with UMT_FE_Final_Specification.tex (4 December 2026), SHA-256 b869be1435ed7f38472d8a77f4a360def3172bd2c1d5f99699fbf3007a99b916
 
-B1 static, elastic: layer 10 mm, springs (S) and meshed in 4 elements (M), at levels 1 to 3
-                                     S L1           M L1           S L2           M L2           S L3           M L3  last change   ratio
-tip deflection             -5.2119406e-03 -5.2071842e-03 -5.2779397e-03 -5.2754638e-03 -5.2857085e-03 -5.2836169e-03      4.0e-04    4.90
-face deflection            -1.7614707e-07 -5.8948289e-06 -1.0771970e-08 -5.7939828e-06  3.4025202e-08 -5.7223678e-06      1.0e+00    1.01
-face rotation              -1.2082153e-03 -1.1607204e-03 -1.2084624e-03 -1.1710993e-03 -1.2105237e-03 -1.1737634e-03      3.1e-02    1.07
-reaction Fy                 1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03      6.7e-10   10.07
-largest von Mises           1.7533384e+08  1.7733333e+08  2.0952655e+08  2.1290566e+08  2.2259522e+08  2.2768158e+08      2.2e-02    1.91
-stress_xx at top x = 1 mm   2.0322738e+08  2.0097219e+08  2.2892195e+08  2.2696443e+08  2.3656693e+08  2.3491888e+08      7.0e-03    5.83
-stress_xx at top x = 5 mm   2.0085322e+08  1.9900169e+08  2.2481344e+08  2.2373718e+08  2.3074580e+08  2.3077557e+08      1.3e-04  235.45
-stress_xx at top x = 10 mm  1.9802126e+08  1.9663471e+08  2.2001216e+08  2.1982997e+08  2.2468165e+08  2.2584175e+08      5.1e-03    4.18
-stress_xx at top x = 20 mm  1.9280976e+08  1.9222121e+08  2.1152407e+08  2.1243843e+08  2.1659421e+08  2.1679186e+08      9.1e-04   21.03
-stored                      1.6938398e+00  1.6939345e+00  1.7279702e+00  1.7292505e+00  1.7320145e+00  1.7335045e+00      8.6e-04    1.85
-stored in the support       1.9427988e-01  1.8849123e-01  1.9463478e-01  1.9085350e-01  1.9438389e-01  1.9143274e-01      1.5e-02    1.20
-largest von Mises in the layer  0.0000000e+00  2.1148505e+08  0.0000000e+00  2.2981277e+08  0.0000000e+00  2.3500569e+08      1.0e+00    0.98
-energy defect / work        6.6680113e-10  4.8284718e-10  2.8708973e-09  2.9291333e-09  1.3934202e-08  1.3197368e-08      5.6e-02   14.94
+B1 static, elastic: layer 10 mm, springs (S) and meshed in 4 elements (M), n elements along
+                                    S n=4          M n=4          S n=8          M n=8         S n=16         M n=16         S n=32         M n=32  last change   ratio
+tip deflection             -5.2119406e-03 -5.2071842e-03 -5.2779397e-03 -5.2754638e-03 -5.2857085e-03 -5.2836169e-03 -5.2867715e-03 -5.2846332e-03      4.0e-04    1.48
+face deflection            -1.7614707e-07 -5.8948289e-06 -1.0771970e-08 -5.7939828e-06  3.4025202e-08 -5.7223678e-06  2.7287415e-08 -5.6995451e-06      1.0e+00    1.00
+face rotation              -1.2082153e-03 -1.1607204e-03 -1.2084624e-03 -1.1710993e-03 -1.2105237e-03 -1.1737634e-03 -1.2161463e-03 -1.1762711e-03      3.4e-02    1.06
+reaction Fy                 1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000001e+03  1.6000001e+03      1.8e-09   37.46
+largest von Mises           1.7533384e+08  1.7733333e+08  2.0952655e+08  2.1290566e+08  2.2259522e+08  2.2768158e+08  2.2710579e+08  2.3393456e+08      2.9e-02    0.08
+stress_xx at top x = 1 mm   2.0322738e+08  2.0097219e+08  2.2892195e+08  2.2696443e+08  2.3656693e+08  2.3491888e+08  2.3738452e+08  2.3710815e+08      1.2e-03    8.92
+stress_xx at top x = 5 mm   2.0085322e+08  1.9900169e+08  2.2481344e+08  2.2373718e+08  2.3074580e+08  2.3077557e+08  2.3086832e+08  2.3263326e+08      7.6e-03    0.05
+stress_xx at top x = 10 mm  1.9802126e+08  1.9663471e+08  2.2001216e+08  2.1982997e+08  2.2468165e+08  2.2584175e+08  2.2685488e+08  2.2775122e+08      3.9e-03    1.13
+stress_xx at top x = 20 mm  1.9280976e+08  1.9222121e+08  2.1152407e+08  2.1243843e+08  2.1659421e+08  2.1679186e+08  2.1472970e+08  2.1444372e+08      1.3e-03    7.21
+stored                      1.6938398e+00  1.6939345e+00  1.7279702e+00  1.7292505e+00  1.7320145e+00  1.7335045e+00  1.7325208e+00  1.7339957e+00      8.5e-04    0.67
+stored in the support       1.9427988e-01  1.8849123e-01  1.9463478e-01  1.9085350e-01  1.9438389e-01  1.9143274e-01  1.9410890e-01  1.9150766e-01      1.4e-02    1.03
+largest von Mises in the layer  0.0000000e+00  2.1148505e+08  0.0000000e+00  2.2981277e+08  0.0000000e+00  2.3500569e+08  0.0000000e+00  2.4746507e+08      1.0e+00    0.95
+energy defect / work        6.6680113e-10  4.8284718e-10  2.8708973e-09  2.9291333e-09  1.3934202e-08  1.3197368e-08  1.1412996e-07  1.1210363e-07      1.8e-02   49.81
 
-B1 static, elastic: layer 20 mm, springs (S) and meshed in 4 elements (M), at levels 1 to 3
-                                     S L1           M L1           S L2           M L2           S L3           M L3  last change   ratio
-tip deflection             -5.6950838e-03 -5.7386902e-03 -5.7614593e-03 -5.8077341e-03 -5.7689552e-03 -5.8161958e-03      8.1e-03    0.82
-face deflection            -6.7197948e-07 -2.4989293e-05 -4.8306714e-07 -2.4926830e-05 -4.1172140e-07 -2.4872381e-05      9.8e-01    1.00
-face rotation              -2.4079707e-03 -2.4351335e-03 -2.4072623e-03 -2.4459481e-03 -2.4066108e-03 -2.4468984e-03      1.6e-02    0.98
-reaction Fy                 1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03      9.0e-10    8.86
-largest von Mises           1.7595121e+08  1.7773381e+08  2.1089216e+08  2.1356611e+08  2.2475899e+08  2.2855117e+08      1.7e-02    2.95
-stress_xx at top x = 1 mm   2.0245405e+08  2.0040156e+08  2.2778619e+08  2.2624230e+08  2.3538615e+08  2.3404822e+08      5.7e-03    6.83
-stress_xx at top x = 5 mm   2.0020568e+08  1.9850539e+08  2.2406479e+08  2.2318155e+08  2.3035458e+08  2.3019800e+08      6.8e-04   45.81
-stress_xx at top x = 10 mm  1.9751907e+08  1.9622486e+08  2.1966319e+08  2.1944801e+08  2.2484417e+08  2.2545282e+08      2.7e-03    8.87
-stress_xx at top x = 20 mm  1.9255871e+08  1.9196267e+08  2.1169383e+08  2.1228895e+08  2.1642016e+08  2.1618772e+08      1.1e-03   17.77
-stored                      1.8872184e+00  1.9141348e+00  1.9215652e+00  1.9498182e+00  1.9255148e+00  1.9542212e+00      1.5e-02    0.85
-stored in the support       3.8582657e-01  4.0752201e-01  3.8608606e-01  4.1053035e-01  3.8602997e-01  4.1155909e-01      6.2e-02    0.96
-largest von Mises in the layer  0.0000000e+00  2.2844628e+08  0.0000000e+00  2.4152500e+08  0.0000000e+00  2.4376789e+08      1.0e+00    0.99
-energy defect / work        6.1754305e-10  1.0445720e-09  4.6092019e-09  2.6617933e-09  1.5812927e-08  1.4286783e-08      1.1e-01    8.62
+B1 static, elastic: layer 20 mm, springs (S) and meshed in 4 elements (M), n elements along
+                                    S n=4          M n=4          S n=8          M n=8         S n=16         M n=16         S n=32         M n=32  last change   ratio
+tip deflection             -5.6950838e-03 -5.7386902e-03 -5.7614593e-03 -5.8077341e-03 -5.7689552e-03 -5.8161958e-03 -5.7697074e-03 -5.8172162e-03      8.2e-03    0.98
+face deflection            -6.7197948e-07 -2.4989293e-05 -4.8306714e-07 -2.4926830e-05 -4.1172140e-07 -2.4872381e-05 -3.9766452e-07 -2.4846255e-05      9.8e-01    1.00
+face rotation              -2.4079707e-03 -2.4351335e-03 -2.4072623e-03 -2.4459481e-03 -2.4066108e-03 -2.4468984e-03 -2.4103448e-03 -2.4471001e-03      1.5e-02    0.99
+reaction Fy                 1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000001e+03  1.6000001e+03      2.3e-09   32.19
+largest von Mises           1.7595121e+08  1.7773381e+08  2.1089216e+08  2.1356611e+08  2.2475899e+08  2.2855117e+08  2.2948517e+08  2.3481107e+08      2.3e-02    0.18
+stress_xx at top x = 1 mm   2.0245405e+08  2.0040156e+08  2.2778619e+08  2.2624230e+08  2.3538615e+08  2.3404822e+08  2.3659646e+08  2.3600573e+08      2.5e-03    4.31
+stress_xx at top x = 5 mm   2.0020568e+08  1.9850539e+08  2.2406479e+08  2.2318155e+08  2.3035458e+08  2.3019800e+08  2.3099867e+08  2.3172473e+08      3.1e-03    1.10
+stress_xx at top x = 10 mm  1.9751907e+08  1.9622486e+08  2.1966319e+08  2.1944801e+08  2.2484417e+08  2.2545282e+08  2.2664545e+08  2.2642776e+08      9.6e-04    5.48
+stress_xx at top x = 20 mm  1.9255871e+08  1.9196267e+08  2.1169383e+08  2.1228895e+08  2.1642016e+08  2.1618772e+08  2.1464417e+08  2.1452398e+08      5.6e-04   12.84
+stored                      1.8872184e+00  1.9141348e+00  1.9215652e+00  1.9498182e+00  1.9255148e+00  1.9542212e+00  1.9258966e+00  1.9547210e+00      1.5e-02    0.98
+stored in the support       3.8582657e-01  4.0752201e-01  3.8608606e-01  4.1053035e-01  3.8602997e-01  4.1155909e-01  3.8592448e-01  4.1182461e-01      6.3e-02    0.99
+largest von Mises in the layer  0.0000000e+00  2.2844628e+08  0.0000000e+00  2.4152500e+08  0.0000000e+00  2.4376789e+08  0.0000000e+00  2.4757051e+08      1.0e+00    0.98
+energy defect / work        6.1754305e-10  1.0445720e-09  4.6092019e-09  2.6617933e-09  1.5812927e-08  1.4286783e-08  1.2430764e-07  1.1681750e-07      6.4e-02   14.69
 
-B1 static, elastic: layer 40 mm, springs (S) and meshed in 4 elements (M), at levels 1 to 3
-                                     S L1           M L1           S L2           M L2           S L3           M L3  last change   ratio
-tip deflection             -6.6575020e-03 -6.9149803e-03 -6.7241476e-03 -6.9856981e-03 -6.7315871e-03 -6.9944950e-03      3.8e-02    0.97
-face deflection            -1.6990890e-06 -1.0686480e-04 -1.4962194e-06 -1.0703962e-04 -1.4069209e-06 -1.0706266e-04      9.9e-01    1.00
-face rotation              -4.8078309e-03 -5.1691773e-03 -4.8065126e-03 -5.1846599e-03 -4.8037789e-03 -5.1862699e-03      7.4e-02    1.00
-reaction Fy                 1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03      1.1e-09    7.78
-largest von Mises           1.7627856e+08  1.7788994e+08  2.1165333e+08  2.1366940e+08  2.2603681e+08  2.2851242e+08      1.1e-02    5.00
-stress_xx at top x = 1 mm   2.0204503e+08  2.0024265e+08  2.2714609e+08  2.2612495e+08  2.3461248e+08  2.3393907e+08      2.9e-03   12.60
-stress_xx at top x = 5 mm   1.9986311e+08  1.9836876e+08  2.2363876e+08  2.2308907e+08  2.3005444e+08  2.3010866e+08      2.4e-04  128.47
-stress_xx at top x = 10 mm  1.9725330e+08  1.9611409e+08  2.1945844e+08  2.1938181e+08  2.2487886e+08  2.2537898e+08      2.2e-03   10.99
-stress_xx at top x = 20 mm  1.9242561e+08  1.9189702e+08  2.1177723e+08  2.1225922e+08  2.1626763e+08  2.1611408e+08      7.1e-04   26.11
-stored                      2.2725562e+00  2.4173811e+00  2.3070454e+00  2.4538483e+00  2.3109804e+00  2.4584184e+00      6.0e-02    0.97
-stored in the support       7.7017845e-01  9.1032709e-01  7.7033417e-01  9.1448851e-01  7.7033473e-01  9.1577696e-01      1.6e-01    0.99
-largest von Mises in the layer  0.0000000e+00  2.5471866e+08  0.0000000e+00  2.6652578e+08  0.0000000e+00  2.6925844e+08      1.0e+00    0.99
-energy defect / work        1.3540712e-09  5.5146431e-10  3.2518880e-09  4.3089664e-09  1.7385761e-08  1.8421728e-08      5.6e-02   12.62
+B1 static, elastic: layer 40 mm, springs (S) and meshed in 4 elements (M), n elements along
+                                    S n=4          M n=4          S n=8          M n=8         S n=16         M n=16         S n=32         M n=32  last change   ratio
+tip deflection             -6.6575020e-03 -6.9149803e-03 -6.7241476e-03 -6.9856981e-03 -6.7315871e-03 -6.9944950e-03 -6.7322290e-03 -6.9955046e-03      3.8e-02    1.00
+face deflection            -1.6990890e-06 -1.0686480e-04 -1.4962194e-06 -1.0703962e-04 -1.4069209e-06 -1.0706266e-04 -1.3774515e-06 -1.0705344e-04      9.9e-01    1.00
+face rotation              -4.8078309e-03 -5.1691773e-03 -4.8065126e-03 -5.1846599e-03 -4.8037789e-03 -5.1862699e-03 -4.8053879e-03 -5.1861294e-03      7.3e-02    1.00
+reaction Fy                 1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000000e+03  1.6000002e+03  1.6000002e+03      3.4e-09   26.80
+largest von Mises           1.7627856e+08  1.7788994e+08  2.1165333e+08  2.1366940e+08  2.2603681e+08  2.2851242e+08  2.3120000e+08  2.3459687e+08      1.4e-02    0.79
+stress_xx at top x = 1 mm   2.0204503e+08  2.0024265e+08  2.2714609e+08  2.2612495e+08  2.3461248e+08  2.3393907e+08  2.3589686e+08  2.3578957e+08      4.6e-04   18.25
+stress_xx at top x = 5 mm   1.9986311e+08  1.9836876e+08  2.2363876e+08  2.2308907e+08  2.3005444e+08  2.3010866e+08  2.3087590e+08  2.3153817e+08      2.9e-03    1.16
+stress_xx at top x = 10 mm  1.9725330e+08  1.9611409e+08  2.1945844e+08  2.1938181e+08  2.2487886e+08  2.2537898e+08  2.2629431e+08  2.2625108e+08      1.9e-04   21.17
+stress_xx at top x = 20 mm  1.9242561e+08  1.9189702e+08  2.1177723e+08  2.1225922e+08  2.1626763e+08  2.1611408e+08  2.1460016e+08  2.1454682e+08      2.5e-04   28.38
+stored                      2.2725562e+00  2.4173811e+00  2.3070454e+00  2.4538483e+00  2.3109804e+00  2.4584184e+00  2.3113179e+00  2.4589211e+00      6.0e-02    1.00
+stored in the support       7.7017845e-01  9.1032709e-01  7.7033417e-01  9.1448851e-01  7.7033473e-01  9.1577696e-01  7.7030059e-01  9.1606193e-01      1.6e-01    1.00
+largest von Mises in the layer  0.0000000e+00  2.5471866e+08  0.0000000e+00  2.6652578e+08  0.0000000e+00  2.6925844e+08  0.0000000e+00  2.6943852e+08      1.0e+00    1.00
+energy defect / work        1.3540712e-09  5.5146431e-10  3.2518880e-09  4.3089664e-09  1.7385761e-08  1.8421728e-08  1.5364946e-07  1.5255357e-07      7.2e-03  123.40
 
 B2 static, elastic, level 3 (16 x 8), 20 mm: springs, then the layer meshed in 1, 2, 4 and 8 elements
                                   springs            M 1            M 2            M 4            M 8  last change   ratio
@@ -68,84 +68,127 @@ largest von Mises in the layer  0.0000000e+00  2.4409787e+08  2.4594041e+08  2.4
 energy defect / work        1.5812927e-08  1.5960599e-08  1.3253848e-08  1.4286783e-08  1.5341217e-08      6.9e-02    0.98
 
 B3 the benchmark cycle (12 ms), springs: joint refinement
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-total loss                  9.2476797e-03  1.3871737e-02  1.5486546e-02      1.0e-01    2.86
-Snoek C loss                1.2270214e-06  1.2624719e-06  1.2660147e-06      2.8e-03   10.01
-Snoek N loss                5.0361065e-05  5.2033818e-05  5.2212173e-05      3.4e-03    9.38
-cyclic relaxation loss      3.7020373e-04  3.8250415e-04  3.8381444e-04      3.4e-03    9.39
-magnetic walls loss         5.6234708e-05  5.2139720e-05  5.3771801e-05      3.0e-02    2.51
-dislocation breakaway loss  1.6624766e-04  1.5294024e-04  1.5387896e-04      6.1e-03   14.18
-microplastic loss           8.6019516e-03  1.3228544e-02  1.4839004e-02      1.1e-01    2.87
-stiffness release loss      1.4539670e-06  2.3128170e-06  2.5979919e-06      1.1e-01    3.01
-Snoek C entropy             4.1175216e-09  4.2364830e-09  4.2483715e-09      2.8e-03   10.01
-Snoek N entropy             1.6899686e-07  1.7461013e-07  1.7520863e-07      3.4e-03    9.38
-cyclic relaxation entropy   1.2422944e-06  1.2835710e-06  1.2879679e-06      3.4e-03    9.39
-magnetic walls entropy      1.8870708e-07  1.7496550e-07  1.8044229e-07      3.0e-02    2.51
-dislocation breakaway entropy  5.5787807e-07  5.1322227e-07  5.1637236e-07      6.1e-03   14.18
-microplastic entropy        2.8865609e-05  4.4391088e-05  4.9795316e-05      1.1e-01    2.87
-stiffness release entropy   4.8790839e-09  7.7611308e-09  8.7180935e-09      1.1e-01    3.01
-physical entropy            4.2238725e-05  6.1623718e-05  6.8126417e-05      9.5e-02    2.98
-int rho0 s_c dV             4.2231985e-05  6.1612968e-05  6.8114442e-05      9.5e-02    2.98
-int rho0 s_k dV             3.8579350e-05  5.7937273e-05  6.4421298e-05      1.0e-01    2.99
-vibration frequency         9.3485553e+01  9.3771289e+01  9.3815182e+01      4.7e-04    6.51
-largest von Mises stress    1.7556638e+08  2.0985275e+08  2.2367106e+08      6.2e-02    2.48
-  over macroscopic yield    7.0226554e-01  8.3941100e-01  8.9468422e-01      6.2e-02    2.48
-largest Phi_c               6.7934095e-06  1.9537354e-05  2.4463324e-05      2.0e-01    2.59
-largest Phi_k               6.6676346e-06  1.9359650e-05  2.4262074e-05      2.0e-01    2.59
-mean Phi_c                  2.2730806e-07  3.3162227e-07  3.6661542e-07      9.5e-02    2.98
-mean Phi_k                  2.0764821e-07  3.1183832e-07  3.4673756e-07      1.0e-01    2.99
-microplastic strain, max    1.1257150e-05  3.3639453e-05  4.2185194e-05      2.0e-01    2.62
-active volume fraction      5.0154321e-02  4.9961420e-02  4.1859568e-02      1.9e-01    0.02
-stored in the support       1.4867686e-01  2.0445666e-01  2.0641507e-01      9.5e-03   28.48
-   validity ['WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0], largest substeps [16, 16, 16], disagreement left [0.0, 0.0, 0.0], seconds [621, 511, 1364]
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+total loss                  9.2476797e-03  1.3871737e-02  1.5307919e-02  1.5486546e-02  1.5546052e-02  1.5588070e-02      2.7e-03    1.42
+Snoek C loss                1.2270214e-06  1.2624719e-06  1.2653966e-06  1.2660147e-06  1.2663837e-06  1.2664982e-06      9.0e-05    3.22
+Snoek N loss                5.0361065e-05  5.2033818e-05  5.2182214e-05  5.2212173e-05  5.2228782e-05  5.2234326e-05      1.1e-04    3.00
+cyclic relaxation loss      3.7020373e-04  3.8250415e-04  3.8359435e-04  3.8381444e-04  3.8393658e-04  3.8397734e-04      1.1e-04    3.00
+magnetic walls loss         5.6234708e-05  5.2139720e-05  5.3162769e-05  5.3771801e-05  5.4586717e-05  5.4978483e-05      7.1e-03    2.08
+dislocation breakaway loss  1.6624766e-04  1.5294024e-04  1.5341993e-04  1.5387896e-04  1.5432389e-04  1.5518673e-04      5.6e-03    0.52
+microplastic loss           8.6019516e-03  1.3228544e-02  1.4661728e-02  1.4839004e-02  1.4897101e-02  1.4937810e-02      2.7e-03    1.43
+stiffness release loss      1.4539670e-06  2.3128170e-06  2.5664812e-06  2.5979919e-06  2.6088440e-06  2.6164988e-06      2.9e-03    1.42
+Snoek C entropy             4.1175216e-09  4.2364830e-09  4.2462974e-09  4.2483715e-09  4.2496097e-09  4.2499940e-09      9.0e-05    3.22
+Snoek N entropy             1.6899686e-07  1.7461013e-07  1.7510810e-07  1.7520863e-07  1.7526437e-07  1.7528297e-07      1.1e-04    3.00
+cyclic relaxation entropy   1.2422944e-06  1.2835710e-06  1.2872294e-06  1.2879679e-06  1.2883778e-06  1.2885146e-06      1.1e-04    3.00
+magnetic walls entropy      1.8870708e-07  1.7496550e-07  1.7839856e-07  1.8044229e-07  1.8317690e-07  1.8449155e-07      7.1e-03    2.08
+dislocation breakaway entropy  5.5787807e-07  5.1322227e-07  5.1483197e-07  5.1637236e-07  5.1786539e-07  5.2076083e-07      5.6e-03    0.52
+microplastic entropy        2.8865609e-05  4.4391088e-05  4.9200429e-05  4.9795316e-05  4.9990272e-05  5.0126879e-05      2.7e-03    1.43
+stiffness release entropy   4.8790839e-09  7.7611308e-09  8.6123531e-09  8.7180935e-09  8.7545100e-09  8.7801974e-09      2.9e-03    1.42
+physical entropy            4.2238725e-05  6.1623718e-05  6.7226697e-05  6.8126417e-05  6.8321716e-05  6.8475863e-05      2.3e-03    1.27
+int rho0 s_c dV             4.2231985e-05  6.1612968e-05  6.7214894e-05  6.8114442e-05  6.8309699e-05  6.8463817e-05      2.3e-03    1.27
+int rho0 s_k dV             3.8579350e-05  5.7937273e-05  6.3526857e-05  6.4421298e-05  6.4611444e-05  6.4761057e-05      2.3e-03    1.27
+vibration frequency         9.3485553e+01  9.3771289e+01  9.3819238e+01  9.3815182e+01  9.3818376e+01  9.3815756e+01      2.8e-05    1.22
+largest von Mises stress    1.7556638e+08  2.0985275e+08  2.1954552e+08  2.2367106e+08  2.2718196e+08  2.2856246e+08      6.0e-03    2.54
+  over macroscopic yield    7.0226554e-01  8.3941100e-01  8.7818208e-01  8.9468422e-01  9.0872784e-01  9.1424984e-01      6.0e-03    2.54
+largest Phi_c               6.7934095e-06  1.9537354e-05  2.3006457e-05  2.4463324e-05  2.5818176e-05  2.6377697e-05      2.1e-02    2.42
+largest Phi_k               6.6676346e-06  1.9359650e-05  2.2812387e-05  2.4262074e-05  2.5610712e-05  2.6167782e-05      2.1e-02    2.42
+mean Phi_c                  2.2730806e-07  3.3162227e-07  3.6177375e-07  3.6661542e-07  3.6766633e-07  3.6849584e-07      2.3e-03    1.27
+mean Phi_k                  2.0764821e-07  3.1183832e-07  3.4192338e-07  3.4673756e-07  3.4776097e-07  3.4856623e-07      2.3e-03    1.27
+microplastic strain, max    1.1257150e-05  3.3639453e-05  3.9664971e-05  4.2185194e-05  4.4586548e-05  4.5590564e-05      2.2e-02    2.39
+active volume fraction      5.0154321e-02  4.9961420e-02  4.4410151e-02  4.1859568e-02  4.1071292e-02  4.1917170e-02      2.0e-02    0.93
+stored in the support       1.4867686e-01  2.0445666e-01  2.0787809e-01  2.0641507e-01  2.0465916e-01  2.0374863e-01      4.5e-03    1.93
+   validity ['WITHIN', 'WITHIN', 'WITHIN', 'WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0, 0, 0, 0], largest substeps [16, 16, 16, 16, 16, 16], disagreement left [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], seconds [621, 511, 224, 1364, 922, 2113]
+   observed order and limit, from each three successive levels:
+   total loss, levels 4-8-12: order 1.12, limit 1.779962e-02, last level 14.00% from it
+   total loss, levels 8-12-16: order 4.81, limit 1.554635e-02, last level 0.38% from it
+   total loss, levels 12-16-24: order 4.34, limit 1.555842e-02, last level 0.08% from it
+   total loss, levels 16-24-32: no monotone trend
+   microplastic loss, levels 4-8-12: order 1.13, limit 1.713571e-02, last level 14.44% from it
+   microplastic loss, levels 8-12-16: order 4.82, limit 1.489802e-02, last level 0.40% from it
+   microplastic loss, levels 12-16-24: order 4.39, limit 1.490888e-02, last level 0.08% from it
+   microplastic loss, levels 16-24-32: no monotone trend
+   largest von Mises stress, levels 4-8-12: order 1.28, limit 2.337276e+08, last level 6.07% from it
+   largest von Mises stress, levels 8-12-16: order 1.45, limit 2.316159e+08, last level 3.43% from it
+   largest von Mises stress, levels 12-16-24: order 1.48, limit 2.314632e+08, last level 1.85% from it
+   largest von Mises stress, levels 16-24-32: order 1.68, limit 2.307912e+08, last level 0.97% from it
+   largest Phi_k, levels 4-8-12: order 1.35, limit 2.754843e-05, last level 17.19% from it
+   largest Phi_k, levels 8-12-16: order 1.49, limit 2.696631e-05, last level 10.03% from it
+   largest Phi_k, levels 12-16-24: order 1.21, limit 2.773336e-05, last level 7.65% from it
+   largest Phi_k, levels 16-24-32: order 1.54, limit 2.716889e-05, last level 3.68% from it
+   microplastic strain, max, levels 4-8-12: order 1.37, limit 4.778968e-05, last level 17.00% from it
+   microplastic strain, max, levels 8-12-16: order 1.50, limit 4.684502e-05, last level 9.95% from it
+   microplastic strain, max, levels 12-16-24: order 1.14, limit 4.866253e-05, last level 8.38% from it
+   microplastic strain, max, levels 16-24-32: order 1.50, limit 4.744539e-05, last level 3.91% from it
 
 B3 ledger, springs
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-sum of the heats - loss, over the loss  1.8758473e-16  0.0000000e+00 -1.1201487e-16      1.0e+00    1.67
-identity: Phi_c and Phi_k   2.6645353e-15  3.8857806e-15  8.8817842e-15      5.6e-01    0.24
-work defect of Eq. (64), over the loss  1.9679048e-03  7.8101547e-04  3.1523140e-04      1.5e+00    2.55
-mechanical imbalance, largest, over the loss  1.8774692e-03  4.8196172e-04  1.3261993e-04      2.6e+00    3.99
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+sum of the heats - loss, over the loss  1.8758473e-16  0.0000000e+00  0.0000000e+00 -1.1201487e-16 -2.2317222e-16 -2.2257066e-16      2.7e-03  184.78
+identity: Phi_c and Phi_k   2.6645353e-15  3.8857806e-15  9.7699626e-15  8.8817842e-15  1.5654145e-14  2.0206059e-14      2.3e-01    1.49
+work defect of Eq. (64), over the loss  1.9679048e-03  7.8101547e-04  4.7734450e-04  3.1523140e-04  1.7605537e-04  1.0368662e-04      7.0e-01    1.92
+mechanical imbalance, largest, over the loss  1.8774692e-03  4.8196172e-04  2.4296990e-04  1.3261993e-04  7.1539222e-05  4.3301212e-05      6.5e-01    2.16
 
 B3 the benchmark cycle (12 ms), meshed: joint refinement
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-total loss                  1.0897885e-02  1.4194045e-02  1.5736987e-02      9.8e-02    2.14
-Snoek C loss                1.2436862e-06  1.2746335e-06  1.2801756e-06      4.3e-03    5.58
-Snoek N loss                5.1005245e-05  5.2422951e-05  5.2693324e-05      5.1e-03    5.24
-cyclic relaxation loss      3.7494520e-04  3.8537972e-04  3.8737213e-04      5.1e-03    5.24
-magnetic walls loss         5.6436831e-05  5.0664761e-05  5.1426364e-05      1.5e-02    7.58
-dislocation breakaway loss  1.7009602e-04  1.5142168e-04  1.5040547e-04      6.8e-03   18.38
-microplastic loss           1.0242440e-02  1.3550509e-02  1.5091158e-02      1.0e-01    2.15
-stiffness release loss      1.7171635e-06  2.3719006e-06  2.6512916e-06      1.1e-01    2.34
-Snoek C entropy             4.1734435e-09  4.2772937e-09  4.2958914e-09      4.3e-03    5.58
-Snoek N entropy             1.7115854e-07  1.7591594e-07  1.7682324e-07      5.1e-03    5.24
-cyclic relaxation entropy   1.2582054e-06  1.2932205e-06  1.2999065e-06      5.1e-03    5.24
-magnetic walls entropy      1.8938534e-07  1.7001598e-07  1.7257169e-07      1.5e-02    7.58
-dislocation breakaway entropy  5.7079202e-07  5.0812645e-07  5.0471633e-07      6.8e-03   18.38
-microplastic entropy        3.4370606e-05  4.5471508e-05  5.0641470e-05      1.0e-01    2.15
-stiffness release entropy   5.7622935e-09  7.9593979e-09  8.8969518e-09      1.1e-01    2.34
-physical entropy            4.9088943e-05  6.3210328e-05  6.9268991e-05      8.7e-02    2.33
-int rho0 s_c dV             4.9081078e-05  6.3199265e-05  6.9256762e-05      8.7e-02    2.33
-int rho0 s_k dV             4.5382192e-05  5.9517514e-05  6.5564549e-05      9.2e-02    2.34
-vibration frequency         9.3553346e+01  9.4019043e+01  9.3920749e+01      1.0e-03    4.74
-largest von Mises stress    1.7846769e+08  2.1247028e+08  2.2716025e+08      6.5e-02    2.31
-  over macroscopic yield    7.1387077e-01  8.4988111e-01  9.0864102e-01      6.5e-02    2.31
-largest Phi_c               7.8931494e-06  2.0274293e-05  2.5568509e-05      2.1e-01    2.34
-largest Phi_k               7.7631787e-06  2.0091736e-05  2.5360252e-05      2.1e-01    2.34
-mean Phi_c                  2.6417229e-07  3.4016019e-07  3.7276373e-07      8.7e-02    2.33
-mean Phi_k                  2.4426351e-07  3.2034366e-07  3.5289089e-07      9.2e-02    2.34
-microplastic strain, max    1.3202214e-05  3.4821302e-05  4.4039213e-05      2.1e-01    2.35
-active volume fraction      5.0154321e-02  4.2245370e-02  4.1859568e-02      9.2e-03   20.50
-stored in the support       1.6093673e-01  2.3062028e-01  2.3566761e-01      2.1e-02   13.81
-largest stress in the layer  2.1757092e+08  2.3849759e+08  2.4594848e+08      3.0e-02    2.81
-   validity ['WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0], largest substeps [16, 16, 16], disagreement left [0.0, 0.0, 0.0], seconds [505, 505, 1401]
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+total loss                  1.0897885e-02  1.4194045e-02  1.5390431e-02  1.5736987e-02  1.5749269e-02  1.5723475e-02      1.6e-03    0.48
+Snoek C loss                1.2436862e-06  1.2746335e-06  1.2768125e-06  1.2801756e-06  1.2807986e-06  1.2809687e-06      1.3e-04    3.66
+Snoek N loss                5.1005245e-05  5.2422951e-05  5.2526991e-05  5.2693324e-05  5.2723644e-05  5.2732458e-05      1.7e-04    3.44
+cyclic relaxation loss      3.7494520e-04  3.8537972e-04  3.8614550e-04  3.8737213e-04  3.8759616e-04  3.8766137e-04      1.7e-04    3.44
+magnetic walls loss         5.6436831e-05  5.0664761e-05  5.0965233e-05  5.1426364e-05  5.2029988e-05  5.2144233e-05      2.2e-03    5.28
+dislocation breakaway loss  1.7009602e-04  1.5142168e-04  1.5068395e-04  1.5040547e-04  1.5168166e-04  1.5171147e-04      2.0e-04   42.82
+microplastic loss           1.0242440e-02  1.3550509e-02  1.4746241e-02  1.5091158e-02  1.5101302e-02  1.5075295e-02      1.7e-03    0.39
+stiffness release loss      1.7171635e-06  2.3719006e-06  2.5917077e-06  2.6512916e-06  2.6546327e-06  2.6498551e-06      1.8e-03    0.70
+Snoek C entropy             4.1734435e-09  4.2772937e-09  4.2846058e-09  4.2958914e-09  4.2979819e-09  4.2985527e-09      1.3e-04    3.66
+Snoek N entropy             1.7115854e-07  1.7591594e-07  1.7626507e-07  1.7682324e-07  1.7692498e-07  1.7695456e-07      1.7e-04    3.44
+cyclic relaxation entropy   1.2582054e-06  1.2932205e-06  1.2957903e-06  1.2999065e-06  1.3006583e-06  1.3008771e-06      1.7e-04    3.44
+magnetic walls entropy      1.8938534e-07  1.7001598e-07  1.7102427e-07  1.7257169e-07  1.7459727e-07  1.7498065e-07      2.2e-03    5.28
+dislocation breakaway entropy  5.7079202e-07  5.0812645e-07  5.0565084e-07  5.0471633e-07  5.0899886e-07  5.0909888e-07      2.0e-04   42.82
+microplastic entropy        3.4370606e-05  4.5471508e-05  4.9484030e-05  5.0641470e-05  5.0675509e-05  5.0588237e-05      1.7e-03    0.39
+stiffness release entropy   5.7622935e-09  7.9593979e-09  8.6970059e-09  8.8969518e-09  8.9081635e-09  8.8921311e-09      1.8e-03    0.70
+physical entropy            4.9088943e-05  6.3210328e-05  6.7742066e-05  6.9268991e-05  6.9320070e-05  6.9241872e-05      1.1e-03    0.65
+int rho0 s_c dV             4.9081078e-05  6.3199265e-05  6.7730111e-05  6.9256762e-05  6.9307822e-05  6.9229637e-05      1.1e-03    0.65
+int rho0 s_k dV             4.5382192e-05  5.9517514e-05  6.4045460e-05  6.5564549e-05  6.5608213e-05  6.5529284e-05      1.2e-03    0.55
+vibration frequency         9.3553346e+01  9.4019043e+01  9.4035597e+01  9.3920749e+01  9.3903985e+01  9.3890583e+01      1.4e-04    1.25
+largest von Mises stress    1.7846769e+08  2.1247028e+08  2.2207026e+08  2.2716025e+08  2.3134318e+08  2.3328119e+08      8.3e-03    2.16
+  over macroscopic yield    7.1387077e-01  8.4988111e-01  8.8828103e-01  9.0864102e-01  9.2537272e-01  9.3312475e-01      8.3e-03    2.16
+largest Phi_c               7.8931494e-06  2.0274293e-05  2.3719013e-05  2.5568509e-05  2.7129062e-05  2.7802942e-05      2.4e-02    2.32
+largest Phi_k               7.7631787e-06  2.0091736e-05  2.3519944e-05  2.5360252e-05  2.6913116e-05  2.7583371e-05      2.4e-02    2.32
+mean Phi_c                  2.6417229e-07  3.4016019e-07  3.6454677e-07  3.7276373e-07  3.7303853e-07  3.7261771e-07      1.1e-03    0.65
+mean Phi_k                  2.4426351e-07  3.2034366e-07  3.4471463e-07  3.5289089e-07  3.5312589e-07  3.5270106e-07      1.2e-03    0.55
+microplastic strain, max    1.3202214e-05  3.4821302e-05  4.0811597e-05  4.4039213e-05  4.6779156e-05  4.7937815e-05      2.4e-02    2.36
+active volume fraction      5.0154321e-02  4.2245370e-02  4.4410151e-02  4.1859568e-02  4.0273491e-02  4.2185089e-02      4.5e-02    0.83
+stored in the support       1.6093673e-01  2.3062028e-01  2.2958743e-01  2.3566761e-01  2.3527164e-01  2.3455927e-01      3.0e-03    0.56
+largest stress in the layer  2.1757092e+08  2.3849759e+08  2.4295853e+08  2.4594848e+08  2.4594704e+08  2.4756096e+08      6.5e-03    0.00
+   validity ['WITHIN', 'WITHIN', 'WITHIN', 'WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0, 0, 0, 0], largest substeps [16, 16, 16, 16, 16, 16], disagreement left [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], seconds [505, 505, 157, 1401, 999, 2263]
+   observed order and limit, from each three successive levels:
+   total loss, levels 4-8-12: order 0.85, limit 1.829183e-02, last level 15.86% from it
+   total loss, levels 8-12-16: order 2.52, limit 1.606193e-02, last level 2.02% from it
+   total loss, levels 12-16-24: no monotone trend
+   total loss, levels 16-24-32: no monotone trend
+   microplastic loss, levels 4-8-12: order 0.86, limit 1.761704e-02, last level 16.30% from it
+   microplastic loss, levels 8-12-16: order 2.53, limit 1.541249e-02, last level 2.08% from it
+   microplastic loss, levels 12-16-24: no monotone trend
+   microplastic loss, levels 16-24-32: no monotone trend
+   largest von Mises stress, levels 4-8-12: order 1.29, limit 2.360851e+08, last level 5.94% from it
+   largest von Mises stress, levels 8-12-16: order 0.83, limit 2.459389e+08, last level 7.64% from it
+   largest von Mises stress, levels 12-16-24: order 1.58, limit 2.359992e+08, last level 1.97% from it
+   largest von Mises stress, levels 16-24-32: order 1.22, limit 2.379121e+08, last level 1.95% from it
+   largest Phi_k, levels 4-8-12: order 1.31, limit 2.839717e-05, last level 17.18% from it
+   largest Phi_k, levels 8-12-16: order 0.80, limit 3.248602e-05, last level 21.93% from it
+   largest Phi_k, levels 12-16-24: order 1.50, limit 2.876436e-05, last level 6.44% from it
+   largest Phi_k, levels 16-24-32: order 1.41, limit 2.891798e-05, last level 4.62% from it
+   microplastic strain, max, levels 4-8-12: order 1.32, limit 4.928306e-05, last level 17.19% from it
+   microplastic strain, max, levels 8-12-16: order 0.79, limit 5.672368e-05, last level 22.36% from it
+   microplastic strain, max, levels 12-16-24: order 1.48, limit 5.009821e-05, last level 6.63% from it
+   microplastic strain, max, levels 16-24-32: order 1.47, limit 5.013537e-05, last level 4.38% from it
 
 B3 ledger, meshed
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-identity: Phi_c and Phi_k   2.2204460e-15  3.9968029e-15  1.0658141e-14      6.2e-01    0.27
-work defect of Eq. (64), over the loss  1.6539825e-03  6.9735016e-04  2.7280182e-04      1.6e+00    2.25
-mechanical imbalance, largest, over the loss  1.2323598e-03  5.9866598e-04  1.5761510e-04      2.8e+00    1.44
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+sum of the heats - loss, over the loss  0.0000000e+00  0.0000000e+00  0.0000000e+00  0.0000000e+00  2.2029258e-16  0.0000000e+00
+identity: Phi_c and Phi_k   2.2204460e-15  3.9968029e-15  7.7715612e-15  1.0658141e-14  1.4876989e-14  1.5432100e-14      3.6e-02    7.60
+work defect of Eq. (64), over the loss  1.6539825e-03  6.9735016e-04  4.2162583e-04  2.7280182e-04  1.3724883e-04  8.2908015e-05      6.6e-01    2.49
+mechanical imbalance, largest, over the loss  1.2323598e-03  5.9866598e-04  2.8886398e-04  1.5761510e-04  7.4348095e-05  4.3758390e-05      7.0e-01    2.72
 
-B4 the meshed layer against the springs at level 3 (16 x 8, 640 steps): relative difference
+B4 the meshed layer against the springs at 16x8, 640 st: relative difference
   total loss                                 1.62e-02
   Snoek C loss                               1.12e-02
   Snoek N loss                               9.22e-03
@@ -175,297 +218,455 @@ B4 the meshed layer against the springs at level 3 (16 x 8, 640 steps): relative
   active volume fraction                     0.00e+00
   stored in the support                      1.42e-01
 
+B4 the meshed layer against the springs at 32x16, 1280 st: relative difference
+  total loss                                 8.69e-03
+  Snoek C loss                               1.14e-02
+  Snoek N loss                               9.54e-03
+  cyclic relaxation loss                     9.59e-03
+  magnetic walls loss                        5.16e-02
+  dislocation breakaway loss                 2.24e-02
+  microplastic loss                          9.20e-03
+  stiffness release loss                     1.27e-02
+  Snoek C entropy                            1.14e-02
+  Snoek N entropy                            9.54e-03
+  cyclic relaxation entropy                  9.59e-03
+  magnetic walls entropy                     5.16e-02
+  dislocation breakaway entropy              2.24e-02
+  microplastic entropy                       9.20e-03
+  stiffness release entropy                  1.27e-02
+  physical entropy                           1.12e-02
+  int rho0 s_c dV                            1.12e-02
+  int rho0 s_k dV                            1.19e-02
+  vibration frequency                        7.98e-04
+  largest von Mises stress                   2.06e-02
+    over macroscopic yield                   2.06e-02
+  largest Phi_c                              5.40e-02
+  largest Phi_k                              5.41e-02
+  mean Phi_c                                 1.12e-02
+  mean Phi_k                                 1.19e-02
+  microplastic strain, max                   5.15e-02
+  active volume fraction                     6.39e-03
+  stored in the support                      1.51e-01
+
 B5 springs: microplastic strain at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            1.1402135e-05  2.2290123e-05  2.4534225e-05      9.1e-02    4.85
-top x = 1 mm                2.6566652e-05  4.1914392e-05  4.5477416e-05      7.8e-02    4.31
-top x = 5 mm                2.5724519e-05  4.0515474e-05  4.4167349e-05      8.3e-02    4.05
-top x = 10 mm               2.4735259e-05  3.8703642e-05  4.2253237e-05      8.4e-02    3.94
-top x = 20 mm               2.2880825e-05  3.4823049e-05  3.7478418e-05      7.1e-02    4.50
-top x = 40 mm               1.8951532e-05  2.5893322e-05  2.3671106e-05      9.4e-02    3.12
-top x = 80 mm               8.9140735e-06  3.3398237e-06  2.3151618e-06      4.4e-01    5.44
-x = 20 mm, y = 8 mm         1.9649004e-07  8.3891222e-06  1.0275350e-05      1.8e-01    4.34
-x = 20 mm, y = -9.9 mm      2.2880825e-05  3.4823049e-05  3.7478418e-05      7.1e-02    4.50
-corner x = 1 mm             2.6552343e-05  4.1843044e-05  4.4894062e-05      6.8e-02    5.01
-corner x = 20 mm            2.2818196e-05  3.4691316e-05  3.6851618e-05      5.9e-02    5.50
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            1.1402135e-05  2.2290123e-05  2.3971976e-05  2.4534225e-05  2.3620064e-05  2.3895472e-05      1.2e-02    3.32
+top x = 1 mm                2.6566652e-05  4.1914392e-05  4.4723388e-05  4.5477416e-05  4.6094688e-05  4.6250489e-05      3.4e-03    3.96
+top x = 5 mm                2.5724519e-05  4.0515474e-05  4.3273214e-05  4.4167349e-05  4.5131511e-05  4.5580503e-05      9.9e-03    2.15
+top x = 10 mm               2.4735259e-05  3.8703642e-05  4.1289794e-05  4.2253237e-05  4.3312794e-05  4.3788933e-05      1.1e-02    2.23
+top x = 20 mm               2.2880825e-05  3.4823049e-05  3.6795091e-05  3.7478418e-05  3.6271781e-05  3.6687563e-05      1.1e-02    2.90
+top x = 40 mm               1.8951532e-05  2.5893322e-05  2.2385522e-05  2.3671106e-05  2.3291319e-05  2.3340870e-05      2.1e-03    7.66
+top x = 80 mm               8.9140735e-06  3.3398237e-06  2.3928264e-06  2.3151618e-06  2.9518581e-06  2.5537833e-06      1.6e-01    1.60
+x = 20 mm, y = 8 mm         1.9649004e-07  8.3891222e-06  9.7898452e-06  1.0275350e-05  9.4750066e-06  9.7266055e-06      2.6e-02    3.18
+x = 20 mm, y = -9.9 mm      2.2880825e-05  3.4823049e-05  3.6795091e-05  3.7478418e-05  3.6271781e-05  3.6687563e-05      1.1e-02    2.90
+corner x = 1 mm             2.6552343e-05  4.1843044e-05  4.4441961e-05  4.4894062e-05  4.4873013e-05  4.4606553e-05      6.0e-03    0.08
+corner x = 20 mm            2.2818196e-05  3.4691316e-05  3.6455183e-05  3.6851618e-05  3.6236629e-05  3.6509253e-05      7.5e-03    2.26
 
 B5 springs: phi_k at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            6.7164194e-06  1.2914478e-05  1.4188615e-05      9.0e-02    4.86
-top x = 1 mm                1.5327396e-05  2.4038681e-05  2.6129458e-05      8.0e-02    4.17
-top x = 5 mm                1.4836135e-05  2.3236844e-05  2.5367236e-05      8.4e-02    3.94
-top x = 10 mm               1.4258980e-05  2.2198818e-05  2.4255277e-05      8.5e-02    3.86
-top x = 20 mm               1.3175015e-05  1.9973077e-05  2.1480218e-05      7.0e-02    4.51
-top x = 40 mm               1.0887268e-05  1.4827462e-05  1.3503007e-05      9.8e-02    2.97
-top x = 80 mm               4.9696944e-06  1.4960039e-06  1.0370286e-06      4.4e-01    7.57
-x = 20 mm, y = 8 mm         2.3512866e-07  5.0848449e-06  6.1556747e-06      1.7e-01    4.53
-x = 20 mm, y = -9.9 mm      1.3175015e-05  1.9973077e-05  2.1480218e-05      7.0e-02    4.51
-corner x = 1 mm             1.5319954e-05  2.3998995e-05  2.5800581e-05      7.0e-02    4.82
-corner x = 20 mm            1.3139967e-05  1.9899427e-05  2.1127399e-05      5.8e-02    5.50
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            6.7164194e-06  1.2914478e-05  1.3877727e-05  1.4188615e-05  1.3653283e-05  1.3805390e-05      1.1e-02    3.52
+top x = 1 mm                1.5327396e-05  2.4038681e-05  2.5678168e-05  2.6129458e-05  2.6466062e-05  2.6541622e-05      2.8e-03    4.45
+top x = 5 mm                1.4836135e-05  2.3236844e-05  2.4841136e-05  2.5367236e-05  2.5900789e-05  2.6144989e-05      9.3e-03    2.18
+top x = 10 mm               1.4258980e-05  2.2198818e-05  2.3698331e-05  2.4255277e-05  2.4843739e-05  2.5099322e-05      1.0e-02    2.30
+top x = 20 mm               1.3175015e-05  1.9973077e-05  2.1101898e-05  2.1480218e-05  2.0775543e-05  2.1007950e-05      1.1e-02    3.03
+top x = 40 mm               1.0887268e-05  1.4827462e-05  1.2763339e-05  1.3503007e-05  1.3292330e-05  1.3304015e-05      8.8e-04   18.03
+top x = 80 mm               4.9696944e-06  1.4960039e-06  1.0718168e-06  1.0370286e-06  1.3222231e-06  1.1439140e-06      1.6e-01    1.60
+x = 20 mm, y = 8 mm         2.3512866e-07  5.0848449e-06  5.8873683e-06  6.1556747e-06  5.6883502e-06  5.8264699e-06      2.4e-02    3.38
+x = 20 mm, y = -9.9 mm      1.3175015e-05  1.9973077e-05  2.1101898e-05  2.1480218e-05  2.0775543e-05  2.1007950e-05      1.1e-02    3.03
+corner x = 1 mm             1.5319954e-05  2.3998995e-05  2.5519960e-05  2.5800581e-05  2.5776738e-05  2.5613658e-05      6.4e-03    0.15
+corner x = 20 mm            1.3139967e-05  1.9899427e-05  2.0910662e-05  2.1127399e-05  2.0758190e-05  2.0909952e-05      7.3e-03    2.43
 
 B5 springs: phi_c at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            6.8415512e-06  1.3064234e-05  1.4343721e-05      8.9e-02    4.86
-P2 (210, 4, 3) mm           6.9191568e-09  6.4920038e-09  6.1242407e-09      6.0e-02    1.16
-top x = 1 mm                1.5488952e-05  2.4238226e-05  2.6339859e-05      8.0e-02    4.16
-top x = 5 mm                1.4995196e-05  2.3432466e-05  2.5573781e-05      8.4e-02    3.94
-top x = 10 mm               1.4415080e-05  2.2389505e-05  2.4456271e-05      8.5e-02    3.86
-top x = 20 mm               1.3325626e-05  2.0153519e-05  2.1667544e-05      7.0e-02    4.51
-top x = 40 mm               1.1028332e-05  1.4984713e-05  1.3653909e-05      9.7e-02    2.97
-top x = 80 mm               5.0850914e-06  1.5950085e-06  1.1332001e-06      4.1e-01    7.56
-top x = 160 mm              3.8945679e-08  3.3219738e-08  3.4772905e-08      4.5e-02    3.69
-top x = 300 mm              1.1061535e-08  8.6894631e-09  8.1038123e-09      7.2e-02    4.05
-x = 20 mm, y = 8 mm         3.3482539e-07  5.2039799e-06  6.2789105e-06      1.7e-01    4.53
-x = 20 mm, y = 6 mm         5.7852214e-08  6.8758545e-08  7.1136885e-08      3.3e-02    4.59
-x = 20 mm, y = 4 mm         2.8161886e-08  3.2402603e-08  3.4072245e-08      4.9e-02    2.54
-x = 20 mm, y = 0 mm         5.9347776e-09  2.2145906e-09  5.1175287e-09      5.7e-01    1.28
-x = 20 mm, y = -9.9 mm      1.3325626e-05  2.0153519e-05  2.1667544e-05      7.0e-02    4.51
-corner x = 1 mm             1.5481556e-05  2.4198417e-05  2.6009388e-05      7.0e-02    4.81
-corner x = 20 mm            1.3290498e-05  2.0079539e-05  2.1313128e-05      5.8e-02    5.50
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            6.8415512e-06  1.3064234e-05  1.4031598e-05  1.4343721e-05  1.3805930e-05  1.3958584e-05      1.1e-02    3.52
+P2 (210, 4, 3) mm           6.9191568e-09  6.4920038e-09  6.0972258e-09  6.1242407e-09  6.3166196e-09  6.4818391e-09      2.5e-02    1.16
+top x = 1 mm                1.5488952e-05  2.4238226e-05  2.5886088e-05  2.6339859e-05  2.6677744e-05  2.6753373e-05      2.8e-03    4.47
+top x = 5 mm                1.4995196e-05  2.3432466e-05  2.5044890e-05  2.5573781e-05  2.6109637e-05  2.6354828e-05      9.3e-03    2.19
+top x = 10 mm               1.4415080e-05  2.2389505e-05  2.3896526e-05  2.4456271e-05  2.5047364e-05  2.5303964e-05      1.0e-02    2.30
+top x = 20 mm               1.3325626e-05  2.0153519e-05  2.1287595e-05  2.1667544e-05  2.0959358e-05  2.1192749e-05      1.1e-02    3.03
+top x = 40 mm               1.1028332e-05  1.4984713e-05  1.2911101e-05  1.3653909e-05  1.3442459e-05  1.3453955e-05      8.5e-04   18.39
+top x = 80 mm               5.0850914e-06  1.5950085e-06  1.1684842e-06  1.1332001e-06  1.4198121e-06  1.2410001e-06      1.4e-01    1.60
+top x = 160 mm              3.8945679e-08  3.3219738e-08  3.5730344e-08  3.4772905e-08  3.4958252e-08  3.4984487e-08      7.5e-04    7.06
+top x = 300 mm              1.1061535e-08  8.6894631e-09  8.3611535e-09  8.1038123e-09  8.0800139e-09  8.1357040e-09      6.8e-03    0.43
+x = 20 mm, y = 8 mm         3.3482539e-07  5.2039799e-06  6.0096373e-06  6.2789105e-06  5.8096627e-06  5.9482211e-06      2.3e-02    3.39
+x = 20 mm, y = 6 mm         5.7852214e-08  6.8758545e-08  7.0247523e-08  7.1136885e-08  6.9941891e-08  7.0152720e-08      3.0e-03    5.67
+x = 20 mm, y = 4 mm         2.8161886e-08  3.2402603e-08  3.3338514e-08  3.4072245e-08  3.3434317e-08  3.3508275e-08      2.2e-03    8.63
+x = 20 mm, y = 0 mm         5.9347776e-09  2.2145906e-09  3.6951204e-09  5.1175287e-09  5.2221684e-09  5.0507584e-09      3.4e-02    0.61
+x = 20 mm, y = -9.9 mm      1.3325626e-05  2.0153519e-05  2.1287595e-05  2.1667544e-05  2.0959358e-05  2.1192749e-05      1.1e-02    3.03
+corner x = 1 mm             1.5481556e-05  2.4198417e-05  2.5727141e-05  2.6009388e-05  2.5985048e-05  2.5820871e-05      6.4e-03    0.15
+corner x = 20 mm            1.3290498e-05  2.0079539e-05  2.1095496e-05  2.1313128e-05  2.0941976e-05  2.1094351e-05      7.2e-03    2.44
 
 B5 springs: largest von Mises at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            1.7541930e+08  1.9243941e+08  1.9617008e+08      1.9e-02    4.56
-P2 (210, 4, 3) mm           2.9484368e+07  3.2871653e+07  3.2725894e+07      4.5e-03   23.24
-top x = 1 mm                1.9874034e+08  2.2235820e+08  2.2872124e+08      2.8e-02    3.71
-top x = 5 mm                1.9727382e+08  2.2010488e+08  2.2646554e+08      2.8e-02    3.59
-top x = 10 mm               1.9555025e+08  2.1719272e+08  2.2323682e+08      2.7e-02    3.58
-top x = 20 mm               1.9237289e+08  2.1104317e+08  2.1543552e+08      2.0e-02    4.25
-top x = 40 mm               1.8588032e+08  1.9717192e+08  1.9325255e+08      2.0e-02    2.88
-top x = 80 mm               1.6904645e+08  1.5987335e+08  1.5906576e+08      5.1e-03   11.36
-top x = 160 mm              1.1515999e+08  1.0836520e+08  1.1009834e+08      1.6e-02    3.92
-top x = 300 mm              4.5990244e+07  3.5218831e+07  3.2948567e+07      6.9e-02    4.74
-x = 20 mm, y = 8 mm         1.5660137e+08  1.7180317e+08  1.7494808e+08      1.8e-02    4.83
-x = 20 mm, y = 6 mm         1.1755046e+08  1.2954153e+08  1.3190504e+08      1.8e-02    5.07
-x = 20 mm, y = 4 mm         7.8589850e+07  8.6355125e+07  8.8238576e+07      2.1e-02    4.12
-x = 20 mm, y = 0 mm         1.1852045e+07  4.1929928e+06  1.0267500e+07      5.9e-01    1.26
-x = 20 mm, y = -9.9 mm      1.9237289e+08  2.1104317e+08  2.1543552e+08      2.0e-02    4.25
-corner x = 1 mm             1.9872703e+08  2.2225882e+08  2.2785220e+08      2.5e-02    4.21
-corner x = 20 mm            1.9227626e+08  2.1084668e+08  2.1449405e+08      1.7e-02    5.09
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            1.7541930e+08  1.9243941e+08  1.9520772e+08  1.9617008e+08  1.9462218e+08  1.9499324e+08      1.9e-03    4.17
+P2 (210, 4, 3) mm           2.9484368e+07  3.2871653e+07  3.2813642e+07  3.2725894e+07  3.2978544e+07  3.3101287e+07      3.7e-03    2.06
+top x = 1 mm                1.9874034e+08  2.2235820e+08  2.2726113e+08  2.2872124e+08  2.2949436e+08  2.2956865e+08      3.2e-04   10.41
+top x = 5 mm                1.9727382e+08  2.2010488e+08  2.2485044e+08  2.2646554e+08  2.2778608e+08  2.2835589e+08      2.5e-03    2.32
+top x = 10 mm               1.9555025e+08  2.1719272e+08  2.2157923e+08  2.2323682e+08  2.2473535e+08  2.2537938e+08      2.9e-03    2.33
+top x = 20 mm               1.9237289e+08  2.1104317e+08  2.1427459e+08  2.1543552e+08  2.1341108e+08  2.1399965e+08      2.8e-03    3.44
+top x = 40 mm               1.8588032e+08  1.9717192e+08  1.9132664e+08  1.9325255e+08  1.9269019e+08  1.9256154e+08      6.7e-04    4.37
+top x = 80 mm               1.6904645e+08  1.5987335e+08  1.5932753e+08  1.5906576e+08  1.5979406e+08  1.5908705e+08      4.4e-03    1.03
+top x = 160 mm              1.1515999e+08  1.0836520e+08  1.1193823e+08  1.1009834e+08  1.1037100e+08  1.1038364e+08      1.1e-04   21.57
+top x = 300 mm              4.5990244e+07  3.5218831e+07  3.3473738e+07  3.2948567e+07  3.2464684e+07  3.2122441e+07      1.1e-02    1.41
+x = 20 mm, y = 8 mm         1.5660137e+08  1.7180317e+08  1.7411887e+08  1.7494808e+08  1.7360870e+08  1.7393998e+08      1.9e-03    4.04
+x = 20 mm, y = 6 mm         1.1755046e+08  1.2954153e+08  1.3108537e+08  1.3190504e+08  1.3074616e+08  1.3100038e+08      1.9e-03    4.56
+x = 20 mm, y = 4 mm         7.8589850e+07  8.6355125e+07  8.7514079e+07  8.8238576e+07  8.7320952e+07  8.7501249e+07      2.1e-03    5.09
+x = 20 mm, y = 0 mm         1.1852045e+07  4.1929928e+06  7.1805248e+06  1.0267500e+07  9.0402988e+06  8.7415524e+06      3.4e-02    4.11
+x = 20 mm, y = -9.9 mm      1.9237289e+08  2.1104317e+08  2.1427459e+08  2.1543552e+08  2.1341108e+08  2.1399965e+08      2.8e-03    3.44
+corner x = 1 mm             1.9872703e+08  2.2225882e+08  2.2684768e+08  2.2785220e+08  2.2766690e+08  2.2710465e+08      2.5e-03    0.33
+corner x = 20 mm            1.9227626e+08  2.1084668e+08  2.1376481e+08  2.1449405e+08  2.1336339e+08  2.1373979e+08      1.8e-03    3.00
 
 B5 springs: s_phys at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            1.0186892e-03  1.9452544e-03  2.1357747e-03      8.9e-02    4.86
-P2 (210, 4, 3) mm           1.0300640e-06  9.6647297e-07  9.1172365e-07      6.0e-02    1.16
-top x = 1 mm                2.3063019e-03  3.6091382e-03  3.9220974e-03      8.0e-02    4.16
-top x = 5 mm                2.2327785e-03  3.4891492e-03  3.8080124e-03      8.4e-02    3.94
-top x = 10 mm               2.1463959e-03  3.3338395e-03  3.6415980e-03      8.5e-02    3.86
-top x = 20 mm               1.9841709e-03  3.0008811e-03  3.2263320e-03      7.0e-02    4.51
-top x = 40 mm               1.6420995e-03  2.2312231e-03  2.0330603e-03      9.7e-02    2.97
-top x = 80 mm               7.5716024e-04  2.3749016e-04  1.6872801e-04      4.1e-01    7.56
-top x = 160 mm              5.7978944e-06  4.9454659e-06  5.1766880e-06      4.5e-02    3.69
-top x = 300 mm              1.6467452e-06  1.2936119e-06  1.2064252e-06      7.2e-02    4.05
-x = 20 mm, y = 8 mm         4.9851903e-05  7.7485846e-04  9.3491486e-04      1.7e-01    4.53
-x = 20 mm, y = 6 mm         8.6125349e-06  1.0236175e-05  1.0590241e-05      3.3e-02    4.59
-x = 20 mm, y = 4 mm         4.1924969e-06  4.8238179e-06  5.0723796e-06      4.9e-02    2.54
-x = 20 mm, y = 0 mm         8.8351818e-07  3.2968902e-07  7.6185331e-07      5.7e-01    1.28
-x = 20 mm, y = -9.9 mm      1.9841709e-03  3.0008811e-03  3.2263320e-03      7.0e-02    4.51
-corner x = 1 mm             2.3052002e-03  3.6032089e-03  3.8728849e-03      7.0e-02    4.81
-corner x = 20 mm            1.9789400e-03  2.9898643e-03  3.1735558e-03      5.8e-02    5.50
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            1.0186892e-03  1.9452544e-03  2.0892981e-03  2.1357747e-03  2.0556956e-03  2.0784265e-03      1.1e-02    3.52
+P2 (210, 4, 3) mm           1.0300640e-06  9.6647297e-07  9.0770223e-07  9.1172365e-07  9.4036331e-07  9.6495996e-07      2.5e-02    1.16
+top x = 1 mm                2.3063019e-03  3.6091382e-03  3.8545244e-03  3.9220974e-03  3.9724133e-03  3.9836749e-03      2.8e-03    4.47
+top x = 5 mm                2.2327785e-03  3.4891492e-03  3.7292557e-03  3.8080124e-03  3.8878052e-03  3.9243147e-03      9.3e-03    2.19
+top x = 10 mm               2.1463959e-03  3.3338395e-03  3.5582484e-03  3.6415980e-03  3.7296161e-03  3.7678268e-03      1.0e-02    2.30
+top x = 20 mm               1.9841709e-03  3.0008811e-03  3.1697538e-03  3.2263320e-03  3.1208768e-03  3.1556309e-03      1.1e-02    3.03
+top x = 40 mm               1.6420995e-03  2.2312231e-03  1.9224519e-03  2.0330603e-03  2.0015743e-03  2.0032861e-03      8.5e-04   18.39
+top x = 80 mm               7.5716024e-04  2.3749016e-04  1.7398177e-04  1.6872801e-04  2.1140393e-04  1.8477919e-04      1.4e-01    1.60
+top x = 160 mm              5.7978944e-06  4.9454659e-06  5.3192232e-06  5.1766880e-06  5.2042809e-06  5.2081864e-06      7.5e-04    7.07
+top x = 300 mm              1.6467452e-06  1.2936119e-06  1.2447360e-06  1.2064252e-06  1.2028824e-06  1.2111727e-06      6.8e-03    0.43
+x = 20 mm, y = 8 mm         4.9851903e-05  7.7485846e-04  8.9482007e-04  9.3491486e-04  8.6504439e-04  8.8567559e-04      2.3e-02    3.39
+x = 20 mm, y = 6 mm         8.6125349e-06  1.0236175e-05  1.0457841e-05  1.0590241e-05  1.0412341e-05  1.0443727e-05      3.0e-03    5.67
+x = 20 mm, y = 4 mm         4.1924969e-06  4.8238179e-06  4.9631482e-06  5.0723796e-06  4.9774106e-06  4.9884206e-06      2.2e-03    8.63
+x = 20 mm, y = 0 mm         8.8351818e-07  3.2968902e-07  5.5009738e-07  7.6185331e-07  7.7743117e-07  7.5191274e-07      3.4e-02    0.61
+x = 20 mm, y = -9.9 mm      1.9841709e-03  3.0008811e-03  3.1697538e-03  3.2263320e-03  3.1208768e-03  3.1556309e-03      1.1e-02    3.03
+corner x = 1 mm             2.3052002e-03  3.6032089e-03  3.8308539e-03  3.8728849e-03  3.8692611e-03  3.8448127e-03      6.4e-03    0.15
+corner x = 20 mm            1.9789400e-03  2.9898643e-03  3.1411483e-03  3.1735558e-03  3.1182895e-03  3.1409791e-03      7.2e-03    2.44
 
 B5 springs: heat at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            2.3678411e+03  4.5215494e+03  4.9643946e+03      8.9e-02    4.86
-P2 (210, 4, 3) mm           2.3942807e+00  2.2464698e+00  2.1192105e+00      6.0e-02    1.16
-top x = 1 mm                5.3607681e+03  8.3890809e+03  9.1165232e+03      8.0e-02    4.16
-top x = 5 mm                5.1898703e+03  8.1101784e+03  8.8513440e+03      8.4e-02    3.94
-top x = 10 mm               4.9890826e+03  7.7491766e+03  8.4645305e+03      8.5e-02    3.86
-top x = 20 mm               4.6120069e+03  6.9752480e+03  7.4992861e+03      7.0e-02    4.51
-top x = 40 mm               3.8168962e+03  5.1862549e+03  4.7256452e+03      9.7e-02    2.97
-top x = 80 mm               1.7599433e+03  5.5202212e+02  3.9219139e+02      4.1e-01    7.56
-top x = 160 mm              1.3476626e+01  1.1495241e+01  1.2032694e+01      4.5e-02    3.69
-top x = 300 mm              3.8276945e+00  3.0068714e+00  2.8042147e+00      7.2e-02    4.05
-x = 20 mm, y = 8 mm         1.1587576e+02  1.8010810e+03  2.1731161e+03      1.7e-01    4.53
-x = 20 mm, y = 6 mm         2.0018976e+01  2.3792964e+01  2.4615957e+01      3.3e-02    4.59
-x = 20 mm, y = 4 mm         9.7450398e+00  1.1212482e+01  1.1790239e+01      4.9e-02    2.54
-x = 20 mm, y = 0 mm         2.0536496e+00  7.6632915e-01  1.7708518e+00      5.7e-01    1.28
-x = 20 mm, y = -9.9 mm      4.6120069e+03  6.9752480e+03  7.4992861e+03      7.0e-02    4.51
-corner x = 1 mm             5.3582074e+03  8.3752987e+03  9.0021336e+03      7.0e-02    4.81
-corner x = 20 mm            4.5998482e+03  6.9496407e+03  7.3766131e+03      5.8e-02    5.50
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            2.3678411e+03  4.5215494e+03  4.8563644e+03  4.9643946e+03  4.7782588e+03  4.8310945e+03      1.1e-02    3.52
+P2 (210, 4, 3) mm           2.3942807e+00  2.2464698e+00  2.1098631e+00  2.1192105e+00  2.1857805e+00  2.2429529e+00      2.5e-02    1.16
+top x = 1 mm                5.3607681e+03  8.3890809e+03  8.9594565e+03  9.1165232e+03  9.2334774e+03  9.2596539e+03      2.8e-03    4.47
+top x = 5 mm                5.1898703e+03  8.1101784e+03  8.6682819e+03  8.8513440e+03  9.0368144e+03  9.1216771e+03      9.3e-03    2.19
+top x = 10 mm               4.9890826e+03  7.7491766e+03  8.2707926e+03  8.4645305e+03  8.6691197e+03  8.7579366e+03      1.0e-02    2.30
+top x = 20 mm               4.6120069e+03  6.9752480e+03  7.3677758e+03  7.4992861e+03  7.2541659e+03  7.3349484e+03      1.1e-02    3.03
+top x = 40 mm               3.8168962e+03  5.1862549e+03  4.4685473e+03  4.7256452e+03  4.6524592e+03  4.6564383e+03      8.5e-04   18.39
+top x = 80 mm               1.7599433e+03  5.5202212e+02  4.0440322e+02  3.9219139e+02  4.9138730e+02  4.2950075e+02      1.4e-01    1.60
+top x = 160 mm              1.3476626e+01  1.1495241e+01  1.2364002e+01  1.2032694e+01  1.2096830e+01  1.2105908e+01      7.5e-04    7.07
+top x = 300 mm              3.8276945e+00  3.0068714e+00  2.8932643e+00  2.8042147e+00  2.7959799e+00  2.8152498e+00      6.8e-03    0.43
+x = 20 mm, y = 8 mm         1.1587576e+02  1.8010810e+03  2.0799198e+03  2.1731161e+03  2.0107092e+03  2.0586643e+03      2.3e-02    3.39
+x = 20 mm, y = 6 mm         2.0018976e+01  2.3792964e+01  2.4308205e+01  2.4615957e+01  2.4202446e+01  2.4275400e+01      3.0e-03    5.67
+x = 20 mm, y = 4 mm         9.7450398e+00  1.1212482e+01  1.1536342e+01  1.1790239e+01  1.1569493e+01  1.1595085e+01      2.2e-03    8.63
+x = 20 mm, y = 0 mm         2.0536496e+00  7.6632915e-01  1.2786464e+00  1.7708518e+00  1.8070610e+00  1.7477460e+00      3.4e-02    0.61
+x = 20 mm, y = -9.9 mm      4.6120069e+03  6.9752480e+03  7.3677758e+03  7.4992861e+03  7.2541659e+03  7.3349484e+03      1.1e-02    3.03
+corner x = 1 mm             5.3582074e+03  8.3752987e+03  8.9044369e+03  9.0021336e+03  8.9937105e+03  8.9368826e+03      6.4e-03    0.15
+corner x = 20 mm            4.5998482e+03  6.9496407e+03  7.3012850e+03  7.3766131e+03  7.2481520e+03  7.3008918e+03      7.2e-03    2.44
+   observed order and limit at the fixed points, springs:
+   P1 (20, 9, 3) mm, microplastic strain, levels 4-8-12: order 2.30, limit 2.506289e-05, last level 4.35% from it
+   P1 (20, 9, 3) mm, microplastic strain, levels 8-12-16: order 2.13, limit 2.520031e-05, last level 2.64% from it
+   P1 (20, 9, 3) mm, microplastic strain, levels 12-16-24: no monotone trend
+   P1 (20, 9, 3) mm, microplastic strain, levels 16-24-32: no monotone trend
+   P1 (20, 9, 3) mm, phi_k, levels 4-8-12: order 2.29, limit 1.450674e-05, last level 4.34% from it
+   P1 (20, 9, 3) mm, phi_k, levels 8-12-16: order 2.22, limit 1.453539e-05, last level 2.39% from it
+   P1 (20, 9, 3) mm, phi_k, levels 12-16-24: no monotone trend
+   P1 (20, 9, 3) mm, phi_k, levels 16-24-32: no monotone trend
+   P1 (20, 9, 3) mm, largest von Mises, levels 4-8-12: order 2.22, limit 1.971098e+08, last level 0.97% from it
+   P1 (20, 9, 3) mm, largest von Mises, levels 8-12-16: order 2.02, limit 1.973922e+08, last level 0.62% from it
+   P1 (20, 9, 3) mm, largest von Mises, levels 12-16-24: no monotone trend
+   P1 (20, 9, 3) mm, largest von Mises, levels 16-24-32: no monotone trend
+   top x = 1 mm, microplastic strain, levels 4-8-12: order 2.02, limit 4.693882e-05, last level 4.72% from it
+   top x = 1 mm, microplastic strain, levels 8-12-16: order 2.73, limit 4.610856e-05, last level 1.37% from it
+   top x = 1 mm, microplastic strain, levels 12-16-24: order 1.59, limit 4.677507e-05, last level 1.45% from it
+   top x = 1 mm, microplastic strain, levels 16-24-32: order 2.90, limit 4.636999e-05, last level 0.26% from it
+   top x = 1 mm, phi_k, levels 4-8-12: order 1.97, limit 2.701594e-05, last level 4.95% from it
+   top x = 1 mm, phi_k, levels 8-12-16: order 2.66, limit 2.652134e-05, last level 1.48% from it
+   top x = 1 mm, phi_k, levels 12-16-24: order 1.87, limit 2.676270e-05, last level 1.11% from it
+   top x = 1 mm, phi_k, levels 16-24-32: order 3.22, limit 2.659114e-05, last level 0.19% from it
+   top x = 1 mm, largest von Mises, levels 4-8-12: order 1.81, limit 2.317917e+08, last level 1.95% from it
+   top x = 1 mm, largest von Mises, levels 8-12-16: order 2.45, limit 2.301504e+08, last level 0.62% from it
+   top x = 1 mm, largest von Mises, levels 12-16-24: order 2.91, limit 2.298381e+08, last level 0.15% from it
+   top x = 1 mm, largest von Mises, levels 16-24-32: order 5.49, limit 2.295879e+08, last level 0.01% from it
+   top x = 20 mm, microplastic strain, levels 4-8-12: order 2.19, limit 3.817360e-05, last level 3.61% from it
+   top x = 20 mm, microplastic strain, levels 8-12-16: order 2.03, limit 3.834111e-05, last level 2.25% from it
+   top x = 20 mm, microplastic strain, levels 12-16-24: no monotone trend
+   top x = 20 mm, microplastic strain, levels 16-24-32: no monotone trend
+   top x = 20 mm, phi_k, levels 4-8-12: order 2.18, limit 2.189599e-05, last level 3.63% from it
+   top x = 20 mm, phi_k, levels 8-12-16: order 2.12, limit 2.193038e-05, last level 2.05% from it
+   top x = 20 mm, phi_k, levels 12-16-24: no monotone trend
+   top x = 20 mm, phi_k, levels 16-24-32: no monotone trend
+   top x = 20 mm, largest von Mises, levels 4-8-12: order 2.11, limit 2.166594e+08, last level 1.10% from it
+   top x = 20 mm, largest von Mises, levels 8-12-16: order 1.93, limit 2.170022e+08, last level 0.72% from it
+   top x = 20 mm, largest von Mises, levels 12-16-24: no monotone trend
+   top x = 20 mm, largest von Mises, levels 16-24-32: no monotone trend
+   corner x = 1 mm, microplastic strain, levels 4-8-12: order 2.14, limit 4.631993e-05, last level 4.05% from it
+   corner x = 1 mm, microplastic strain, levels 8-12-16: order 3.91, limit 4.511139e-05, last level 0.48% from it
+   corner x = 1 mm, microplastic strain, levels 12-16-24: no monotone trend
+   corner x = 1 mm, microplastic strain, levels 16-24-32: no monotone trend
+   corner x = 1 mm, phi_k, levels 4-8-12: order 2.09, limit 2.665897e-05, last level 4.27% from it
+   corner x = 1 mm, phi_k, levels 8-12-16: order 3.75, limit 2.594501e-05, last level 0.56% from it
+   corner x = 1 mm, phi_k, levels 12-16-24: no monotone trend
+   corner x = 1 mm, phi_k, levels 16-24-32: no monotone trend
+   corner x = 1 mm, largest von Mises, levels 4-8-12: order 1.91, limit 2.307610e+08, last level 1.70% from it
+   corner x = 1 mm, largest von Mises, levels 8-12-16: order 3.29, limit 2.284896e+08, last level 0.28% from it
+   corner x = 1 mm, largest von Mises, levels 12-16-24: no monotone trend
+   corner x = 1 mm, largest von Mises, levels 16-24-32: no monotone trend
+   x = 20 mm, y = 8 mm, microplastic strain, levels 4-8-12: order 2.13, limit 1.080896e-05, last level 9.43% from it
+   x = 20 mm, y = 8 mm, microplastic strain, levels 8-12-16: order 2.03, limit 1.088863e-05, last level 5.63% from it
+   x = 20 mm, y = 8 mm, microplastic strain, levels 12-16-24: no monotone trend
+   x = 20 mm, y = 8 mm, microplastic strain, levels 16-24-32: no monotone trend
+   x = 20 mm, y = 8 mm, phi_k, levels 4-8-12: order 2.19, limit 6.449696e-06, last level 8.72% from it
+   x = 20 mm, y = 8 mm, phi_k, levels 8-12-16: order 2.13, limit 6.473576e-06, last level 4.91% from it
+   x = 20 mm, y = 8 mm, phi_k, levels 12-16-24: no monotone trend
+   x = 20 mm, y = 8 mm, phi_k, levels 16-24-32: no monotone trend
+   x = 20 mm, y = 8 mm, largest von Mises, levels 4-8-12: order 2.32, limit 1.755981e+08, last level 0.84% from it
+   x = 20 mm, y = 8 mm, largest von Mises, levels 8-12-16: order 1.94, limit 1.760602e+08, last level 0.63% from it
+   x = 20 mm, y = 8 mm, largest von Mises, levels 12-16-24: no monotone trend
+   x = 20 mm, y = 8 mm, largest von Mises, levels 16-24-32: no monotone trend
 
 B5 meshed: microplastic strain at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            1.2956976e-05  2.2955159e-05  2.3884632e-05      3.9e-02   10.76
-top x = 1 mm                2.9481543e-05  4.3529368e-05  4.7787301e-05      8.9e-02    3.30
-top x = 5 mm                2.8370452e-05  4.1960324e-05  4.5538619e-05      7.9e-02    3.80
-top x = 10 mm               2.7067801e-05  3.9970649e-05  4.2664834e-05      6.3e-02    4.79
-top x = 20 mm               2.4669596e-05  3.5748472e-05  3.6789503e-05      2.8e-02   10.64
-top x = 40 mm               2.0130392e-05  2.6377286e-05  2.3839051e-05      1.1e-01    2.46
-top x = 80 mm               9.4531416e-06  2.9193638e-06  1.7279896e-06      6.9e-01    5.48
-x = 20 mm, y = 8 mm         7.0614918e-07  8.7729416e-06  9.5861834e-06      8.5e-02    9.92
-x = 20 mm, y = -9.9 mm      2.4669596e-05  3.5748472e-05  3.6789503e-05      2.8e-02   10.64
-corner x = 1 mm             2.9575650e-05  4.3531222e-05  4.7259469e-05      7.9e-02    3.74
-corner x = 20 mm            2.4641286e-05  3.5583134e-05  3.6582975e-05      2.7e-02   10.94
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            1.2956976e-05  2.2955159e-05  2.4321868e-05  2.3884632e-05  2.3145883e-05  2.3375679e-05      9.8e-03    3.21
+top x = 1 mm                2.9481543e-05  4.3529368e-05  4.6141547e-05  4.7787301e-05  4.8654903e-05  4.8814347e-05      3.3e-03    5.44
+top x = 5 mm                2.8370452e-05  4.1960324e-05  4.4595009e-05  4.5538619e-05  4.6183001e-05  4.6315323e-05      2.9e-03    4.87
+top x = 10 mm               2.7067801e-05  3.9970649e-05  4.2442556e-05  4.2664834e-05  4.3049191e-05  4.3090652e-05      9.6e-04    9.27
+top x = 20 mm               2.4669596e-05  3.5748472e-05  3.7275770e-05  3.6789503e-05  3.5734496e-05  3.6119624e-05      1.1e-02    2.74
+top x = 40 mm               2.0130392e-05  2.6377286e-05  2.2470673e-05  2.3839051e-05  2.3467159e-05  2.3321239e-05      6.3e-03    2.55
+top x = 80 mm               9.4531416e-06  2.9193638e-06  1.8906846e-06  1.7279896e-06  2.7696368e-06  2.4678151e-06      1.2e-01    3.45
+x = 20 mm, y = 8 mm         7.0614918e-07  8.7729416e-06  9.9956782e-06  9.5861834e-06  9.1381218e-06  9.2405342e-06      1.1e-02    4.38
+x = 20 mm, y = -9.9 mm      2.4669596e-05  3.5748472e-05  3.7275770e-05  3.6789503e-05  3.5734496e-05  3.6119624e-05      1.1e-02    2.74
+corner x = 1 mm             2.9575650e-05  4.3531222e-05  4.6073431e-05  4.7259469e-05  4.8388339e-05  4.8450225e-05      1.3e-03   18.24
+corner x = 20 mm            2.4641286e-05  3.5583134e-05  3.6964853e-05  3.6582975e-05  3.5760208e-05  3.6137510e-05      1.0e-02    2.18
 
 B5 meshed: phi_k at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            7.6024708e-06  1.3326357e-05  1.3854415e-05      3.8e-02   10.84
-top x = 1 mm                1.6947904e-05  2.5025023e-05  2.7488689e-05      9.0e-02    3.28
-top x = 5 mm                1.6314054e-05  2.4121540e-05  2.6190599e-05      7.9e-02    3.77
-top x = 10 mm               1.5570289e-05  2.2973897e-05  2.4532104e-05      6.4e-02    4.75
-top x = 20 mm               1.4194676e-05  2.0536033e-05  2.1127945e-05      2.8e-02   10.71
-top x = 40 mm               1.1552440e-05  1.5057470e-05  1.3573930e-05      1.1e-01    2.36
-top x = 80 mm               5.2299423e-06  1.3076679e-06  7.7401721e-07      6.9e-01    7.35
-x = 20 mm, y = 8 mm         6.2018441e-07  5.3334154e-06  5.7948823e-06      8.0e-02   10.21
-x = 20 mm, y = -9.9 mm      1.4194676e-05  2.0536033e-05  2.1127945e-05      2.8e-02   10.71
-corner x = 1 mm             1.7002272e-05  2.5027312e-05  2.7190636e-05      8.0e-02    3.71
-corner x = 20 mm            1.4179946e-05  2.0443408e-05  2.1011944e-05      2.7e-02   11.02
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            7.6024708e-06  1.3326357e-05  1.4119241e-05  1.3854415e-05  1.3431159e-05  1.3557664e-05      9.3e-03    3.35
+top x = 1 mm                1.6947904e-05  2.5025023e-05  2.6542998e-05  2.7488689e-05  2.7977899e-05  2.8081321e-05      3.7e-03    4.73
+top x = 5 mm                1.6314054e-05  2.4121540e-05  2.5648148e-05  2.6190599e-05  2.6554639e-05  2.6637507e-05      3.1e-03    4.39
+top x = 10 mm               1.5570289e-05  2.2973897e-05  2.4404291e-05  2.4532104e-05  2.4744989e-05  2.4769935e-05      1.0e-03    8.53
+top x = 20 mm               1.4194676e-05  2.0536033e-05  2.1421938e-05  2.1127945e-05  2.0523028e-05  2.0738081e-05      1.0e-02    2.81
+top x = 40 mm               1.1552440e-05  1.5057470e-05  1.2758820e-05  1.3573930e-05  1.3370781e-05  1.3296125e-05      5.6e-03    2.72
+top x = 80 mm               5.2299423e-06  1.3076679e-06  8.4689299e-07  7.7401721e-07  1.2406009e-06  1.1054064e-06      1.2e-01    3.45
+x = 20 mm, y = 8 mm         6.2018441e-07  5.3334154e-06  6.0421899e-06  5.7948823e-06  5.5388762e-06  5.5926741e-06      9.6e-03    4.76
+x = 20 mm, y = -9.9 mm      1.4194676e-05  2.0536033e-05  2.1421938e-05  2.1127945e-05  2.0523028e-05  2.0738081e-05      1.0e-02    2.81
+corner x = 1 mm             1.7002272e-05  2.5027312e-05  2.6505258e-05  2.7190636e-05  2.7826893e-05  2.7874496e-05      1.7e-03   13.37
+corner x = 20 mm            1.4179946e-05  2.0443408e-05  2.1247178e-05  2.1011944e-05  2.0539390e-05  2.0750180e-05      1.0e-02    2.24
 
 B5 meshed: phi_c at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            7.7312045e-06  1.3478718e-05  1.4009051e-05      3.8e-02   10.84
-P2 (210, 4, 3) mm           7.2753409e-09  6.4462555e-09  6.0460964e-09      6.6e-02    2.07
-top x = 1 mm                1.7115949e-05  2.5231194e-05  2.7707687e-05      8.9e-02    3.28
-top x = 5 mm                1.6479144e-05  2.4323091e-05  2.6402819e-05      7.9e-02    3.77
-top x = 10 mm               1.5731910e-05  2.3169722e-05  2.4735887e-05      6.3e-02    4.75
-top x = 20 mm               1.4349864e-05  2.0720142e-05  2.1314802e-05      2.8e-02   10.71
-top x = 40 mm               1.1696267e-05  1.5215299e-05  1.3725181e-05      1.1e-01    2.36
-top x = 80 mm               5.3458235e-06  1.4066230e-06  8.7046410e-07      6.2e-01    7.35
-top x = 160 mm              3.8741423e-08  3.3248530e-08  3.4876556e-08      4.7e-02    3.37
-top x = 300 mm              1.1656441e-08  8.4779506e-09  7.8883204e-09      7.5e-02    5.39
-x = 20 mm, y = 8 mm         7.2251176e-07  5.4541579e-06  5.9174848e-06      7.8e-02   10.21
-x = 20 mm, y = 6 mm         5.9011779e-08  6.8854121e-08  7.0440799e-08      2.3e-02    6.20
-x = 20 mm, y = 4 mm         2.8372425e-08  3.2746156e-08  3.3657278e-08      2.7e-02    4.80
-x = 20 mm, y = 0 mm         6.1398648e-09  2.1272545e-09  5.2194421e-09      5.9e-01    1.30
-x = 20 mm, y = -9.9 mm      1.4349864e-05  2.0720142e-05  2.1314802e-05      2.8e-02   10.71
-corner x = 1 mm             1.7170662e-05  2.5233598e-05  2.7408190e-05      7.9e-02    3.71
-corner x = 20 mm            1.4335189e-05  2.0627092e-05  2.1198319e-05      2.7e-02   11.01
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            7.7312045e-06  1.3478718e-05  1.4275160e-05  1.4009051e-05  1.3584060e-05  1.3711027e-05      9.3e-03    3.35
+P2 (210, 4, 3) mm           7.2753409e-09  6.4462555e-09  6.1393478e-09  6.0460964e-09  6.2537445e-09  6.4174207e-09      2.6e-02    1.27
+top x = 1 mm                1.7115949e-05  2.5231194e-05  2.6757006e-05  2.7707687e-05  2.8199275e-05  2.8303455e-05      3.7e-03    4.72
+top x = 5 mm                1.6479144e-05  2.4323091e-05  2.5857518e-05  2.6402819e-05  2.6768614e-05  2.6852019e-05      3.1e-03    4.39
+top x = 10 mm               1.5731910e-05  2.3169722e-05  2.4607386e-05  2.4735887e-05  2.4949705e-05  2.4974794e-05      1.0e-03    8.52
+top x = 20 mm               1.4349864e-05  2.0720142e-05  2.1610403e-05  2.1314802e-05  2.0707132e-05  2.0923107e-05      1.0e-02    2.81
+top x = 40 mm               1.1696267e-05  1.5215299e-05  1.2906050e-05  1.3725181e-05  1.3521369e-05  1.3446557e-05      5.6e-03    2.72
+top x = 80 mm               5.3458235e-06  1.4066230e-06  9.4388847e-07  8.7046410e-07  1.3384944e-06  1.2028036e-06      1.1e-01    3.45
+top x = 160 mm              3.8741423e-08  3.3248530e-08  3.5787365e-08  3.4876556e-08  3.5072942e-08  3.5101689e-08      8.2e-04    6.83
+top x = 300 mm              1.1656441e-08  8.4779506e-09  7.8098793e-09  7.8883204e-09  7.9493004e-09  7.9918885e-09      5.3e-03    1.43
+x = 20 mm, y = 8 mm         7.2251176e-07  5.4541579e-06  6.1658062e-06  5.9174848e-06  5.6605589e-06  5.7144934e-06      9.4e-03    4.76
+x = 20 mm, y = 6 mm         5.9011779e-08  6.8854121e-08  7.0692523e-08  7.0440799e-08  7.0224777e-08  7.0203339e-08      3.1e-04   10.08
+x = 20 mm, y = 4 mm         2.8372425e-08  3.2746156e-08  3.3293460e-08  3.3657278e-08  3.3623740e-08  3.3541512e-08      2.5e-03    0.41
+x = 20 mm, y = 0 mm         6.1398648e-09  2.1272545e-09  3.5573858e-09  5.2194421e-09  5.1620372e-09  4.9068594e-09      5.2e-02    0.22
+x = 20 mm, y = -9.9 mm      1.4349864e-05  2.0720142e-05  2.1610403e-05  2.1314802e-05  2.0707132e-05  2.0923107e-05      1.0e-02    2.81
+corner x = 1 mm             1.7170662e-05  2.5233598e-05  2.6719159e-05  2.7408190e-05  2.8047570e-05  2.8095654e-05      1.7e-03   13.30
+corner x = 20 mm            1.4335189e-05  2.0627092e-05  2.1434855e-05  2.1198319e-05  2.0723609e-05  2.0935303e-05      1.0e-02    2.24
 
 B5 meshed: largest von Mises at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            1.7796709e+08  1.9402564e+08  1.9574580e+08      8.8e-03    9.34
-P2 (210, 4, 3) mm           3.0161190e+07  3.3214938e+07  3.3146453e+07      2.1e-03   44.59
-top x = 1 mm                2.0278901e+08  2.2573946e+08  2.3292193e+08      3.1e-02    3.20
-top x = 5 mm                2.0103809e+08  2.2316687e+08  2.2923290e+08      2.6e-02    3.65
-top x = 10 mm               1.9900320e+08  2.1995277e+08  2.2451867e+08      2.0e-02    4.59
-top x = 20 mm               1.9529661e+08  2.1307697e+08  2.1500923e+08      9.0e-03    9.20
-top x = 40 mm               1.8772503e+08  1.9755006e+08  1.9337972e+08      2.2e-02    2.36
-top x = 80 mm               1.6952514e+08  1.5888775e+08  1.5784426e+08      6.6e-03   10.19
-top x = 160 mm              1.1459175e+08  1.1047151e+08  1.1301326e+08      2.2e-02    1.62
-top x = 300 mm              4.6613863e+07  3.5061712e+07  3.2686875e+07      7.3e-02    4.86
-x = 20 mm, y = 8 mm         1.5872246e+08  1.7290393e+08  1.7440303e+08      8.6e-03    9.46
-x = 20 mm, y = 6 mm         1.1888210e+08  1.2964914e+08  1.3116662e+08      1.2e-02    7.10
-x = 20 mm, y = 4 mm         7.8993321e+07  8.6882874e+07  8.7611456e+07      8.3e-03   10.83
-x = 20 mm, y = 0 mm         1.1660602e+07  4.0235781e+06  9.4974407e+06      5.8e-01    1.40
-x = 20 mm, y = -9.9 mm      1.9529661e+08  2.1307697e+08  2.1500923e+08      9.0e-03    9.20
-corner x = 1 mm             2.0294606e+08  2.2575821e+08  2.3212131e+08      2.7e-02    3.59
-corner x = 20 mm            1.9525718e+08  2.1282892e+08  2.1468921e+08      8.7e-03    9.45
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            1.7796709e+08  1.9402564e+08  1.9650302e+08  1.9574580e+08  1.9459672e+08  1.9490679e+08      1.6e-03    3.71
+P2 (210, 4, 3) mm           3.0161190e+07  3.3214938e+07  3.3024000e+07  3.3146453e+07  3.3104217e+07  3.3018327e+07      2.6e-03    0.49
+top x = 1 mm                2.0278901e+08  2.2573946e+08  2.3021347e+08  2.3292193e+08  2.3422399e+08  2.3463284e+08      1.7e-03    3.18
+top x = 5 mm                2.0103809e+08  2.2316687e+08  2.2766805e+08  2.2923290e+08  2.3019990e+08  2.3052695e+08      1.4e-03    2.96
+top x = 10 mm               1.9900320e+08  2.1995277e+08  2.2414209e+08  2.2451867e+08  2.2513333e+08  2.2521711e+08      3.7e-04    7.34
+top x = 20 mm               1.9529661e+08  2.1307697e+08  2.1584824e+08  2.1500923e+08  2.1335790e+08  2.1391223e+08      2.6e-03    2.98
+top x = 40 mm               1.8772503e+08  1.9755006e+08  1.9092400e+08  1.9337972e+08  1.9292616e+08  1.9280579e+08      6.2e-04    3.77
+top x = 80 mm               1.6952514e+08  1.5888775e+08  1.5820566e+08  1.5784426e+08  1.5897850e+08  1.5907106e+08      5.8e-04   12.25
+top x = 160 mm              1.1459175e+08  1.1047151e+08  1.1404940e+08  1.1301326e+08  1.1264200e+08  1.1250534e+08      1.2e-03    2.72
+top x = 300 mm              4.6613863e+07  3.5061712e+07  3.2878815e+07  3.2686875e+07  3.2447305e+07  3.2135492e+07      9.7e-03    0.77
+x = 20 mm, y = 8 mm         1.5872246e+08  1.7290393e+08  1.7510824e+08  1.7440303e+08  1.7371847e+08  1.7382731e+08      6.3e-04    6.29
+x = 20 mm, y = 6 mm         1.1888210e+08  1.2964914e+08  1.3155581e+08  1.3116662e+08  1.3092698e+08  1.3092983e+08      2.2e-05   83.94
+x = 20 mm, y = 4 mm         7.8993321e+07  8.6882874e+07  8.7448587e+07  8.7611456e+07  8.7496487e+07  8.7454574e+07      4.8e-04    2.74
+x = 20 mm, y = 0 mm         1.1660602e+07  4.0235781e+06  6.4193611e+06  9.4974407e+06  9.2461679e+06  8.7294085e+06      5.9e-02    0.49
+x = 20 mm, y = -9.9 mm      1.9529661e+08  2.1307697e+08  2.1584824e+08  2.1500923e+08  2.1335790e+08  2.1391223e+08      2.6e-03    2.98
+corner x = 1 mm             2.0294606e+08  2.2575821e+08  2.3012049e+08  2.3212131e+08  2.3381032e+08  2.3406488e+08      1.1e-03    6.64
+corner x = 20 mm            1.9525718e+08  2.1282892e+08  2.1537393e+08  2.1468921e+08  2.1340174e+08  2.1394105e+08      2.5e-03    2.39
 
 B5 meshed: s_phys at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            1.1511553e-03  2.0069716e-03  2.0859440e-03      3.8e-02   10.84
-P2 (210, 4, 3) mm           1.0830896e-06  9.5966274e-07  9.0009023e-07      6.6e-02    2.07
-top x = 1 mm                2.5485595e-03  3.7569930e-03  4.1257714e-03      8.9e-02    3.28
-top x = 5 mm                2.4537357e-03  3.6217650e-03  3.9314616e-03      7.9e-02    3.77
-top x = 10 mm               2.3424694e-03  3.4500158e-03  3.6832383e-03      6.3e-02    4.75
-top x = 20 mm               2.1366781e-03  3.0852532e-03  3.1738107e-03      2.8e-02   10.71
-top x = 40 mm               1.7415545e-03  2.2655605e-03  2.0436745e-03      1.1e-01    2.36
-top x = 80 mm               7.9598348e-04  2.0944005e-04  1.2960720e-04      6.2e-01    7.35
-top x = 160 mm              5.7674864e-06  4.9497523e-06  5.1921186e-06      4.7e-02    3.37
-top x = 300 mm              1.7353096e-06  1.2621238e-06  1.1743445e-06      7.5e-02    5.39
-x = 20 mm, y = 8 mm         1.0757705e-04  8.1210966e-04  8.8109990e-04      7.8e-02   10.21
-x = 20 mm, y = 6 mm         8.7851607e-06  1.0250403e-05  1.0486614e-05      2.3e-02    6.20
-x = 20 mm, y = 4 mm         4.2238400e-06  4.8749631e-06  5.0106029e-06      2.7e-02    4.80
-x = 20 mm, y = 0 mm         9.1404969e-07  3.1668724e-07  7.7702514e-07      5.9e-01    1.30
-x = 20 mm, y = -9.9 mm      2.1366781e-03  3.0852532e-03  3.1738107e-03      2.8e-02   10.71
-corner x = 1 mm             2.5567060e-03  3.7573497e-03  4.0811757e-03      7.9e-02    3.71
-corner x = 20 mm            2.1344926e-03  3.0713968e-03  3.1564650e-03      2.7e-02   11.01
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            1.1511553e-03  2.0069716e-03  2.1255648e-03  2.0859440e-03  2.0226607e-03  2.0415668e-03      9.3e-03    3.35
+P2 (210, 4, 3) mm           1.0830896e-06  9.5966274e-07  9.1397249e-07  9.0009023e-07  9.3100291e-07  9.5536997e-07      2.6e-02    1.27
+top x = 1 mm                2.5485595e-03  3.7569930e-03  3.9842125e-03  4.1257714e-03  4.1989758e-03  4.2144899e-03      3.7e-03    4.72
+top x = 5 mm                2.4537357e-03  3.6217650e-03  3.8502621e-03  3.9314616e-03  3.9859334e-03  3.9983537e-03      3.1e-03    4.39
+top x = 10 mm               2.3424694e-03  3.4500158e-03  3.6640995e-03  3.6832383e-03  3.7150786e-03  3.7188152e-03      1.0e-03    8.52
+top x = 20 mm               2.1366781e-03  3.0852532e-03  3.2178211e-03  3.1738107e-03  3.0833220e-03  3.1154830e-03      1.0e-02    2.81
+top x = 40 mm               1.7415545e-03  2.2655605e-03  1.9217036e-03  2.0436745e-03  2.0133260e-03  2.0021858e-03      5.6e-03    2.72
+top x = 80 mm               7.9598348e-04  2.0944005e-04  1.4053984e-04  1.2960720e-04  1.9929583e-04  1.7909182e-04      1.1e-01    3.45
+top x = 160 mm              5.7674864e-06  4.9497523e-06  5.3277120e-06  5.1921186e-06  5.2213548e-06  5.2256344e-06      8.2e-04    6.83
+top x = 300 mm              1.7353096e-06  1.2621238e-06  1.1626669e-06  1.1743445e-06  1.1834226e-06  1.1897630e-06      5.3e-03    1.43
+x = 20 mm, y = 8 mm         1.0757705e-04  8.1210966e-04  9.1807350e-04  8.8109990e-04  8.4284365e-04  8.5087455e-04      9.4e-03    4.76
+x = 20 mm, y = 6 mm         8.7851607e-06  1.0250403e-05  1.0524089e-05  1.0486614e-05  1.0454455e-05  1.0451263e-05      3.1e-04   10.08
+x = 20 mm, y = 4 mm         4.2238400e-06  4.8749631e-06  4.9564408e-06  5.0106029e-06  5.0056100e-06  4.9933688e-06      2.5e-03    0.41
+x = 20 mm, y = 0 mm         9.1404969e-07  3.1668724e-07  5.2959248e-07  7.7702514e-07  7.6847904e-07  7.3049034e-07      5.2e-02    0.22
+x = 20 mm, y = -9.9 mm      2.1366781e-03  3.0852532e-03  3.2178211e-03  3.1738107e-03  3.0833220e-03  3.1154830e-03      1.0e-02    2.81
+corner x = 1 mm             2.5567060e-03  3.7573497e-03  3.9785747e-03  4.0811757e-03  4.1763852e-03  4.1835461e-03      1.7e-03   13.30
+corner x = 20 mm            2.1344926e-03  3.0713968e-03  3.1916804e-03  3.1564650e-03  3.0857756e-03  3.1172993e-03      1.0e-02    2.24
 
 B5 meshed: heat at the fixed points
-                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
-P1 (20, 9, 3) mm            2.6757454e+03  4.6650047e+03  4.8485683e+03      3.8e-02   10.84
-P2 (210, 4, 3) mm           2.5175335e+00  2.2306401e+00  2.0921697e+00      6.6e-02    2.07
-top x = 1 mm                5.9238716e+03  8.7327545e+03  9.5899430e+03      8.9e-02    3.28
-top x = 5 mm                5.7034632e+03  8.4184306e+03  9.1382894e+03      7.9e-02    3.77
-top x = 10 mm               5.4448359e+03  8.0192166e+03  8.5613190e+03      6.3e-02    4.75
-top x = 20 mm               4.9664945e+03  7.1713625e+03  7.3772056e+03      2.8e-02   10.71
-top x = 40 mm               4.0480694e+03  5.2660688e+03  4.7503170e+03      1.1e-01    2.36
-top x = 80 mm               1.8501840e+03  4.8682245e+02  3.0125897e+02      6.2e-01    7.35
-top x = 160 mm              1.3405945e+01  1.1505204e+01  1.2068561e+01      4.7e-02    3.37
-top x = 300 mm              4.0335537e+00  2.9336805e+00  2.7296465e+00      7.5e-02    5.39
-x = 20 mm, y = 8 mm         2.5005211e+02  1.8876677e+03  2.0480286e+03      7.8e-02   10.21
-x = 20 mm, y = 6 mm         2.0420227e+01  2.3826037e+01  2.4375086e+01      2.3e-02    6.20
-x = 20 mm, y = 4 mm         9.8178938e+00  1.1331364e+01  1.1646645e+01      2.7e-02    4.80
-x = 20 mm, y = 0 mm         2.1246171e+00  7.3610781e-01  1.8061172e+00      5.9e-01    1.30
-x = 20 mm, y = -9.9 mm      4.9664945e+03  7.1713625e+03  7.3772056e+03      2.8e-02   10.71
-corner x = 1 mm             5.9428074e+03  8.7335835e+03  9.4862849e+03      7.9e-02    3.71
-corner x = 20 mm            4.9614145e+03  7.1391548e+03  7.3368873e+03      2.7e-02   11.01
+                              4x2, 160 st    8x4, 320 st   12x6, 480 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+P1 (20, 9, 3) mm            2.6757454e+03  4.6650047e+03  4.9406629e+03  4.8485683e+03  4.7014725e+03  4.7454178e+03      9.3e-03    3.35
+P2 (210, 4, 3) mm           2.5175335e+00  2.2306401e+00  2.1244376e+00  2.0921697e+00  2.1640232e+00  2.2206620e+00      2.6e-02    1.27
+top x = 1 mm                5.9238716e+03  8.7327545e+03  9.2609035e+03  9.5899430e+03  9.7600994e+03  9.7961604e+03      3.7e-03    4.72
+top x = 5 mm                5.7034632e+03  8.4184306e+03  8.9495491e+03  9.1382894e+03  9.2649037e+03  9.2937734e+03      3.1e-03    4.39
+top x = 10 mm               5.4448359e+03  8.0192166e+03  8.5168328e+03  8.5613190e+03  8.6353288e+03  8.6440140e+03      1.0e-03    8.52
+top x = 20 mm               4.9664945e+03  7.1713625e+03  7.4795034e+03  7.3772056e+03  7.1668737e+03  7.2416287e+03      1.0e-02    2.81
+top x = 40 mm               4.0480694e+03  5.2660688e+03  4.4668079e+03  4.7503170e+03  4.6797749e+03  4.6538807e+03      5.6e-03    2.72
+top x = 80 mm               1.8501840e+03  4.8682245e+02  3.2667080e+02  3.0125897e+02  4.6324323e+02  4.1628103e+02      1.1e-01    3.45
+top x = 160 mm              1.3405945e+01  1.1505204e+01  1.2383734e+01  1.2068561e+01  1.2136517e+01  1.2146465e+01      8.2e-04    6.83
+top x = 300 mm              4.0335537e+00  2.9336805e+00  2.7025030e+00  2.7296465e+00  2.7507475e+00  2.7654851e+00      5.3e-03    1.43
+x = 20 mm, y = 8 mm         2.5005211e+02  1.8876677e+03  2.1339700e+03  2.0480286e+03  1.9591058e+03  1.9777728e+03      9.4e-03    4.76
+x = 20 mm, y = 6 mm         2.0420227e+01  2.3826037e+01  2.4462191e+01  2.4375086e+01  2.4300334e+01  2.4292916e+01      3.1e-04   10.08
+x = 20 mm, y = 4 mm         9.8178938e+00  1.1331364e+01  1.1520751e+01  1.1646645e+01  1.1635040e+01  1.1606587e+01      2.5e-03    0.41
+x = 20 mm, y = 0 mm         2.1246171e+00  7.3610781e-01  1.2309848e+00  1.8061172e+00  1.7862527e+00  1.6979517e+00      5.2e-02    0.22
+x = 20 mm, y = -9.9 mm      4.9664945e+03  7.1713625e+03  7.4795034e+03  7.3772056e+03  7.1668737e+03  7.2416287e+03      1.0e-02    2.81
+corner x = 1 mm             5.9428074e+03  8.7335835e+03  9.2477990e+03  9.4862849e+03  9.7075896e+03  9.7242345e+03      1.7e-03   13.30
+corner x = 20 mm            4.9614145e+03  7.1391548e+03  7.4187420e+03  7.3368873e+03  7.1725769e+03  7.2458505e+03      1.0e-02    2.24
+   observed order and limit at the fixed points, meshed:
+   P1 (20, 9, 3) mm, microplastic strain, levels 4-8-12: order 2.50, limit 2.509963e-05, last level 3.10% from it
+   P1 (20, 9, 3) mm, microplastic strain, levels 8-12-16: no monotone trend
+   P1 (20, 9, 3) mm, microplastic strain, levels 12-16-24: no monotone trend
+   P1 (20, 9, 3) mm, microplastic strain, levels 16-24-32: no monotone trend
+   P1 (20, 9, 3) mm, phi_k, levels 4-8-12: order 2.48, limit 1.457675e-05, last level 3.14% from it
+   P1 (20, 9, 3) mm, phi_k, levels 8-12-16: no monotone trend
+   P1 (20, 9, 3) mm, phi_k, levels 12-16-24: no monotone trend
+   P1 (20, 9, 3) mm, phi_k, levels 16-24-32: no monotone trend
+   P1 (20, 9, 3) mm, largest von Mises, levels 4-8-12: order 2.30, limit 1.981077e+08, last level 0.81% from it
+   P1 (20, 9, 3) mm, largest von Mises, levels 8-12-16: no monotone trend
+   P1 (20, 9, 3) mm, largest von Mises, levels 12-16-24: no monotone trend
+   P1 (20, 9, 3) mm, largest von Mises, levels 16-24-32: no monotone trend
+   top x = 1 mm, microplastic strain, levels 4-8-12: order 1.99, limit 4.824180e-05, last level 4.35% from it
+   top x = 1 mm, microplastic strain, levels 8-12-16: order 0.34, limit 6.372183e-05, last level 25.01% from it
+   top x = 1 mm, microplastic strain, levels 12-16-24: order 2.92, limit 4.903762e-05, last level 0.78% from it
+   top x = 1 mm, microplastic strain, levels 16-24-32: order 3.76, limit 4.889603e-05, last level 0.17% from it
+   top x = 1 mm, phi_k, levels 4-8-12: order 1.98, limit 2.777946e-05, last level 4.45% from it
+   top x = 1 mm, phi_k, levels 8-12-16: order 0.37, limit 3.581766e-05, last level 23.25% from it
+   top x = 1 mm, phi_k, levels 12-16-24: order 2.98, limit 2.818657e-05, last level 0.74% from it
+   top x = 1 mm, phi_k, levels 16-24-32: order 3.38, limit 2.814411e-05, last level 0.22% from it
+   top x = 1 mm, largest von Mises, levels 4-8-12: order 1.91, limit 2.340272e+08, last level 1.63% from it
+   top x = 1 mm, largest von Mises, levels 8-12-16: order 0.46, limit 2.522462e+08, last level 7.66% from it
+   top x = 1 mm, largest von Mises, levels 12-16-24: order 3.20, limit 2.347129e+08, last level 0.21% from it
+   top x = 1 mm, largest von Mises, levels 16-24-32: order 2.30, limit 2.350685e+08, last level 0.19% from it
+   top x = 20 mm, microplastic strain, levels 4-8-12: order 2.49, limit 3.815262e-05, last level 2.30% from it
+   top x = 20 mm, microplastic strain, levels 8-12-16: no monotone trend
+   top x = 20 mm, microplastic strain, levels 12-16-24: no monotone trend
+   top x = 20 mm, microplastic strain, levels 16-24-32: no monotone trend
+   top x = 20 mm, phi_k, levels 4-8-12: order 2.47, limit 2.193769e-05, last level 2.35% from it
+   top x = 20 mm, phi_k, levels 8-12-16: no monotone trend
+   top x = 20 mm, phi_k, levels 12-16-24: no monotone trend
+   top x = 20 mm, phi_k, levels 16-24-32: no monotone trend
+   top x = 20 mm, largest von Mises, levels 4-8-12: order 2.29, limit 2.176637e+08, last level 0.83% from it
+   top x = 20 mm, largest von Mises, levels 8-12-16: no monotone trend
+   top x = 20 mm, largest von Mises, levels 12-16-24: no monotone trend
+   top x = 20 mm, largest von Mises, levels 16-24-32: no monotone trend
+   corner x = 1 mm, microplastic strain, levels 4-8-12: order 2.03, limit 4.806710e-05, last level 4.15% from it
+   corner x = 1 mm, microplastic strain, levels 8-12-16: order 1.20, limit 5.014845e-05, last level 5.76% from it
+   corner x = 1 mm, microplastic strain, levels 12-16-24: order 1.15, limit 5.029774e-05, last level 3.80% from it
+   corner x = 1 mm, microplastic strain, levels 16-24-32: order 6.95, limit 4.845990e-05, last level 0.02% from it
+   corner x = 1 mm, phi_k, levels 4-8-12: order 2.01, limit 2.767972e-05, last level 4.24% from it
+   corner x = 1 mm, phi_k, levels 8-12-16: order 1.21, limit 2.883248e-05, last level 5.69% from it
+   corner x = 1 mm, phi_k, levels 12-16-24: order 1.22, limit 2.882180e-05, last level 3.45% from it
+   corner x = 1 mm, phi_k, levels 16-24-32: order 6.15, limit 2.788429e-05, last level 0.04% from it
+   corner x = 1 mm, largest von Mises, levels 4-8-12: order 1.95, limit 2.337507e+08, last level 1.55% from it
+   corner x = 1 mm, largest von Mises, levels 8-12-16: order 1.24, limit 2.367728e+08, last level 1.96% from it
+   corner x = 1 mm, largest von Mises, levels 12-16-24: order 1.50, limit 2.358261e+08, last level 0.85% from it
+   corner x = 1 mm, largest von Mises, levels 16-24-32: order 4.30, limit 2.341692e+08, last level 0.04% from it
+   x = 20 mm, y = 8 mm, microplastic strain, levels 4-8-12: order 2.33, limit 1.077252e-05, last level 7.21% from it
+   x = 20 mm, y = 8 mm, microplastic strain, levels 8-12-16: no monotone trend
+   x = 20 mm, y = 8 mm, microplastic strain, levels 12-16-24: order 0.74, limit 7.849207e-06, last level 16.42% from it
+   x = 20 mm, y = 8 mm, microplastic strain, levels 16-24-32: no monotone trend
+   x = 20 mm, y = 8 mm, phi_k, levels 4-8-12: order 2.34, limit 6.488624e-06, last level 6.88% from it
+   x = 20 mm, y = 8 mm, phi_k, levels 8-12-16: no monotone trend
+   x = 20 mm, y = 8 mm, phi_k, levels 12-16-24: order 0.90, limit 4.956310e-06, last level 11.75% from it
+   x = 20 mm, y = 8 mm, phi_k, levels 16-24-32: no monotone trend
+   x = 20 mm, y = 8 mm, largest von Mises, levels 4-8-12: order 2.29, limit 1.765479e+08, last level 0.82% from it
+   x = 20 mm, y = 8 mm, largest von Mises, levels 8-12-16: no monotone trend
+   x = 20 mm, y = 8 mm, largest von Mises, levels 12-16-24: order 1.09, limit 1.724833e+08, last level 0.72% from it
+   x = 20 mm, y = 8 mm, largest von Mises, levels 16-24-32: no monotone trend
 
 B6 sigma_y^mu = 50 MPa
-                              4x2, 160 st    8x4, 320 st  last change   ratio
-total loss                  9.4235501e-02  9.7017424e-02      2.9e-02
-Snoek C loss                1.2485161e-06  1.2855752e-06      2.9e-02
-Snoek N loss                5.2136466e-05  5.3900738e-05      3.3e-02
-cyclic relaxation loss      3.8315429e-04  3.9613979e-04      3.3e-02
-magnetic walls loss         5.5346104e-05  5.1909790e-05      6.6e-02
-dislocation breakaway loss  1.6371249e-04  1.5232685e-04      7.5e-02
-microplastic loss           9.3576527e-02  9.6358094e-02      2.9e-02
-stiffness release loss      3.3762869e-06  3.7671259e-06      1.0e-01
-Snoek C entropy             4.1896513e-09  4.3140106e-09      2.9e-02
-Snoek N entropy             1.7495458e-07  1.8087496e-07      3.3e-02
-cyclic relaxation entropy   1.2857527e-06  1.3293282e-06      3.3e-02
-magnetic walls entropy      1.8572518e-07  1.7419393e-07      6.6e-02
-dislocation breakaway entropy  5.4937077e-07  5.1116393e-07      7.5e-02
-microplastic entropy        3.1401519e-04  3.2334931e-04      2.9e-02
-stiffness release entropy   1.1329822e-08  1.2641362e-08      1.0e-01
-physical entropy            3.8848024e-04  3.9806210e-04      2.4e-02
-int rho0 s_c dV             3.8846414e-04  3.9804427e-04      2.4e-02
-int rho0 s_k dV             3.8472022e-04  3.9426431e-04      2.4e-02
-vibration frequency         9.3045842e+01  9.3109802e+01      6.9e-04
-largest von Mises stress    1.7533531e+08  2.1020710e+08      1.7e-01
-  over macroscopic yield    7.0134124e-01  8.4082841e-01      1.7e-01
-largest Phi_c               1.5247970e-05  1.9404643e-05      2.1e-01
-largest Phi_k               1.5116693e-05  1.9218876e-05      2.1e-01
-mean Phi_c                  2.0908523e-06  2.1424153e-06      2.4e-02
-mean Phi_k                  2.0707012e-06  2.1220702e-06      2.4e-02
-microplastic strain, max    8.2824543e-05  1.0516065e-04      2.1e-01
-active volume fraction      4.1126543e-01  3.7210648e-01      1.1e-01
-stored in the support       1.5806687e-01  2.1118462e-01      2.5e-01
-   validity ['WITHIN', 'WITHIN'], failed checks [0, 0], largest substeps [16, 16], disagreement left [0.0, 0.0], seconds [611, 515]
-   level 1: first microplastic increment in the preload at 30% of the load, at [11.27, 8.87, -0.0] mm, in 6 Gauss points; after the release at t = 0.075 ms, at [88.73, 8.87, -0.0] mm, in 48 Gauss points
-   level 2: first microplastic increment in the preload at 30% of the load, at [5.64, -9.44, 0.0] mm, in 24 Gauss points; after the release at t = 0.038 ms, at [44.36, 9.44, -0.0] mm, in 172 Gauss points
-   top x = 1 mm: microplastic strain [9.841989834716523e-05, 0.00011350963705140411]
-   top x = 5 mm: microplastic strain [9.753416342534695e-05, 0.00011210388174847103]
-   top x = 10 mm: microplastic strain [9.649729827005503e-05, 0.00011028831390487188]
-   top x = 20 mm: microplastic strain [9.457083799745784e-05, 0.00010642467109224336]
+                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
+total loss                  9.4235501e-02  9.7017424e-02  9.7742028e-02      7.4e-03    3.84
+Snoek C loss                1.2485161e-06  1.2855752e-06  1.2894675e-06      3.0e-03    9.52
+Snoek N loss                5.2136466e-05  5.3900738e-05  5.4092043e-05      3.5e-03    9.22
+cyclic relaxation loss      3.8315429e-04  3.9613979e-04  3.9754705e-04      3.5e-03    9.23
+magnetic walls loss         5.5346104e-05  5.1909790e-05  5.3531497e-05      3.0e-02    2.12
+dislocation breakaway loss  1.6371249e-04  1.5232685e-04  1.5271846e-04      2.6e-03   29.07
+microplastic loss           9.3576527e-02  9.6358094e-02  9.7079018e-02      7.4e-03    3.86
+stiffness release loss      3.3762869e-06  3.7671259e-06  3.8316602e-06      1.7e-02    6.06
+Snoek C entropy             4.1896513e-09  4.3140106e-09  4.3270722e-09      3.0e-03    9.52
+Snoek N entropy             1.7495458e-07  1.8087496e-07  1.8151692e-07      3.5e-03    9.22
+cyclic relaxation entropy   1.2857527e-06  1.3293282e-06  1.3340505e-06      3.5e-03    9.23
+magnetic walls entropy      1.8572518e-07  1.7419393e-07  1.7963590e-07      3.0e-02    2.12
+dislocation breakaway entropy  5.4937077e-07  5.1116393e-07  5.1247806e-07      2.6e-03   29.07
+microplastic entropy        3.1401519e-04  3.2334931e-04  3.2576852e-04      7.4e-03    3.86
+stiffness release entropy   1.1329822e-08  1.2641362e-08  1.2857920e-08      1.7e-02    6.06
+physical entropy            3.8848024e-04  3.9806210e-04  4.0088590e-04      7.0e-03    3.39
+int rho0 s_c dV             3.8846414e-04  3.9804427e-04  4.0086779e-04      7.0e-03    3.39
+int rho0 s_k dV             3.8472022e-04  3.9426431e-04  3.9707164e-04      7.1e-03    3.40
+vibration frequency         9.3045842e+01  9.3109802e+01  9.3112515e+01      2.9e-05   23.58
+largest von Mises stress    1.7533531e+08  2.1020710e+08  2.2411696e+08      6.2e-02    2.51
+  over macroscopic yield    7.0134124e-01  8.4082841e-01  8.9646784e-01      6.2e-02    2.51
+largest Phi_c               1.5247970e-05  1.9404643e-05  2.1003093e-05      7.6e-02    2.60
+largest Phi_k               1.5116693e-05  1.9218876e-05  2.0792904e-05      7.6e-02    2.61
+mean Phi_c                  2.0908523e-06  2.1424153e-06  2.1576124e-06      7.0e-03    3.39
+mean Phi_k                  2.0707012e-06  2.1220702e-06  2.1371802e-06      7.1e-03    3.40
+microplastic strain, max    8.2824543e-05  1.0516065e-04  1.1363926e-04      7.5e-02    2.63
+active volume fraction      4.1126543e-01  3.7210648e-01  3.6873071e-01      9.2e-03   11.60
+stored in the support       1.5806687e-01  2.1118462e-01  2.1626821e-01      2.4e-02   10.45
+   validity ['WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0], largest substeps [16, 16, 16], disagreement left [0.0, 0.0, 0.0], seconds [611, 515, 399]
+   total loss, levels 4-8-16: order 1.94, limit 9.799724e-02, last level 0.26% from it
+   microplastic loss, levels 4-8-16: order 1.95, limit 9.733124e-02, last level 0.26% from it
+   4x2, 160 st: first microplastic increment in the preload at 30% of the load, at [11.27, 8.87, -0.0] mm, in 6 Gauss points; after the release at t = 0.075 ms, at [88.73, 8.87, -0.0] mm, in 48 Gauss points
+   8x4, 320 st: first microplastic increment in the preload at 30% of the load, at [5.64, -9.44, 0.0] mm, in 24 Gauss points; after the release at t = 0.038 ms, at [44.36, 9.44, -0.0] mm, in 172 Gauss points
+   16x8, 640 st: first microplastic increment in the preload at 30% of the load, at [2.82, 9.72, -0.0] mm, in 102 Gauss points; after the release at t = 0.019 ms, at [22.18, 9.72, -0.0] mm, in 602 Gauss points
+   top x = 1 mm: microplastic strain [9.841989834716523e-05, 0.00011350963705140411, 0.00011693568419627183]
+   top x = 5 mm: microplastic strain [9.753416342534695e-05, 0.00011210388174847103, 0.00011565456036065152]
+   top x = 10 mm: microplastic strain [9.649729827005503e-05, 0.00011028831390487188, 0.00011378372155855496]
+   top x = 20 mm: microplastic strain [9.457083799745784e-05, 0.00010642467109224336, 0.00010909920735785819]
 
 B6 sigma_y^mu = 100 MPa
-                              4x2, 160 st    8x4, 320 st  last change   ratio
-total loss                  4.9911184e-02  5.9606264e-02      1.6e-01
-Snoek C loss                1.2288962e-06  1.2635981e-06      2.7e-02
-Snoek N loss                5.0821618e-05  5.2516206e-05      3.2e-02
-cyclic relaxation loss      3.7352501e-04  3.8598018e-04      3.2e-02
-magnetic walls loss         5.6161732e-05  5.2380355e-05      7.2e-02
-dislocation breakaway loss  1.6627625e-04  1.5339572e-04      8.4e-02
-microplastic loss           4.9259238e-02  5.8955856e-02      1.6e-01
-stiffness release loss      3.9329644e-06  4.8721827e-06      1.9e-01
-Snoek C entropy             4.1238129e-09  4.2402620e-09      2.7e-02
-Snoek N entropy             1.7054234e-07  1.7622888e-07      3.2e-02
-cyclic relaxation entropy   1.2534396e-06  1.2952355e-06      3.2e-02
-magnetic walls entropy      1.8846219e-07  1.7577300e-07      7.2e-02
-dislocation breakaway entropy  5.5797400e-07  5.1475072e-07      8.4e-02
-microplastic entropy        1.6529946e-04  1.9783844e-04      1.6e-01
-stiffness release entropy   1.3197867e-08  1.6349606e-08      1.9e-01
-physical entropy            2.0914115e-04  2.4977560e-04      1.6e-01
-int rho0 s_c dV             2.0912273e-04  2.4975291e-04      1.6e-01
-int rho0 s_k dV             2.0544156e-04  2.4604441e-04      1.7e-01
-vibration frequency         9.3417369e+01  9.3676785e+01      2.8e-03
-largest von Mises stress    1.7491106e+08  2.0978921e+08      1.7e-01
-  over macroscopic yield    6.9964422e-01  8.3915682e-01      1.7e-01
-largest Phi_c               1.7903672e-05  2.6214059e-05      3.2e-01
-largest Phi_k               1.7775991e-05  2.6032987e-05      3.2e-01
-mean Phi_c                  1.1255700e-06  1.3442554e-06      1.6e-01
-mean Phi_k                  1.1057568e-06  1.3242950e-06      1.7e-01
-microplastic strain, max    4.8460670e-05  7.0978034e-05      3.2e-01
-active volume fraction      1.1959877e-01  1.4236111e-01      1.6e-01
-stored in the support       1.4941887e-01  2.0458164e-01      2.7e-01
-   validity ['WITHIN', 'WITHIN'], failed checks [0, 0], largest substeps [16, 16], disagreement left [0.0, 0.0], seconds [606, 220]
-   level 1: first microplastic increment in the preload at 60% of the load, at [11.27, -8.87, 0.0] mm, in 6 Gauss points; after the release at t = 0.075 ms, at [88.73, 8.87, -0.0] mm, in 18 Gauss points
-   level 2: first microplastic increment in the preload at 50% of the load, at [5.64, -9.44, 0.0] mm, in 6 Gauss points; after the release at t = 0.038 ms, at [44.36, -9.44, 0.0] mm, in 78 Gauss points
-   top x = 1 mm: microplastic strain [6.388245204478626e-05, 7.929626386974589e-05]
-   top x = 5 mm: microplastic strain [6.303162433327922e-05, 7.789054791385444e-05]
-   top x = 10 mm: microplastic strain [6.202415332164771e-05, 7.606706594174416e-05]
-   top x = 20 mm: microplastic strain [6.012053494250992e-05, 7.21584266032639e-05]
+                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
+total loss                  4.9911184e-02  5.9606264e-02  6.0579657e-02      1.6e-02    9.96
+Snoek C loss                1.2288962e-06  1.2635981e-06  1.2673525e-06      3.0e-03    9.24
+Snoek N loss                5.0821618e-05  5.2516206e-05  5.2700249e-05      3.5e-03    9.21
+cyclic relaxation loss      3.7352501e-04  3.8598018e-04  3.8733382e-04      3.5e-03    9.20
+magnetic walls loss         5.6161732e-05  5.2380355e-05  5.3938329e-05      2.9e-02    2.43
+dislocation breakaway loss  1.6627625e-04  1.5339572e-04  1.5412424e-04      4.7e-03   17.68
+microplastic loss           4.9259238e-02  5.8955856e-02  5.9925309e-02      1.6e-02   10.00
+stiffness release loss      3.9329644e-06  4.8721827e-06  4.9840825e-06      2.2e-02    8.39
+Snoek C entropy             4.1238129e-09  4.2402620e-09  4.2528607e-09      3.0e-03    9.24
+Snoek N entropy             1.7054234e-07  1.7622888e-07  1.7684647e-07      3.5e-03    9.21
+cyclic relaxation entropy   1.2534396e-06  1.2952355e-06  1.2997779e-06      3.5e-03    9.20
+magnetic walls entropy      1.8846219e-07  1.7577300e-07  1.8100110e-07      2.9e-02    2.43
+dislocation breakaway entropy  5.5797400e-07  5.1475072e-07  5.1719544e-07      4.7e-03   17.68
+microplastic entropy        1.6529946e-04  1.9783844e-04  2.0109164e-04      1.6e-02   10.00
+stiffness release entropy   1.3197867e-08  1.6349606e-08  1.6725109e-08      2.2e-02    8.39
+physical entropy            2.0914115e-04  2.4977560e-04  2.5354571e-04      1.5e-02   10.78
+int rho0 s_c dV             2.0912273e-04  2.4975291e-04  2.5352250e-04      1.5e-02   10.78
+int rho0 s_k dV             2.0544156e-04  2.4604441e-04  2.4979721e-04      1.5e-02   10.82
+vibration frequency         9.3417369e+01  9.3676785e+01  9.3720257e+01      4.6e-04    5.97
+largest von Mises stress    1.7491106e+08  2.0978921e+08  2.2372210e+08      6.2e-02    2.50
+  over macroscopic yield    6.9964422e-01  8.3915682e-01  8.9488841e-01      6.2e-02    2.50
+largest Phi_c               1.7903672e-05  2.6214059e-05  2.9417093e-05      1.1e-01    2.59
+largest Phi_k               1.7775991e-05  2.6032987e-05  2.9211911e-05      1.1e-01    2.60
+mean Phi_c                  1.1255700e-06  1.3442554e-06  1.3645445e-06      1.5e-02   10.78
+mean Phi_k                  1.1057568e-06  1.3242950e-06  1.3444937e-06      1.5e-02   10.82
+microplastic strain, max    4.8460670e-05  7.0978034e-05  7.9559587e-05      1.1e-01    2.62
+active volume fraction      1.1959877e-01  1.4236111e-01  1.5316358e-01      7.1e-02    2.11
+stored in the support       1.4941887e-01  2.0458164e-01  2.0774632e-01      1.5e-02   17.43
+   validity ['WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0], largest substeps [16, 16, 16], disagreement left [0.0, 0.0, 0.0], seconds [606, 220, 402]
+   total loss, levels 4-8-16: order 3.32, limit 6.068829e-02, last level 0.18% from it
+   microplastic loss, levels 4-8-16: order 3.32, limit 6.003300e-02, last level 0.18% from it
+   4x2, 160 st: first microplastic increment in the preload at 60% of the load, at [11.27, -8.87, 0.0] mm, in 6 Gauss points; after the release at t = 0.075 ms, at [88.73, 8.87, -0.0] mm, in 18 Gauss points
+   8x4, 320 st: first microplastic increment in the preload at 50% of the load, at [5.64, -9.44, 0.0] mm, in 6 Gauss points; after the release at t = 0.038 ms, at [44.36, -9.44, 0.0] mm, in 78 Gauss points
+   16x8, 640 st: first microplastic increment in the preload at 50% of the load, at [2.82, 9.72, -0.0] mm, in 30 Gauss points; after the release at t = 0.019 ms, at [22.18, 9.72, -0.0] mm, in 326 Gauss points
+   top x = 1 mm: microplastic strain [6.388245204478626e-05, 7.929626386974589e-05, 8.286694910917662e-05]
+   top x = 5 mm: microplastic strain [6.303162433327922e-05, 7.789054791385444e-05, 8.1541879119667e-05]
+   top x = 10 mm: microplastic strain [6.202415332164771e-05, 7.606706594174416e-05, 7.960287839217425e-05]
+   top x = 20 mm: microplastic strain [6.012053494250992e-05, 7.21584266032639e-05, 7.479306575302922e-05]
 
 B6 sigma_y^mu = 150 MPa
                               4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
@@ -498,118 +699,179 @@ microplastic strain, max    1.4626932e-05  3.7036887e-05  4.5586427e-05      1.9
 active volume fraction      5.0154321e-02  4.9961420e-02  4.8080633e-02      3.9e-02    0.10
 stored in the support       1.4866333e-01  2.0427638e-01  2.0638477e-01      1.0e-02   26.38
    validity ['WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0], largest substeps [16, 16, 16], disagreement left [0.0, 0.0, 0.0], seconds [671, 217, 1371]
-   level 1: first microplastic increment in the preload at 90% of the load, at [11.27, -8.87, 0.0] mm, in 6 Gauss points; after the release at t = 0.075 ms, at [50.0, -8.87, -0.0] mm, in 6 Gauss points
-   level 2: first microplastic increment in the preload at 80% of the load, at [5.64, -9.44, 0.0] mm, in 12 Gauss points; after the release at t = 0.038 ms, at [44.36, -9.44, 0.0] mm, in 30 Gauss points
-   level 3: first microplastic increment in the preload at 70% of the load, at [2.82, 9.72, -0.0] mm, in 12 Gauss points; after the release at t = 0.019 ms, at [22.18, -9.72, 0.0] mm, in 138 Gauss points
+   total loss, levels 4-8-16: order 2.05, limit 1.871193e-02, last level 1.77% from it
+   microplastic loss, levels 4-8-16: order 2.06, limit 1.806056e-02, last level 1.82% from it
+   4x2, 160 st: first microplastic increment in the preload at 90% of the load, at [11.27, -8.87, 0.0] mm, in 6 Gauss points; after the release at t = 0.075 ms, at [50.0, -8.87, -0.0] mm, in 6 Gauss points
+   8x4, 320 st: first microplastic increment in the preload at 80% of the load, at [5.64, -9.44, 0.0] mm, in 12 Gauss points; after the release at t = 0.038 ms, at [44.36, -9.44, 0.0] mm, in 30 Gauss points
+   16x8, 640 st: first microplastic increment in the preload at 70% of the load, at [2.82, 9.72, -0.0] mm, in 12 Gauss points; after the release at t = 0.019 ms, at [22.18, -9.72, 0.0] mm, in 138 Gauss points
    top x = 1 mm: microplastic strain [2.9948479062338537e-05, 4.5318883638877654e-05, 4.888106252011547e-05]
    top x = 5 mm: microplastic strain [2.910280988002507e-05, 4.3917557023960126e-05, 4.756775685733128e-05]
    top x = 10 mm: microplastic strain [2.811162440599553e-05, 4.209986411440947e-05, 4.564900064231699e-05]
    top x = 20 mm: microplastic strain [2.6251972628563894e-05, 3.820731897098416e-05, 4.086485539600895e-05]
 
 B6 sigma_y^mu = 200 MPa
-                              4x2, 160 st    8x4, 320 st  last change   ratio
-total loss                  6.4470275e-04  1.1432025e-03      4.4e-01
-Snoek C loss                1.2287659e-06  1.2638650e-06      2.8e-02
-Snoek N loss                5.0362041e-05  5.1988003e-05      3.1e-02
-cyclic relaxation loss      3.7022795e-04  3.8219450e-04      3.1e-02
-magnetic walls loss         5.6432619e-05  5.2169268e-05      8.2e-02
-dislocation breakaway loss  1.6645138e-04  1.5307944e-04      8.7e-02
-Snoek C entropy             4.1233754e-09  4.2411579e-09      2.8e-02
-Snoek N entropy             1.6900014e-07  1.7445638e-07      3.1e-02
-cyclic relaxation entropy   1.2423757e-06  1.2825319e-06      3.1e-02
-magnetic walls entropy      1.8937121e-07  1.7506466e-07      8.2e-02
-dislocation breakaway entropy  5.5856167e-07  5.1368941e-07      8.7e-02
-physical entropy            3.6528495e-06  6.3462778e-06      4.2e-01
-int rho0 s_c dV             3.6528495e-06  6.3454959e-06      4.2e-01
-int rho0 s_k dV             0.0000000e+00  2.6734325e-06      1.0e+00
-vibration frequency         9.3459321e+01  9.3755429e+01      3.2e-03
-largest von Mises stress    1.7600236e+08  2.1062399e+08      1.6e-01
-  over macroscopic yield    7.0400944e-01  8.4249594e-01      1.6e-01
-largest Phi_c               1.2565888e-07  3.1761923e-06      9.6e-01
-largest Phi_k               0.0000000e+00  2.9994627e-06      1.0e+00
-mean Phi_c                  1.9661026e-08  3.4153850e-08      4.2e-01
-mean Phi_k                  0.0000000e+00  1.4389410e-08      1.0e+00
-microplastic strain, max    0.0000000e+00  3.2772330e-06      1.0e+00
-active volume fraction      0.0000000e+00  4.8225309e-03      1.0e+00
-stored in the support       1.4909839e-01  2.0502119e-01      2.7e-01
-microplastic loss           0.0000000e+00  5.0236475e-04      1.0e+00
-stiffness release loss      0.0000000e+00  1.4269639e-07      1.0e+00
-microplastic entropy        0.0000000e+00  1.6857877e-06      1.0e+00
-stiffness release entropy   0.0000000e+00  4.7884696e-10      1.0e+00
-   validity ['WITHIN', 'WITHIN'], failed checks [1, 0], largest substeps [64, 16], disagreement left [0.0, 0.0], seconds [701, 197]
-   level 1: first microplastic increment never
-   level 2: first microplastic increment in the preload at 100% of the load, at [5.64, -9.44, 0.0] mm, in 6 Gauss points; after the release at t = 5.362 ms, at [5.64, -9.44, 0.0] mm, in 6 Gauss points
-   top x = 1 mm: microplastic strain [0.0, 1.1490131015738374e-05]
-   top x = 5 mm: microplastic strain [0.0, 1.0115395136315432e-05]
-   top x = 10 mm: microplastic strain [0.0, 8.340389204773632e-06]
-   top x = 20 mm: microplastic strain [0.0, 4.530986837320839e-06]
+                              4x2, 160 st    8x4, 320 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+total loss                  6.4470275e-04  1.1432025e-03  1.7014652e-03  1.7115214e-03  1.7391685e-03      1.6e-02    0.36
+Snoek C loss                1.2287659e-06  1.2638650e-06  1.2675105e-06  1.2678545e-06  1.2679750e-06      9.5e-05    2.86
+Snoek N loss                5.0362041e-05  5.1988003e-05  5.2160448e-05  5.2175730e-05  5.2181195e-05      1.0e-04    2.80
+cyclic relaxation loss      3.7022795e-04  3.8219450e-04  3.8346277e-04  3.8357511e-04  3.8361528e-04      1.0e-04    2.80
+magnetic walls loss         5.6432619e-05  5.2169268e-05  5.3784587e-05  5.4639864e-05  5.5017005e-05      6.9e-03    2.27
+dislocation breakaway loss  1.6645138e-04  1.5307944e-04  1.5400854e-04  1.5450812e-04  1.5536526e-04      5.5e-03    0.58
+Snoek C entropy             4.1233754e-09  4.2411579e-09  4.2533910e-09  4.2545454e-09  4.2549496e-09      9.5e-05    2.86
+Snoek N entropy             1.6900014e-07  1.7445638e-07  1.7503506e-07  1.7508634e-07  1.7510468e-07      1.0e-04    2.80
+cyclic relaxation entropy   1.2423757e-06  1.2825319e-06  1.2867878e-06  1.2871648e-06  1.2872996e-06      1.0e-04    2.80
+magnetic walls entropy      1.8937121e-07  1.7506466e-07  1.8048519e-07  1.8335525e-07  1.8462082e-07      6.9e-03    2.27
+dislocation breakaway entropy  5.5856167e-07  5.1368941e-07  5.1680719e-07  5.1848362e-07  5.2135994e-07      5.5e-03    0.58
+physical entropy            3.6528495e-06  6.3462778e-06  8.7810962e-06  8.9314268e-06  9.0149368e-06      9.3e-03    1.80
+int rho0 s_c dV             3.6528495e-06  6.3454959e-06  8.7795982e-06  8.9298859e-06  9.0133728e-06      9.3e-03    1.80
+int rho0 s_k dV             0.0000000e+00  2.6734325e-06  5.0905578e-06  5.2354704e-06  5.3145250e-06      1.5e-02    1.83
+vibration frequency         9.3459321e+01  9.3755429e+01  9.3796899e+01  9.3800049e+01  9.3797801e+01      2.4e-05    1.40
+largest von Mises stress    1.7600236e+08  2.1062399e+08  2.2414228e+08  2.2756778e+08  2.2886203e+08      5.7e-03    2.65
+  over macroscopic yield    7.0400944e-01  8.4249594e-01  8.9656913e-01  9.1027111e-01  9.1544811e-01      5.7e-03    2.65
+largest Phi_c               1.2565888e-07  3.1761923e-06  9.3971231e-06  1.1087236e-05  1.1770186e-05      5.8e-02    2.47
+largest Phi_k               0.0000000e+00  2.9994627e-06  9.1975389e-06  1.0881725e-05  1.1562404e-05      5.9e-02    2.47
+mean Phi_c                  1.9661026e-08  3.4153850e-08  4.7255040e-08  4.8063943e-08  4.8513298e-08      9.3e-03    1.80
+mean Phi_k                  0.0000000e+00  1.4389410e-08  2.7399226e-08  2.8179199e-08  2.8604697e-08      1.5e-02    1.83
+microplastic strain, max    0.0000000e+00  3.2772330e-06  1.1653958e-05  1.3973196e-05  1.4926199e-05      6.4e-02    2.43
+active volume fraction      0.0000000e+00  4.8225309e-03  5.5459105e-03  7.8017833e-03  7.7254265e-03      9.9e-03   29.54
+stored in the support       1.4909839e-01  2.0502119e-01  2.0697227e-01  2.0536934e-01  2.0440800e-01      4.7e-03    1.67
+microplastic loss           0.0000000e+00  5.0236475e-04  1.0564803e-03  1.0650516e-03  1.0914110e-03      2.4e-02    0.33
+stiffness release loss      0.0000000e+00  1.4269639e-07  3.0103669e-07  3.0313511e-07  3.1074895e-07      2.5e-02    0.28
+microplastic entropy        0.0000000e+00  1.6857877e-06  3.5452359e-06  3.5739988e-06  3.6624531e-06      2.4e-02    0.33
+stiffness release entropy   0.0000000e+00  4.7884696e-10  1.0101902e-09  1.0172319e-09  1.0427817e-09      2.5e-02    0.28
+   validity ['WITHIN', 'WITHIN', 'WITHIN', 'WITHIN', 'WITHIN'], failed checks [1, 0, 0, 0, 0], largest substeps [64, 16, 16, 16, 16], disagreement left [0.0, 0.0, 0.0, 0.0, 0.0], seconds [701, 197, 517, 912, 2103]
+   total loss, levels 4-8-16: no monotone trend
+   total loss, levels 8-16-24: order 5.67, limit 1.712643e-03, last level 0.07% from it
+   total loss, levels 16-24-32: no monotone trend
+   microplastic loss, levels 4-8-16: no monotone trend
+   microplastic loss, levels 8-16-24: order 5.90, limit 1.065914e-03, last level 0.08% from it
+   microplastic loss, levels 16-24-32: no monotone trend
+   4x2, 160 st: first microplastic increment never
+   8x4, 320 st: first microplastic increment in the preload at 100% of the load, at [5.64, -9.44, 0.0] mm, in 6 Gauss points; after the release at t = 5.362 ms, at [5.64, -9.44, 0.0] mm, in 6 Gauss points
+   16x8, 640 st: first microplastic increment in the preload at 90% of the load, at [2.82, 9.72, -0.0] mm, in 6 Gauss points; after the release at t = 0.019 ms, at [22.18, 9.72, -0.0] mm, in 18 Gauss points
+   24x12, 960 st: first microplastic increment in the preload at 90% of the load, at [1.88, 9.81, -0.0] mm, in 12 Gauss points; after the release at t = 0.013 ms, at [14.79, 9.81, -0.0] mm, in 48 Gauss points
+   32x16, 1280 st: first microplastic increment in the preload at 90% of the load, at [1.41, 9.86, -0.0] mm, in 18 Gauss points; after the release at t = 0.009 ms, at [11.09, -9.86, 0.0] mm, in 82 Gauss points
+   top x = 1 mm: microplastic strain [0.0, 1.1490131015738374e-05, 1.4908845135392677e-05, 1.545851656501595e-05, 1.5572434655106205e-05]
+   top x = 5 mm: microplastic strain [0.0, 1.0115395136315432e-05, 1.3640329796430204e-05, 1.45598162465609e-05, 1.4995036947953516e-05]
+   top x = 10 mm: microplastic strain [0.0, 8.340389204773632e-06, 1.1783672241590292e-05, 1.282571156844717e-05, 1.3325625365868528e-05]
+   top x = 20 mm: microplastic strain [0.0, 4.530986837320839e-06, 7.122166926418574e-06, 5.9314633948516856e-06, 6.34017263398147e-06]
 
 B6 sigma_y^mu = 220 MPa
-                              4x2, 160 st    8x4, 320 st  last change   ratio
-total loss                  6.4470275e-04  6.4084009e-04      6.0e-03
-Snoek C loss                1.2287659e-06  1.2640242e-06      2.8e-02
-Snoek N loss                5.0362041e-05  5.1991974e-05      3.1e-02
-cyclic relaxation loss      3.7022795e-04  3.8222512e-04      3.1e-02
-magnetic walls loss         5.6432619e-05  5.2228650e-05      8.0e-02
-dislocation breakaway loss  1.6645138e-04  1.5313032e-04      8.7e-02
-Snoek C entropy             4.1233754e-09  4.2416918e-09      2.8e-02
-Snoek N entropy             1.6900014e-07  1.7446971e-07      3.1e-02
-cyclic relaxation entropy   1.2423757e-06  1.2826346e-06      3.1e-02
-magnetic walls entropy      1.8937121e-07  1.7526393e-07      8.0e-02
-dislocation breakaway entropy  5.5856167e-07  5.1386013e-07      8.7e-02
-physical entropy            3.6528495e-06  3.6724739e-06      5.3e-03
-int rho0 s_c dV             3.6528495e-06  3.6724739e-06      5.3e-03
-vibration frequency         9.3459321e+01  9.3751818e+01      3.1e-03
-largest von Mises stress    1.7600236e+08  2.1093847e+08      1.7e-01
-  over macroscopic yield    7.0400944e-01  8.4375389e-01      1.7e-01
-largest Phi_c               1.2565888e-07  1.7673688e-07      2.9e-01
-mean Phi_c                  1.9661026e-08  1.9766652e-08      5.3e-03
-stored in the support       1.4909839e-01  2.0508935e-01      2.7e-01
-   validity ['WITHIN', 'WITHIN'], failed checks [1, 0], largest substeps [64, 32], disagreement left [0.0, 0.0], seconds [380, 1413]
-   level 1: first microplastic increment never
-   level 2: first microplastic increment never
-   top x = 1 mm: microplastic strain [0.0, 0.0]
-   top x = 5 mm: microplastic strain [0.0, 0.0]
-   top x = 10 mm: microplastic strain [0.0, 0.0]
-   top x = 20 mm: microplastic strain [0.0, 0.0]
+                              4x2, 160 st    8x4, 320 st   16x8, 640 st  24x12, 960 st 32x16, 1280 st  last change   ratio
+total loss                  6.4470275e-04  6.4084009e-04  6.4471578e-04  6.6071168e-04  6.7236689e-04      1.7e-02    1.37
+Snoek C loss                1.2287659e-06  1.2640242e-06  1.2677439e-06  1.2681014e-06  1.2682166e-06      9.1e-05    3.10
+Snoek N loss                5.0362041e-05  5.1991974e-05  5.2163316e-05  5.2179048e-05  5.2184440e-05      1.0e-04    2.92
+cyclic relaxation loss      3.7022795e-04  3.8222512e-04  3.8348644e-04  3.8360216e-04  3.8364183e-04      1.0e-04    2.92
+magnetic walls loss         5.6432619e-05  5.2228650e-05  5.3785098e-05  5.4638345e-05  5.5013972e-05      6.8e-03    2.27
+dislocation breakaway loss  1.6645138e-04  1.5313032e-04  1.5401318e-04  1.5451174e-04  1.5536843e-04      5.5e-03    0.58
+Snoek C entropy             4.1233754e-09  4.2416918e-09  4.2541742e-09  4.2553739e-09  4.2557605e-09      9.1e-05    3.10
+Snoek N entropy             1.6900014e-07  1.7446971e-07  1.7504469e-07  1.7509748e-07  1.7511557e-07      1.0e-04    2.92
+cyclic relaxation entropy   1.2423757e-06  1.2826346e-06  1.2868673e-06  1.2872556e-06  1.2873887e-06      1.0e-04    2.92
+magnetic walls entropy      1.8937121e-07  1.7526393e-07  1.8048691e-07  1.8335015e-07  1.8461064e-07      6.8e-03    2.27
+dislocation breakaway entropy  5.5856167e-07  5.1386013e-07  5.1682275e-07  5.1849577e-07  5.2137057e-07      5.5e-03    0.58
+physical entropy            3.6528495e-06  3.6724739e-06  3.8068975e-06  3.9137677e-06  3.9389046e-06      6.4e-03    4.25
+int rho0 s_c dV             3.6528495e-06  3.6724739e-06  3.8068550e-06  3.9136900e-06  3.9388203e-06      6.4e-03    4.25
+int rho0 s_k dV             0.0000000e+00  0.0000000e+00  1.1787916e-07  2.1933981e-07  2.4005044e-07      8.6e-02    4.90
+vibration frequency         9.3459321e+01  9.3751818e+01  9.3792610e+01  9.3795344e+01  9.3793297e+01      2.2e-05    1.34
+largest von Mises stress    1.7600236e+08  2.1093847e+08  2.2463553e+08  2.2797852e+08  2.2922005e+08      5.4e-03    2.69
+  over macroscopic yield    7.0400944e-01  8.4375389e-01  8.9854212e-01  9.1191409e-01  9.1688021e-01      5.4e-03    2.69
+largest Phi_c               1.2565888e-07  1.7673688e-07  7.5712418e-07  1.7258117e-06  2.1806188e-06      2.1e-01    2.13
+largest Phi_k               0.0000000e+00  0.0000000e+00  5.5768868e-07  1.5205357e-06  1.9731321e-06      2.3e-01    2.13
+mean Phi_c                  1.9661026e-08  1.9766652e-08  2.0489942e-08  2.1064968e-08  2.1200228e-08      6.4e-03    4.25
+mean Phi_k                  0.0000000e+00  0.0000000e+00  6.3447037e-10  1.1805698e-09  1.2920420e-09      8.6e-02    4.90
+microplastic strain, max    0.0000000e+00  0.0000000e+00  0.0000000e+00  9.3401352e-07  1.4303335e-06      3.5e-01    1.88
+active volume fraction      0.0000000e+00  0.0000000e+00  0.0000000e+00  1.6313253e-03  1.3864776e-03      1.8e-01    6.66
+stored in the support       1.4909839e-01  2.0508935e-01  2.0709416e-01  2.0549580e-01  2.0453332e-01      4.7e-03    1.66
+microplastic loss           0.0000000e+00  0.0000000e+00  0.0000000e+00  1.4507362e-05  2.4881583e-05      4.2e-01    1.40
+stiffness release loss      0.0000000e+00  0.0000000e+00  0.0000000e+00  4.9232627e-09  8.4087981e-09      4.1e-01    1.41
+microplastic entropy        0.0000000e+00  0.0000000e+00  0.0000000e+00  4.8682423e-08  8.3495245e-08      4.2e-01    1.40
+stiffness release entropy   0.0000000e+00  0.0000000e+00  0.0000000e+00  1.6521016e-11  2.8217443e-11      4.1e-01    1.41
+   validity ['WITHIN', 'WITHIN', 'WITHIN', 'WITHIN', 'WITHIN'], failed checks [1, 0, 0, 0, 0], largest substeps [64, 32, 16, 16, 16], disagreement left [0.0, 0.0, 0.0, 0.0, 0.0], seconds [380, 1413, 502, 916, 2084]
+   total loss, levels 4-8-16: no monotone trend
+   total loss, levels 8-16-24: no monotone trend
+   total loss, levels 16-24-32: no monotone trend
+   microplastic loss, levels 4-8-16: no monotone trend
+   microplastic loss, levels 8-16-24: no monotone trend
+   microplastic loss, levels 16-24-32: no monotone trend
+   4x2, 160 st: first microplastic increment never
+   8x4, 320 st: first microplastic increment never
+   16x8, 640 st: first microplastic increment in the preload at 100% of the load, at [2.82, 9.72, -0.0] mm, in 6 Gauss points
+   24x12, 960 st: first microplastic increment in the preload at 100% of the load, at [1.88, 9.81, -0.0] mm, in 14 Gauss points; after the release at t = 0.013 ms, at [14.79, -9.81, 0.0] mm, in 8 Gauss points
+   32x16, 1280 st: first microplastic increment in the preload at 100% of the load, at [1.41, 9.86, -0.0] mm, in 24 Gauss points; after the release at t = 0.009 ms, at [11.09, 9.86, -0.0] mm, in 18 Gauss points
+   top x = 1 mm: microplastic strain [0.0, 0.0, 1.4362315813965982e-06, 1.939870827807165e-06, 2.0308515266152327e-06]
+   top x = 5 mm: microplastic strain [0.0, 0.0, 7.43195827597077e-07, 1.2078517754237337e-06, 1.4990480243855045e-06]
+   top x = 10 mm: microplastic strain [0.0, 0.0, 7.75789455898468e-09, 3.0779597057113513e-07, 5.798126676416017e-07]
+   top x = 20 mm: microplastic strain [0.0, 0.0, 0.0, 0.0, 0.0]
 
 B6 sigma_y^mu = 240 MPa
-                              4x2, 160 st    8x4, 320 st  last change   ratio
-total loss                  6.4470275e-04  6.4084009e-04      6.0e-03
-Snoek C loss                1.2287659e-06  1.2640242e-06      2.8e-02
-Snoek N loss                5.0362041e-05  5.1991974e-05      3.1e-02
-cyclic relaxation loss      3.7022795e-04  3.8222512e-04      3.1e-02
-magnetic walls loss         5.6432619e-05  5.2228650e-05      8.0e-02
-dislocation breakaway loss  1.6645138e-04  1.5313032e-04      8.7e-02
-Snoek C entropy             4.1233754e-09  4.2416918e-09      2.8e-02
-Snoek N entropy             1.6900014e-07  1.7446971e-07      3.1e-02
-cyclic relaxation entropy   1.2423757e-06  1.2826346e-06      3.1e-02
-magnetic walls entropy      1.8937121e-07  1.7526393e-07      8.0e-02
-dislocation breakaway entropy  5.5856167e-07  5.1386013e-07      8.7e-02
-physical entropy            3.6528495e-06  3.6724739e-06      5.3e-03
-int rho0 s_c dV             3.6528495e-06  3.6724739e-06      5.3e-03
-vibration frequency         9.3459321e+01  9.3751818e+01      3.1e-03
-largest von Mises stress    1.7600236e+08  2.1093847e+08      1.7e-01
-  over macroscopic yield    7.0400944e-01  8.4375389e-01      1.7e-01
-largest Phi_c               1.2565888e-07  1.7673688e-07      2.9e-01
-mean Phi_c                  1.9661026e-08  1.9766652e-08      5.3e-03
-stored in the support       1.4909839e-01  2.0508935e-01      2.7e-01
-   validity ['WITHIN', 'WITHIN'], failed checks [1, 0], largest substeps [64, 32], disagreement left [0.0, 0.0], seconds [376, 1413]
-   level 1: first microplastic increment never
-   level 2: first microplastic increment never
-   top x = 1 mm: microplastic strain [0.0, 0.0]
-   top x = 5 mm: microplastic strain [0.0, 0.0]
-   top x = 10 mm: microplastic strain [0.0, 0.0]
-   top x = 20 mm: microplastic strain [0.0, 0.0]
+                              4x2, 160 st    8x4, 320 st   16x8, 640 st  last change   ratio
+total loss                  6.4470275e-04  6.4084009e-04  6.4477694e-04      6.1e-03    0.98
+Snoek C loss                1.2287659e-06  1.2640242e-06  1.2677502e-06      2.9e-03    9.46
+Snoek N loss                5.0362041e-05  5.1991974e-05  5.2164028e-05      3.3e-03    9.47
+cyclic relaxation loss      3.7022795e-04  3.8222512e-04  3.8349183e-04      3.3e-03    9.47
+magnetic walls loss         5.6432619e-05  5.2228650e-05  5.3810242e-05      2.9e-02    2.66
+dislocation breakaway loss  1.6645138e-04  1.5313032e-04  1.5404309e-04      5.9e-03   14.59
+Snoek C entropy             4.1233754e-09  4.2416918e-09  4.2541954e-09      2.9e-03    9.46
+Snoek N entropy             1.6900014e-07  1.7446971e-07  1.7504707e-07      3.3e-03    9.47
+cyclic relaxation entropy   1.2423757e-06  1.2826346e-06  1.2868853e-06      3.3e-03    9.47
+magnetic walls entropy      1.8937121e-07  1.7526393e-07  1.8057128e-07      2.9e-02    2.66
+dislocation breakaway entropy  5.5856167e-07  5.1386013e-07  5.1692313e-07      5.9e-03   14.59
+physical entropy            3.6528495e-06  3.6724739e-06  3.6891732e-06      4.5e-03    1.18
+int rho0 s_c dV             3.6528495e-06  3.6724739e-06  3.6891732e-06      4.5e-03    1.18
+vibration frequency         9.3459321e+01  9.3751818e+01  9.3792612e+01      4.3e-04    7.17
+largest von Mises stress    1.7600236e+08  2.1093847e+08  2.2479271e+08      6.2e-02    2.52
+  over macroscopic yield    7.0400944e-01  8.4375389e-01  8.9917085e-01      6.2e-02    2.52
+largest Phi_c               1.2565888e-07  1.7673688e-07  1.9945067e-07      1.1e-01    2.25
+mean Phi_c                  1.9661026e-08  1.9766652e-08  1.9856534e-08      4.5e-03    1.18
+stored in the support       1.4909839e-01  2.0508935e-01  2.0709355e-01      9.7e-03   27.94
+   validity ['WITHIN', 'WITHIN', 'WITHIN'], failed checks [1, 0, 0], largest substeps [64, 32, 16], disagreement left [0.0, 0.0, 0.0], seconds [376, 1413, 352]
+   total loss, levels 4-8-16: no monotone trend
+   microplastic loss, levels 4-8-16: no monotone trend
+   4x2, 160 st: first microplastic increment never
+   8x4, 320 st: first microplastic increment never
+   16x8, 640 st: first microplastic increment never
+   top x = 1 mm: microplastic strain [0.0, 0.0, 0.0]
+   top x = 5 mm: microplastic strain [0.0, 0.0, 0.0]
+   top x = 10 mm: microplastic strain [0.0, 0.0, 0.0]
+   top x = 20 mm: microplastic strain [0.0, 0.0, 0.0]
 
-B7 three cycles (36 ms), level 2 (8 x 4, 960 steps): each cycle
-  sigma_y^mu = 100 MPa
+B8 the attachment's thickness, 16 x 8, 640 steps: springs (S) and meshed (M)
+                                  S 10 mm        M 10 mm        S 20 mm        M 20 mm        S 40 mm        M 40 mm  last change   ratio
+total loss                  1.4414051e-02  1.4735024e-02  1.5486546e-02  1.5736987e-02  1.6427123e-02  1.7486383e-02      6.1e-02    0.65
+microplastic loss           1.3786504e-02  1.4106086e-02  1.4839004e-02  1.5091158e-02  1.5748144e-02  1.6799661e-02      6.3e-02    0.62
+vibration frequency         9.8392978e+01  9.8560712e+01  9.3815182e+01  9.3920749e+01  8.5938975e+01  8.5567632e+01      4.3e-03   21.49
+largest von Mises stress    2.2150115e+08  2.2529248e+08  2.2367106e+08  2.2716025e+08  2.2497248e+08  2.2717156e+08      9.7e-03    0.99
+largest Phi_k               2.3002554e-05  2.4306459e-05  2.4262074e-05  2.5360252e-05  2.5098843e-05  2.5887119e-05      3.0e-02    0.33
+microplastic strain, max    3.9749966e-05  4.2002727e-05  4.2185194e-05  4.4039213e-05  4.3830523e-05  4.5233886e-05      3.1e-02    0.15
+physical entropy            6.4324446e-05  6.5763010e-05  6.8126417e-05  6.9268991e-05  7.1403455e-05  7.5141909e-05      5.0e-02    0.57
+P1 Phi_k                    1.3973371e-05  1.3895808e-05  1.4188615e-05  1.3854415e-05  1.4285562e-05  1.4408261e-05      8.5e-03    3.51
+top x = 1 mm Phi_k          2.4686606e-05  2.6211975e-05  2.6129458e-05  2.7488689e-05  2.7098805e-05  2.8046821e-05      3.4e-02    0.41
+top x = 20 mm Phi_k         2.1236050e-05  2.1139162e-05  2.1480218e-05  2.1127945e-05  2.1585694e-05  2.1726223e-05      6.5e-03    3.26
+   validity ['WITHIN', 'WITHIN', 'WITHIN', 'WITHIN'], failed checks [0, 0, 0, 0], largest substeps [16, 16, 16, 16], disagreement left [0.0, 0.0, 0.0, 0.0], seconds [470, 478, 447, 464]
+   10 mm, meshed against springs: total loss 2.23%, microplastic loss 2.32%, vibration frequency 0.17%, largest von Mises stress 1.71%, largest Phi_k 5.67%, microplastic strain, max 5.67%, physical entropy 2.24%, P1 Phi_k 0.56%, top x = 1 mm Phi_k 6.18%, top x = 20 mm Phi_k 0.46%
+   20 mm, meshed against springs: total loss 1.62%, microplastic loss 1.70%, vibration frequency 0.11%, largest von Mises stress 1.56%, largest Phi_k 4.53%, microplastic strain, max 4.39%, physical entropy 1.68%, P1 Phi_k 2.36%, top x = 1 mm Phi_k 5.20%, top x = 20 mm Phi_k 1.64%
+   40 mm, meshed against springs: total loss 6.45%, microplastic loss 6.68%, vibration frequency 0.43%, largest von Mises stress 0.98%, largest Phi_k 3.14%, microplastic strain, max 3.20%, physical entropy 5.24%, P1 Phi_k 0.86%, top x = 1 mm Phi_k 3.50%, top x = 20 mm Phi_k 0.65%
+   springs, 20 -> 40 mm: total loss +6.07%, microplastic loss +6.13%, vibration frequency -8.40%, largest von Mises stress +0.58%, largest Phi_k +3.45%, microplastic strain, max +3.90%, physical entropy +4.81%, P1 Phi_k +0.68%, top x = 1 mm Phi_k +3.71%, top x = 20 mm Phi_k +0.49%
+   meshed, 20 -> 40 mm: total loss +11.12%, microplastic loss +11.32%, vibration frequency -8.89%, largest von Mises stress +0.00%, largest Phi_k +2.08%, microplastic strain, max +2.71%, physical entropy +8.48%, P1 Phi_k +4.00%, top x = 1 mm Phi_k +2.03%, top x = 20 mm Phi_k +2.83%
+
+B7 three cycles (36 ms, three times the steps of the level): each cycle
+  sigma_y^mu = 100 MPa, 8x4, 320 st a 12 ms
    cycle 1: loss 5.9575e-02, microplastic 5.8933e-02, physical entropy 1.9992e-04, s_c 1.9990e-04, s_k 1.9776e-04, microplastic strain max 7.0978e-05
    cycle 2: loss 5.4807e-02, microplastic 5.4227e-02, physical entropy 1.8392e-04, s_c 1.8390e-04, s_k 1.8197e-04, microplastic strain max 6.7233e-05
    cycle 3: loss 5.3448e-02, microplastic 5.2905e-02, physical entropy 1.7935e-04, s_c 1.7934e-04, s_k 1.7753e-04, microplastic strain max 6.7007e-05
    validity ['WITHIN'], failed checks [0], largest substeps [16], disagreement left [0.0], seconds [1196]
-  sigma_y^mu = 220 MPa
+  sigma_y^mu = 220 MPa, 8x4, 320 st a 12 ms
    cycle 1: loss 6.3210e-04, microplastic 0.0000e+00, physical entropy 2.1211e-06, s_c 2.1211e-06, s_k 0.0000e+00, microplastic strain max 0.0000e+00
    cycle 2: loss 5.7790e-04, microplastic 0.0000e+00, physical entropy 1.9393e-06, s_c 1.9393e-06, s_k 0.0000e+00, microplastic strain max 0.0000e+00
    cycle 3: loss 5.4369e-04, microplastic 0.0000e+00, physical entropy 1.8245e-06, s_c 1.8245e-06, s_k 0.0000e+00, microplastic strain max 0.0000e+00
    validity ['WITHIN'], failed checks [0], largest substeps [32], disagreement left [0.0], seconds [2031]
+  sigma_y^mu = 200 MPa, 16x8, 640 st a 12 ms
+   cycle 1: loss 1.6919e-03, microplastic 1.0565e-03, physical entropy 5.6777e-06, s_c 5.6766e-06, s_k 3.5452e-06, microplastic strain max 1.1654e-05
+   cycle 2: loss 1.5490e-03, microplastic 9.6775e-04, physical entropy 5.1978e-06, s_c 5.1969e-06, s_k 3.2475e-06, microplastic strain max 1.0560e-05
+   cycle 3: loss 1.3574e-03, microplastic 8.1520e-04, physical entropy 4.5551e-06, s_c 4.5543e-06, s_k 2.7356e-06, microplastic strain max 9.6104e-06
+   validity ['WITHIN'], failed checks [0], largest substeps [16], disagreement left [0.0], seconds [1219]
+  sigma_y^mu = 220 MPa, 16x8, 640 st a 12 ms
+   cycle 1: loss 6.3519e-04, microplastic 0.0000e+00, physical entropy 2.1315e-06, s_c 2.1315e-06, s_k 0.0000e+00, microplastic strain max 0.0000e+00
+   cycle 2: loss 6.3282e-04, microplastic 5.1737e-05, physical entropy 2.1236e-06, s_c 2.1235e-06, s_k 1.7361e-07, microplastic strain max 1.3178e-06
+   cycle 3: loss 5.4227e-04, microplastic 0.0000e+00, physical entropy 1.8197e-06, s_c 1.8197e-06, s_k 0.0000e+00, microplastic strain max 0.0000e+00
+   validity ['WITHIN'], failed checks [0], largest substeps [16], disagreement left [0.0], seconds [1207]
